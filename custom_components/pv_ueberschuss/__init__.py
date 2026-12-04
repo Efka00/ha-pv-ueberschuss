@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -12,6 +12,8 @@ Changelog:
     0.3.0  2026-12-04  Phase 2 Entfeuchter: Plattformen number und select
                        (Priorität je Last, eigene Regler), Speicher laden
                        vor den Plattformen.
+    0.4.0  2026-12-04  Phase 2 Pool und Klimas (Aktoren, Entities). Hier
+                       nur die Versionsnummer.
 """
 
 from __future__ import annotations

@@ -23,7 +23,7 @@ HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
 SCHALTER = "switch.gosund_s13"
 
 # Subentry so, wie er nach Phase 1 in HA steht (alte Helfer-IDs, kein Schalter)
-POOL_ALT = {"kennung": "poolpumpe", "typ": "pool_pumpe",
+POOL_ALT = {"kennung": "poolpumpe", "typ": "generisch",
             "freigabe": "input_boolean.freigabe_poolpumpe",
             "prio": "input_number.poolpumpe_prioritat",
             "modus": "input_select.poolpumpe_dropdown", "modus_an": "Automatik",

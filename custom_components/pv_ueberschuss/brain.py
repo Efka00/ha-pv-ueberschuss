@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -13,6 +13,11 @@ Changelog:
                        Prioritäten, eigene Regler). Startwerte einmalig aus
                        den alten Helfern. Aktoren mit Zugriff auf den Brain,
                        Start/Stopp und Abgleich in jedem Zyklus.
+    0.4.0  2026-12-04  Phase 2 Pool und Klimas: Aktordaten im Speicher
+                       (Pool-Laufzeit, letzter Pumpenzustand), gemeinsame
+                       Klima-Betriebsart, Zusatz-Regler (Boost), Aktoren
+                       können einen Zyklus anstoßen. Geräteschutz der
+                       Aktoren läuft auch bei "Brain aktiv" aus.
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -64,6 +69,7 @@ from homeassistant.util import dt as dt_util
 
 from .aktor import AKTOREN, Aktor, FreigabeAktor
 from .const import (
+    ALT_KLIMA_BETRIEBSART,
     CONF_BEZUG,
     CONF_DISENGAGE_DELAY,
     CONF_EINSPEISE_FREI,
@@ -89,10 +95,11 @@ from .const import (
 )
 from .eingaben import Haltewert, Lesung, schalter, text, zahl
 from .lasttypen import (
-    EIGENE_REGLER,
+    BETRIEBSARTEN,
     LASTTYPEN,
     REGLER_AUSWAHL,
     LastTyp,
+    alle_regler,
     entity_ids,
     regler_standard,
 )
@@ -166,6 +173,10 @@ class Brain:
         # eigene Regler {subentry_id: {schluessel: wert}}
         self.raenge: dict[str, int] = {}
         self.regler: dict[str, dict[str, Any]] = {}
+        # Was Aktoren über Neustarts behalten (Pool-Laufzeit, ...)
+        self.aktordaten: dict[str, dict[str, Any]] = {}
+        # Werte für mehrere Lasten zugleich (Klima-Betriebsart)
+        self.global_werte: dict[str, Any] = {}
         self._store: Store[dict[str, Any]] = Store(
             hass, SPEICHER_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.zustand = Zustand()
@@ -180,14 +191,15 @@ class Brain:
     def _aktor_waehlen(self, last: Last) -> Aktor:
         """Aktor laut Lasttyp – mit Übergang für umgestellte Typen.
 
-        Ein Typ, der neu selbst schaltet (Entfeuchter ab 0.3.0), hat in
-        einem alten Subentry noch keinen Schalter, aber eine Freigabe. Bis
-        der Schalter eingetragen ist, schreibt der Brain wie bisher die
-        Freigabe – die alte Hands-Automation schaltet weiter. Der fehlende
-        Schalter steht als fehlender Eingang in der Reparatur.
+        Ein Typ, der neu selbst schaltet (Entfeuchter ab 0.3.0, Pool und
+        Klimas ab 0.4.0), hat in einem alten Subentry noch kein Gerät, aber
+        eine Freigabe. Bis das Gerät eingetragen ist, schreibt der Brain wie
+        bisher die Freigabe – die alte Hands-Automation schaltet weiter. Das
+        fehlende Gerät steht als fehlender Eingang in der Reparatur.
         """
         d = last.daten
-        if last.typ.aktor == "schalter" and not d.get("schalter") and d.get("freigabe"):
+        feld = last.typ.geraet_feld
+        if feld and not d.get(feld) and d.get("freigabe"):
             return FreigabeAktor(self.hass, self, last)
         return AKTOREN[last.typ.aktor](self.hass, self, last)
 
@@ -204,9 +216,9 @@ class Brain:
             sid = last.subentry_id
             if raenge.get(sid) is None:
                 raenge[sid] = self._helfer_zahl(last.daten.get("prio"))
-            if last.typ.eigene_regler:
+            if alle_regler(last.typ):
                 werte = regler.setdefault(sid, {})
-                for r in EIGENE_REGLER:
+                for r in alle_regler(last.typ):
                     if r.schluessel not in werte:
                         werte[r.schluessel] = self._regler_startwert(last, r)
 
@@ -214,11 +226,21 @@ class Brain:
         self.raenge = normalisieren(raenge, [last.subentry_id for last in self.lasten])
         self.regler = {last.subentry_id: regler[last.subentry_id]
                        for last in self.lasten if last.subentry_id in regler}
+        aktordaten = gespeichert.get("aktordaten", {})
+        self.aktordaten = {last.subentry_id: dict(aktordaten[last.subentry_id])
+                           for last in self.lasten if last.subentry_id in aktordaten}
+        self.global_werte = dict(gespeichert.get("global", {}))
+        if self.hat_klima and "klima_betriebsart" not in self.global_werte:
+            alt = self.hass.states.get(ALT_KLIMA_BETRIEBSART)
+            self.global_werte["klima_betriebsart"] = (
+                alt.state if alt is not None and alt.state in BETRIEBSARTEN
+                else next(iter(BETRIEBSARTEN)))
         if gespeichert != self._daten():
             await self._store.async_save(self._daten())
 
     def _daten(self) -> dict[str, Any]:
-        return {"raenge": self.raenge, "regler": self.regler}
+        return {"raenge": self.raenge, "regler": self.regler,
+                "aktordaten": self.aktordaten, "global": self.global_werte}
 
     async def async_sichern(self) -> None:
         """Sofort schreiben – beim Entladen. Ein neu geladener Brain hat
@@ -227,7 +249,8 @@ class Brain:
         await self._store.async_save(self._daten())
 
     @callback
-    def _speichern(self) -> None:
+    def speichern(self) -> None:
+        """Verzögert schreiben (gebündelt)."""
         self._store.async_delay_save(self._daten, SPEICHER_VERZOEGERUNG_S)
 
     def _helfer_zahl(self, entity_id: str | None) -> int | None:
@@ -259,14 +282,14 @@ class Brain:
     def prio_setzen(self, last: Last, wert: float) -> None:
         """Platz in der Rangliste setzen, die anderen rücken nach."""
         self.raenge = einsortieren(self.raenge, last.subentry_id, wert)
-        self._speichern()
+        self.speichern()
         self._zyklus()
 
     @callback
     def regler_setzen(self, last: Last, schluessel: str, wert: Any) -> None:
         alt = self.regler[last.subentry_id].get(schluessel)
         self.regler[last.subentry_id][schluessel] = wert
-        self._speichern()
+        self.speichern()
         if schluessel == "modus" and alt != wert:
             self.aktoren[last.kennung].modus_geaendert(alt, wert)
         self._zyklus()
@@ -274,6 +297,25 @@ class Brain:
     def modus(self, last: Last) -> str | None:
         """Aktueller Modus einer Last mit eigenen Reglern."""
         return self.regler.get(last.subentry_id, {}).get("modus")
+
+    @property
+    def hat_klima(self) -> bool:
+        return any(last.typ.aktor == "klima" for last in self.lasten)
+
+    def klima_betriebsart(self) -> str | None:
+        return self.global_werte.get("klima_betriebsart")
+
+    @callback
+    def global_setzen(self, schluessel: str, wert: Any) -> None:
+        self.global_werte[schluessel] = wert
+        self.speichern()
+        self._zyklus()
+
+    @callback
+    def anstossen(self) -> None:
+        """Sofort einen Zyklus rechnen (Aktor sieht eine wichtige Änderung,
+        z. B. Wärmepumpe an -> Pumpe muss nachziehen)."""
+        self._zyklus()
 
     # -- Entities melden sich hier an -----------------------------------------
 
@@ -392,8 +434,9 @@ class Brain:
         else:
             # Fehlt das Freigabe-Boolean, gilt die Last als nicht laufend.
             frei_ist = bool(lies("freigabe", schalter).wert)
-        if last.typ.aktor == "schalter" and not d.get("schalter"):
-            fehlend.append(f"{last.kennung}: schalter")
+        feld = last.typ.geraet_feld
+        if feld and not d.get(feld):
+            fehlend.append(f"{last.kennung}: {feld}")
         if last.typ.eigene_regler:
             r = self.regler[last.subentry_id]
             modus, ein = r["modus"], r["einschalten_ab"]
@@ -444,6 +487,13 @@ class Brain:
                 if aktor.immer_abgleichen or frei != werte[last.kennung].frei_ist:
                     self.hass.async_create_task(
                         aktor.async_umsetzen(frei), f"{DOMAIN} {last.kennung}")
+        else:
+            # Geräteschutz (Zwangslauf der Pumpe, Trockenlauf der WP) gilt
+            # immer – er hing früher nicht am Brain.
+            for last in self.lasten:
+                self.hass.async_create_task(
+                    self.aktoren[last.kennung].async_schuetzen(),
+                    f"{DOMAIN} {last.kennung} Schutz")
 
         for cb in list(self._listener):
             cb()

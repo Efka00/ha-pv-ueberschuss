@@ -112,6 +112,22 @@
             "schalter": "Schalter",
             "min_laufzeit": "Mindestlaufzeit",
             "min_pause": "Mindestpause",
+            "abschaltzeit": "Abschaltzeit",
+            "zwangslauf": "Zwangslauf durch",
+            "temperatur": "Wassertemperatur",
+            "volumen_l": "Poolvolumen",
+            "foerderleistung_lh": "Förderleistung",
+            "grad_je_umwaelzung": "°C je Umwälzung",
+            "umwaelz_min": "Umwälzungen mindestens",
+            "umwaelz_max": "Umwälzungen höchstens",
+            "pumpe": "Pool-Pumpe",
+            "turbo_geraet": "Turbo: Tuya-Gerät",
+            "turbo_dp": "Turbo: dp",
+            "turbo_wert": "Turbo: Wert",
+            "boost_abend_ende": "Ende Boost Abend",
+            "boost_morgen_ende": "Ende Boost Morgen",
+            "klima": "Klimaanlage",
+            "nur_kuehlen": "Nur kühlen",
             "reset_zeit": "Reset Manuell → Automatik"
           },
           "data_description": {
@@ -130,6 +146,15 @@
             "schalter": "Den schaltet die Integration selbst (z. B. switch.gosund_s13).",
             "min_laufzeit": "Gegen Takten: so lange bleibt das Gerät mindestens an.",
             "min_pause": "Gegen Takten: so lange bleibt das Gerät mindestens aus.",
+            "abschaltzeit": "Danach bleibt die Pumpe in Automatik aus (außer Zwangslauf).",
+            "zwangslauf": "Läuft dieser Schalter (Pool-Wärmepumpe), muss die Pumpe laufen – in jedem Modus.",
+            "temperatur": "Für die Filtrations-Quota. Leer = keine Quota.",
+            "grad_je_umwaelzung": "Umwälzungen am Tag = Wassertemperatur / dieser Wert.",
+            "pumpe": "Trockenlauf-Schutz: Die Wärmepumpe läuft nur mit laufender Pumpe.",
+            "turbo_geraet": "localtuya-Geräte-ID. Leer = kein Turbo.",
+            "turbo_wert": "z. B. turbo",
+            "boost_morgen_ende": "Am Folgetag, wenn die Zeit schon vorbei ist.",
+            "nur_kuehlen": "Folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
             "reset_zeit": "Täglich zu dieser Zeit. Manuell setzt die Integration, wenn das Gerät von Hand geschaltet wird."
           }
         },
@@ -159,6 +184,22 @@
             "schalter": "Schalter",
             "min_laufzeit": "Mindestlaufzeit",
             "min_pause": "Mindestpause",
+            "abschaltzeit": "Abschaltzeit",
+            "zwangslauf": "Zwangslauf durch",
+            "temperatur": "Wassertemperatur",
+            "volumen_l": "Poolvolumen",
+            "foerderleistung_lh": "Förderleistung",
+            "grad_je_umwaelzung": "°C je Umwälzung",
+            "umwaelz_min": "Umwälzungen mindestens",
+            "umwaelz_max": "Umwälzungen höchstens",
+            "pumpe": "Pool-Pumpe",
+            "turbo_geraet": "Turbo: Tuya-Gerät",
+            "turbo_dp": "Turbo: dp",
+            "turbo_wert": "Turbo: Wert",
+            "boost_abend_ende": "Ende Boost Abend",
+            "boost_morgen_ende": "Ende Boost Morgen",
+            "klima": "Klimaanlage",
+            "nur_kuehlen": "Nur kühlen",
             "reset_zeit": "Reset Manuell → Automatik"
           },
           "data_description": {
@@ -177,6 +218,15 @@
             "schalter": "Den schaltet die Integration selbst (z. B. switch.gosund_s13).",
             "min_laufzeit": "Gegen Takten: so lange bleibt das Gerät mindestens an.",
             "min_pause": "Gegen Takten: so lange bleibt das Gerät mindestens aus.",
+            "abschaltzeit": "Danach bleibt die Pumpe in Automatik aus (außer Zwangslauf).",
+            "zwangslauf": "Läuft dieser Schalter (Pool-Wärmepumpe), muss die Pumpe laufen – in jedem Modus.",
+            "temperatur": "Für die Filtrations-Quota. Leer = keine Quota.",
+            "grad_je_umwaelzung": "Umwälzungen am Tag = Wassertemperatur / dieser Wert.",
+            "pumpe": "Trockenlauf-Schutz: Die Wärmepumpe läuft nur mit laufender Pumpe.",
+            "turbo_geraet": "localtuya-Geräte-ID. Leer = kein Turbo.",
+            "turbo_wert": "z. B. turbo",
+            "boost_morgen_ende": "Am Folgetag, wenn die Zeit schon vorbei ist.",
+            "nur_kuehlen": "Folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
             "reset_zeit": "Täglich zu dieser Zeit. Manuell setzt die Integration, wenn das Gerät von Hand geschaltet wird."
           }
         }
@@ -218,11 +268,23 @@
       },
       "vorschau_ampere": {
         "name": "Vorschau Ampere"
+      },
+      "laufzeit_heute": {
+        "name": "Laufzeit heute"
+      },
+      "quota_soll": {
+        "name": "Quota Soll"
       }
     },
     "switch": {
       "aktiv": {
         "name": "Brain aktiv"
+      },
+      "boost_abend": {
+        "name": "Boost bis Abend"
+      },
+      "boost_morgen": {
+        "name": "Boost bis Morgen"
       }
     },
     "number": {
@@ -242,11 +304,17 @@
     "select": {
       "modus": {
         "name": "Modus"
+      },
+      "klima_betriebsart": {
+        "name": "Klima-Betriebsart"
       }
     },
     "binary_sensor": {
       "eingaenge": {
         "name": "Eingänge fehlen"
+      },
+      "quota_fallback": {
+        "name": "Quota-Fallback"
       }
     }
   },

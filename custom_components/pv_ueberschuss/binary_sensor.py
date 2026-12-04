@@ -1,9 +1,11 @@
 """Diagnose: fehlen Eingänge?
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-04  binary_sensor.brain_eingaenge_fehlen.
+    0.2.0  2026-12-04  Quota-Fallback der Pool-Pumpe (ersetzt
+                       binary_sensor.poolpumpe_quota_fallback).
 
 WARUM
     Im Altsystem fiel ein fehlender Eingang nirgends auf – der Default griff
@@ -26,14 +28,34 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import PVConfigEntry
-from .brain import Brain
-from .entity import BrainEntity, nur_freie
+from .brain import Brain, Last
+from .entity import BrainEntity, LastEntity, nur_freie
 from .lasttypen import HAUPT_IDS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    async_add_entities(nur_freie(hass, [EingaengeFehlen(entry.runtime_data)]))
+    brain = entry.runtime_data
+    async_add_entities(nur_freie(hass, [EingaengeFehlen(brain)]))
+    for last in brain.lasten:
+        if last.typ.quota:
+            async_add_entities(nur_freie(hass, [QuotaFallback(brain, last)]),
+                               config_subentry_id=last.subentry_id)
+
+
+class QuotaFallback(LastEntity, BinarySensorEntity):
+    """An = die Pumpe läuft ohne Überschuss, um die Quota bis zur
+    Abschaltzeit zu schaffen (Netz-Garantie der Filterung)."""
+
+    _attr_icon = "mdi:water-sync"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "quota_fallback")
+
+    @property
+    def is_on(self) -> bool | None:
+        f = getattr(self.brain.aktoren[self.last.kennung], "quota_fallback", None)
+        return None if f is None else f()
 
 
 class EingaengeFehlen(BrainEntity, BinarySensorEntity):

@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -13,6 +13,11 @@ Changelog:
                        Entities für Typen mit ``eigene_regler``. Entfeuchter
                        schaltet selbst (Aktor "schalter"), Felder dafür im
                        Flow. Feldart Uhrzeit.
+    0.3.0  2026-12-04  Phase 2 Pool und Klimas: Pool-Pumpe (Quota,
+                       Zwangslauf, Abschaltzeit), Pool-Wärmepumpe (Pumpen-
+                       Schutz, Turbo, Boost), Klima (climate, gemeinsame
+                       Betriebsart) schalten selbst. Zusatz-Regler (Boost)
+                       und Quota-Sensoren je Typ, ``geraet_feld``.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -74,22 +79,6 @@ class Feld:
     einheit: str | None = None
 
 
-@dataclass(frozen=True)
-class LastTyp:
-    """Beschreibung eines Gerätetyps."""
-
-    schluessel: str
-    felder: tuple[Feld, ...]
-    # Typ-spezifische Vorbelegung, überschreibt Feld.standard
-    standardwerte: Mapping[str, Any] = field(default_factory=dict)
-    # Aktor-Schlüssel, siehe aktor.py
-    aktor: str = "freigabe"
-    # Liefert ein EV-Budget samt Phasen-/Ampere-Vorschau (Wallbox)
-    ev_budget: bool = False
-    # Modus, Schwellen und MinSOC als eigene Entities statt Helfer
-    eigene_regler: bool = False
-
-
 # ---- Felder, die jede Last hat --------------------------------------------
 #
 # Reihenfolge = Reihenfolge im Formular.
@@ -131,13 +120,54 @@ GEMEINSAM: tuple[Feld, ...] = (
 # die Hands-Automation: Mindestlaufzeit/-pause gegen Takten, Hand-Erkennung
 # (Schalten von Hand -> Modus Manuell) und täglicher Reset Manuell ->
 # Automatik. Selten geändert, daher im Flow, nicht als Entity.
-SCHALTER: tuple[Feld, ...] = (
-    Feld("schalter", ART_ENTITY, ("switch",)),
-    Feld("min_laufzeit", ART_ZAHL, standard=5, minimum=0, maximum=120,
-         schritt=1, einheit="min"),
-    Feld("min_pause", ART_ZAHL, standard=5, minimum=0, maximum=120,
-         schritt=1, einheit="min"),
-    Feld("reset_zeit", ART_ZEIT, standard="00:06:00"),
+_GERAET_SCHALTER = Feld("schalter", ART_ENTITY, ("switch",))
+_MIN_LAUF = Feld("min_laufzeit", ART_ZAHL, standard=5, minimum=0, maximum=120,
+                 schritt=1, einheit="min")
+_MIN_PAUSE = Feld("min_pause", ART_ZAHL, standard=5, minimum=0, maximum=120,
+                  schritt=1, einheit="min")
+_RESET = Feld("reset_zeit", ART_ZEIT, standard="00:06:00")
+
+SCHALTER: tuple[Feld, ...] = (_GERAET_SCHALTER, _MIN_LAUF, _MIN_PAUSE, _RESET)
+
+# Pool-Pumpe (ersetzt automation.pool_pumpen_steuerung und die Quota-Helfer)
+POOL_PUMPE: tuple[Feld, ...] = SCHALTER + (
+    # Danach in Automatik aus (Nachtruhe), außer der Zwangslauf greift.
+    Feld("abschaltzeit", ART_ZEIT, standard="22:00:00"),
+    # Läuft dieser Schalter (Pool-Wärmepumpe), MUSS die Pumpe laufen –
+    # in jedem Modus, auch in der Mindestpause (Durchfluss).
+    Feld("zwangslauf", ART_ENTITY, ("switch",), pflicht=False),
+    # Quota: Soll-Laufzeit aus Wassertemperatur. Ohne Sensor keine Quota.
+    Feld("temperatur", ART_ENTITY, ("sensor",), pflicht=False),
+    Feld("volumen_l", ART_ZAHL, standard=7800, minimum=100, maximum=200000,
+         schritt=100, einheit="L"),
+    Feld("foerderleistung_lh", ART_ZAHL, standard=3500, minimum=100,
+         maximum=100000, schritt=100, einheit="L/h"),
+    Feld("grad_je_umwaelzung", ART_ZAHL, standard=7, minimum=1, maximum=40,
+         schritt=0.5, einheit="°C"),
+    Feld("umwaelz_min", ART_ZAHL, standard=3, minimum=0, maximum=20, schritt=0.5),
+    Feld("umwaelz_max", ART_ZAHL, standard=5, minimum=0, maximum=20, schritt=0.5),
+)
+
+# Pool-Wärmepumpe (ersetzt automation.pool_warmepumpe_steuerung)
+POOL_WP: tuple[Feld, ...] = (
+    _GERAET_SCHALTER, _MIN_LAUF, _MIN_PAUSE,
+    # Trockenlauf-Schutz: WP nur mit laufender Pumpe.
+    Feld("pumpe", ART_ENTITY, ("switch",), pflicht=False),
+    # 30 s nach dem Einschalten Turbo setzen (localtuya.set_dp).
+    Feld("turbo_geraet", ART_TEXT, pflicht=False),
+    Feld("turbo_dp", ART_ZAHL, pflicht=False, minimum=1, maximum=255, schritt=1),
+    Feld("turbo_wert", ART_TEXT, pflicht=False),
+    # Ende der beiden Boost-Schalter
+    Feld("boost_abend_ende", ART_ZEIT, standard="19:00:00"),
+    Feld("boost_morgen_ende", ART_ZEIT, standard="08:00:00"),
+)
+
+# Klimaanlage (ersetzt automation.klimaanlagen_ausfuhrung_freigabe_vorwahl_hand)
+KLIMA: tuple[Feld, ...] = (
+    Feld("klima", ART_ENTITY, ("climate",)),
+    # Folgt nicht der gemeinsamen Betriebsart, kühlt immer (Schlafzimmer).
+    Feld("nur_kuehlen", ART_BOOL, standard=False),
+    _MIN_LAUF, _MIN_PAUSE, _RESET,
 )
 
 
@@ -149,8 +179,16 @@ SCHALTER: tuple[Feld, ...] = (
 
 REGLER_ZAHL = "zahl"
 REGLER_AUSWAHL = "auswahl"
+REGLER_SCHALTER = "schalter"
 
 MODI = ("Automatik", "Manuell", "Aus")
+
+# Gemeinsame Betriebsart aller Klimas -> hvac_mode
+BETRIEBSARTEN: dict[str, str] = {
+    "Kühlbetrieb": "cool",
+    "Heizbetrieb": "heat",
+    "Heizen/Kühlen": "heat_cool",
+}
 
 
 @dataclass(frozen=True)
@@ -173,6 +211,37 @@ EIGENE_REGLER: tuple[Regler, ...] = (
     Regler("minsoc", REGLER_ZAHL, "minsoc", 50, maximum=100, schritt=1,
            einheit="%"),
 )
+
+# Boost der Pool-Wärmepumpe: heizt unabhängig von Modus und Freigabe bis
+# zur Endzeit (Flow), dann schaltet er sich selbst aus.
+BOOST_REGLER: tuple[Regler, ...] = (
+    Regler("boost_abend", REGLER_SCHALTER, "", False),
+    Regler("boost_morgen", REGLER_SCHALTER, "", False),
+)
+
+@dataclass(frozen=True)
+class LastTyp:
+    """Beschreibung eines Gerätetyps."""
+
+    schluessel: str
+    felder: tuple[Feld, ...]
+    # Typ-spezifische Vorbelegung, überschreibt Feld.standard
+    standardwerte: Mapping[str, Any] = field(default_factory=dict)
+    # Aktor-Schlüssel, siehe aktor.py
+    aktor: str = "freigabe"
+    # Liefert ein EV-Budget samt Phasen-/Ampere-Vorschau (Wallbox)
+    ev_budget: bool = False
+    # Modus, Schwellen und MinSOC als eigene Entities statt Helfer
+    eigene_regler: bool = False
+    # Feld mit dem Gerät, das der Aktor schaltet ("schalter", "klima").
+    # Fehlt es in einem alten Subentry, schreibt der Brain übergangsweise
+    # die Freigabe (siehe brain._aktor_waehlen).
+    geraet_feld: str | None = None
+    # Weitere Regler nur dieses Typs (z. B. Boost-Schalter der Pool-WP)
+    zusatz_regler: tuple[Regler, ...] = ()
+    # Filtrations-Quota mit Sensoren (Pool-Pumpe)
+    quota: bool = False
+
 
 # ---- Zusätzliche Felder der Wallbox ---------------------------------------
 
@@ -198,18 +267,37 @@ LASTTYPEN: dict[str, LastTyp] = {
     t.schluessel: t
     for t in (
         LastTyp("generisch", HELFER_REGLER + GEMEINSAM),
-        LastTyp("pool_pumpe", HELFER_REGLER + GEMEINSAM, {"nominal_w": 200}),
-        LastTyp("pool_waermepumpe", HELFER_REGLER + GEMEINSAM, {"nominal_w": 1400}),
-        LastTyp("klima", HELFER_REGLER + GEMEINSAM, {"nominal_w": 500}),
-        # Phase 2: schaltet selbst, eigene Regler. Standardwerte = Helfer-
-        # stand vom 04.12.2026 (350 W / 200 W / 80 %).
+        # Phase 2: schalten selbst, eigene Regler. Standardwerte = Helfer-
+        # stand vom 04.12.2026.
+        LastTyp(
+            "pool_pumpe",
+            POOL_PUMPE + GEMEINSAM,
+            {"nominal_w": 200, "min_laufzeit": 10, "einschalten_ab": 200,
+             "abwerfen_ab": 200, "minsoc": 30},
+            aktor="pool_pumpe", eigene_regler=True, geraet_feld="schalter",
+            quota=True,
+        ),
+        LastTyp(
+            "pool_waermepumpe",
+            POOL_WP + GEMEINSAM,
+            {"nominal_w": 1400, "min_laufzeit": 30, "min_pause": 10,
+             "einschalten_ab": 1400, "abwerfen_ab": 450, "minsoc": 48},
+            aktor="waermepumpe", eigene_regler=True, geraet_feld="schalter",
+            zusatz_regler=BOOST_REGLER,
+        ),
+        LastTyp(
+            "klima",
+            KLIMA + GEMEINSAM,
+            {"nominal_w": 500, "min_laufzeit": 10, "einschalten_ab": 600,
+             "abwerfen_ab": 450, "minsoc": 60},
+            aktor="klima", eigene_regler=True, geraet_feld="klima",
+        ),
         LastTyp(
             "entfeuchter",
             SCHALTER + GEMEINSAM,
             {"nominal_w": 300, "einschalten_ab": 350, "abwerfen_ab": 200,
              "minsoc": 80},
-            aktor="schalter",
-            eigene_regler=True,
+            aktor="schalter", eigene_regler=True, geraet_feld="schalter",
         ),
         LastTyp(
             "wallbox",
@@ -219,6 +307,11 @@ LASTTYPEN: dict[str, LastTyp] = {
         ),
     )
 }
+
+
+def alle_regler(typ: LastTyp) -> tuple[Regler, ...]:
+    """Eigene Regler + Zusatz-Regler eines Typs."""
+    return (EIGENE_REGLER if typ.eigene_regler else ()) + typ.zusatz_regler
 
 
 def regler_standard(typ: LastTyp, regler: Regler) -> Any:
@@ -244,6 +337,8 @@ HAUPT_IDS: dict[str, str] = {
     "status": "sensor.brain_status",
     "aktiv": "switch.brain_aktiv",
     "eingaenge": "binary_sensor.brain_eingaenge_fehlen",
+    # Nur angelegt, wenn es eine Klima-Last gibt
+    "klima_betriebsart": "select.brain_klima_betriebsart",
 }
 
 # ALTLAST (Phase 1): Das EV-Budget hieß im Altsystem sensor.brain_ev_budget,
@@ -267,10 +362,13 @@ def entity_ids(kennung: str, typ: LastTyp) -> dict[str, str]:
         ids["vorschau_phasen"] = f"sensor.brain_{kennung}_vorschau_phasen"
         ids["vorschau_ampere"] = f"sensor.brain_{kennung}_vorschau_ampere"
     ids["prioritaet"] = f"number.brain_{kennung}_prioritaet"
-    if typ.eigene_regler:
-        for r in EIGENE_REGLER:
-            domain = "select" if r.art == REGLER_AUSWAHL else "number"
-            ids[r.schluessel] = f"{domain}.brain_{kennung}_{r.schluessel}"
+    for r in alle_regler(typ):
+        domain = {REGLER_AUSWAHL: "select", REGLER_SCHALTER: "switch"}.get(r.art, "number")
+        ids[r.schluessel] = f"{domain}.brain_{kennung}_{r.schluessel}"
+    if typ.quota:
+        ids["laufzeit_heute"] = f"sensor.brain_{kennung}_laufzeit_heute"
+        ids["quota_soll"] = f"sensor.brain_{kennung}_quota_soll"
+        ids["quota_fallback"] = f"binary_sensor.brain_{kennung}_quota_fallback"
     for schluessel in ids:
         alt = ALTE_IDS.get((kennung, schluessel))
         if alt:

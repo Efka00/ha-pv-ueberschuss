@@ -56,7 +56,7 @@ async def test_id_schutz(hass):
     hass.states.async_set("sensor.brain_poolpumpe", "gesperrt")
     entry = await _haupt(hass)
     d = {k: v for k, v in WALLBOX.items() if k not in ("steckt", "gierig")}
-    r = await _last(hass, entry, "Poolpumpe", "poolpumpe", "pool_pumpe", d)
+    r = await _last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", d)
     assert r["type"] == FlowResultType.CREATE_ENTRY, r
     await hass.async_block_till_done()
     reg = er.async_get(hass)

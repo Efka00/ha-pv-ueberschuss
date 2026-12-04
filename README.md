@@ -4,10 +4,11 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.3.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 0.4.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
-> Phase 2 begonnen: Priorität als Entity mit eigener Rangliste für alle
-> Lasten, der Entfeuchter schaltet selbst. Umstieg nach
+> Phase 2: Priorität als Entity mit eigener Rangliste für alle Lasten.
+> Entfeuchter, Pool-Pumpe, Pool-Wärmepumpe und Klimas schalten selbst;
+> nur die Wallbox schreibt noch die Freigabe. Umstieg nach
 > [docs/migration.md](docs/migration.md).
 
 ## Aufbau
@@ -19,8 +20,16 @@ AppDaemon-App `pv_allocator.py` (v2.0).
   **Lasttyp** (`lasttypen.py`).
 - **Aktor je Last**: Phase-1-Typen schreiben nur das Freigabe-Boolean
   (`input_boolean.freigabe_*`), Schalten und Geräteschutz machen die
-  HA-Automationen. Der Entfeuchter schaltet seit 0.3.0 selbst
-  (Mindestlaufzeit/-pause, Hand-Erkennung, täglicher Reset).
+  HA-Automationen (nur noch die Wallbox). Selbst schaltend (`aktor.py`):
+  - **Entfeuchter** (0.3.0): Mindestlaufzeit/-pause, Hand-Erkennung,
+    täglicher Reset.
+  - **Pool-Pumpe** (0.4.0): zusätzlich Filtrations-Quota (Netz-Garantie,
+    `pool.py`), Zwangslauf bei laufender Wärmepumpe, Abschaltzeit 22 Uhr.
+  - **Pool-Wärmepumpe** (0.4.0): Boost-Schalter, Turbo per localtuya,
+    Trockenlauf-Schutz (nur mit laufender Pumpe).
+  - **Klimas** (0.4.0): hvac_mode aus der gemeinsamen Betriebsart
+    (`select.brain_klima_betriebsart`), Hand-Erkennung über Soll/Ist.
+  - Geräteschutz (Zwangslauf, Trockenlauf) gilt auch bei „Brain aktiv“ aus.
 - **Priorität**: `number.brain_<kennung>_prioritaet` je Last, eine
   gemeinsame Rangliste 1..N (ersetzt `priority_normalizer`).
 - **Eigene Regler** (Typen mit `eigene_regler`, zuerst Entfeuchter):
@@ -32,7 +41,8 @@ AppDaemon-App `pv_allocator.py` (v2.0).
    schreibt dieselben `freigabe_*`, `sensor.brain_*` mit denselben IDs).
 2. Pro Gerät: Helfer → eigene Entities, Hands-Automation in die Integration
    (inkl. Phasenumschaltung der Wallbox), Dashboard nachziehen.
-   Reihenfolge: Entfeuchter, Pool-Pumpe, Pool-WP, Klimas, Wallbox.
+   Reihenfolge: Entfeuchter (0.3.0), Pool-Pumpe, Pool-WP, Klimas (0.4.0),
+   Wallbox.
 3. Speicher-Nachladung (zuletzt), dazu PV-Prognose.
 
 ## Vorgemerkt (Endausbau)

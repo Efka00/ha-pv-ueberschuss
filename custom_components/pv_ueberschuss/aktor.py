@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -9,44 +9,62 @@ Changelog:
     0.2.0  2026-12-04  SchalterAktor (Phase 2, Entfeuchter): schaltet das
                        Gerät selbst und ersetzt die Hands-Automation.
                        Aktoren kennen den Brain, haben Start/Stopp.
+    0.3.0  2026-12-04  Gemeinsame Basis GeraeteAktor (Zielzustand statt
+                       an/aus). Neu: PoolPumpeAktor (Quota, Zwangslauf,
+                       Abschaltzeit), WaermepumpeAktor (Pumpen-Schutz,
+                       Turbo, Boost), KlimaAktor (hvac_mode aus gemeinsamer
+                       Betriebsart, Hand-Erkennung über Soll/Ist).
+                       Schutzfunktionen laufen auch bei "Brain aktiv" aus.
 
 WARUM EINE EIGENE SCHICHT
-    Heute entscheidet der Brain und die HA-Automationen ("Hands") schalten.
-    Langfristig soll die Integration selbst schalten – inklusive Geräteschutz
-    und der Phasenumschaltung der Wallbox. Damit das pro Gerät umgestellt
-    werden kann, ohne Logik, Subentries oder Entities anzufassen, steckt das
-    "Umsetzen" hinter dieser Schnittstelle. Welcher Aktor gilt, sagt der
-    Lasttyp (lasttypen.LastTyp.aktor).
+    Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
+    Freigabe-Boolean schreiben oder ein Gerät mit Geräteschutz schalten –
+    steckt hier, je Gerätetyp eine Klasse (lasttypen.LastTyp.aktor).
 
-    FreigabeAktor: schreibt nur das Freigabe-Boolean, wie pv_allocator.py
-    v2.0. Die Hands-Automation schaltet.
+DIE FREIGABE
+    Selbst schaltende Aktoren halten die letzte Entscheidung des Brains
+    selbst (früher das input_boolean). Der Brain liest sie als "läuft schon".
 
-    SchalterAktor: schaltet das Gerät selbst. Definierter Zustand beim
-    Entladen der Integration: Gerät bleibt, wie es ist (entschieden
-    04.12.2026) – ein HA-Neustart soll keinen Aus/Ein-Zyklus erzeugen.
+DEFINIERTER ZUSTAND BEIM ENTLADEN
+    Das Gerät bleibt, wie es ist (entschieden 04.12.2026) – ein HA-Neustart
+    soll keinen Aus/Ein-Zyklus erzeugen.
+
+HAND-ERKENNUNG
+    Eigene Befehle tragen einen Context, den der Aktor sich merkt; HA
+    übernimmt ihn für den folgenden Zustandswechsel. Manche Integrationen
+    verlieren ihn (MELCloud setzt den Zustand ~4 s später über den Poll-
+    Coordinator, Fall vom 20.08.2026). Deshalb zählt ein Wechsel nur dann
+    als Handeingriff, wenn er auch NICHT dem Zielzustand entspricht.
+    Übergänge von/zu unavailable/unknown zählen nie.
 """
 
 from __future__ import annotations
 
 from collections import deque
-from datetime import timedelta
+from datetime import datetime, time as dtime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
     CALLBACK_TYPE,
     Context,
     Event,
     EventStateChangedData,
     HomeAssistant,
+    State,
     callback,
 )
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_state_change_event,
     async_track_time_change,
 )
 from homeassistant.util import dt as dt_util
+
+from .eingaben import zahl
+from .lasttypen import BETRIEBSARTEN
+from .pool import fallback, soll_stunden
 
 if TYPE_CHECKING:
     from .brain import Brain, Last
@@ -54,6 +72,14 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _UNGUELTIG = (STATE_UNAVAILABLE, STATE_UNKNOWN)
+AUTOMATIK, MANUELL, AUS = "Automatik", "Manuell", "Aus"
+
+
+def _uhrzeit(text: Any, standard: str) -> dtime:
+    teile = [int(x) for x in str(text or standard).split(":")[:3]]
+    while len(teile) < 3:
+        teile.append(0)
+    return dtime(*teile)
 
 
 class Aktor:
@@ -86,8 +112,11 @@ class Aktor:
         """Hinweis vom Brain: Modus über die Entity geändert."""
 
     async def async_umsetzen(self, frei: bool) -> None:
-        """Entscheidung umsetzen."""
+        """Entscheidung umsetzen (nur bei "Brain aktiv")."""
         raise NotImplementedError
+
+    async def async_schuetzen(self) -> None:
+        """Geräteschutz, der auch bei "Brain aktiv" aus gilt."""
 
 
 class FreigabeAktor(Aktor):
@@ -97,9 +126,7 @@ class FreigabeAktor(Aktor):
         entity_id = self.last.daten["freigabe"]
         zustand = self.hass.states.get(entity_id)
         if zustand is None:
-            # Fehlt die Freigabe-Entity, gibt es nichts umzusetzen. Sichtbar
-            # wird das über Diagnose-Sensor und Reparatur (brain.py), hier
-            # nur debug – sonst stünde es jeden Zyklus im Log.
+            # Sichtbar über Diagnose-Sensor und Reparatur (brain.py).
             _LOGGER.debug("%s: Freigabe-Entity %s fehlt",
                           self.last.kennung, entity_id)
             return
@@ -115,32 +142,21 @@ class FreigabeAktor(Aktor):
         _LOGGER.info("%s -> %s", entity_id, ziel)
 
 
-class SchalterAktor(Aktor):
-    """Schaltet ein switch-Gerät selbst – Ersatz der Hands-Automation.
+# ---- Selbst schaltende Geräte ----------------------------------------------
 
-    Übernommen aus automation.luftentfeuchter01_steuerung_brain_hands:
 
-    * Modus Automatik: Gerät folgt der Freigabe, mit Mindestlaufzeit und
-      Mindestpause (Anti-Takt). Gemessen am last_changed des Schalters –
-      übersteht also Neustarts.
-    * Modus Manuell: Handbetrieb, der Aktor schaltet nichts.
-    * Modus Aus: Gerät aus (nach Mindestlaufzeit).
-    * Hand-Erkennung: Schaltet jemand das Gerät in Automatik von Hand, geht
-      der Modus auf Manuell. Erkannt am Context: Eigene Schaltbefehle tragen
-      einen Context, den der Aktor sich merkt; HA übernimmt ihn für den
-      folgenden Zustandswechsel. Übergänge von/zu unavailable/unknown zählen
-      nicht (Gerät weg und wieder da ist kein Handeingriff, Fix 26.06.2026).
-    * Täglicher Reset: zur Reset-Zeit Manuell -> Automatik.
-    * Seed: Wechselt der Modus auf Automatik, während das Gerät läuft, gilt
-      es als freigegeben – sonst schaltete der Brain es sofort ab.
+class GeraeteAktor(Aktor):
+    """Gemeinsame Basis: Gerät auf einen Zielzustand bringen.
 
-    DIE FREIGABE
-        hält der Aktor selbst (früher das input_boolean). Sie ist die letzte
-        Entscheidung des Brains; der Brain liest sie als "läuft schon".
-        Startwert: Gerät an und Modus Automatik.
+    Ablauf je Zyklus: Ziel bestimmen (``_ziel``), mit dem Ist vergleichen,
+    Mindestlaufzeit/-pause prüfen (``_darf``), dann ``_schalten``. Was eine
+    Klasse anders macht, überschreibt sie – der Rest (Freigabe, Modus,
+    Hand-Erkennung, Reset, Seed) ist für alle gleich.
     """
 
     immer_abgleichen = True
+    # Hand-Erkennung und täglicher Reset Manuell -> Automatik
+    hand_erkennung = True
 
     def __init__(self, hass: HomeAssistant, brain: Brain, last: Last) -> None:
         super().__init__(hass, brain, last)
@@ -151,8 +167,9 @@ class SchalterAktor(Aktor):
     # -- Konfiguration --------------------------------------------------------
 
     @property
-    def _schalter(self) -> str | None:
-        return self.last.daten.get("schalter")
+    def geraet(self) -> str | None:
+        feld = self.last.typ.geraet_feld
+        return self.last.daten.get(feld) if feld else None
 
     def _minuten(self, feld: str) -> timedelta:
         return timedelta(minutes=float(self.last.daten.get(feld, 5)))
@@ -161,90 +178,449 @@ class SchalterAktor(Aktor):
     def frei_ist(self) -> bool | None:
         return self._freigabe
 
-    def _an(self) -> bool:
-        zustand = self.hass.states.get(self._schalter) if self._schalter else None
-        return zustand is not None and zustand.state == STATE_ON
+    @property
+    def modus(self) -> str | None:
+        return self.brain.modus(self.last)
+
+    def _zustand(self, entity_id: str | None) -> State | None:
+        return self.hass.states.get(entity_id) if entity_id else None
+
+    def _an(self, zustand: State | None = None) -> bool:
+        zustand = zustand or self._zustand(self.geraet)
+        return zustand is not None and zustand.state not in (STATE_OFF, *_UNGUELTIG)
+
+    # -- Was Unterklassen anpassen --------------------------------------------
+
+    def _ziel(self) -> str | None:
+        """Zielzustand des Geräts, None = nicht anfassen (Manuell)."""
+        if self.modus == AUTOMATIK:
+            return STATE_ON if self._freigabe else STATE_OFF
+        if self.modus == AUS:
+            return STATE_OFF
+        return None
+
+    def _darf(self, an: bool, ziel: str, seit: timedelta) -> bool:
+        """Mindestlaufzeit/-pause."""
+        if an and ziel == STATE_OFF:
+            return seit >= self._minuten("min_laufzeit")
+        if not an and ziel != STATE_OFF:
+            return seit >= self._minuten("min_pause")
+        return True
+
+    async def _schalten(self, ziel: str, ctx: Context) -> None:
+        await self.hass.services.async_call(
+            "switch", "turn_on" if ziel == STATE_ON else "turn_off",
+            {"entity_id": self.geraet}, blocking=True, context=ctx)
+
+    def _ausloeser(self) -> list[str]:
+        """Weitere Entities, deren Änderung sofort einen Zyklus auslöst."""
+        return []
 
     # -- Start/Stopp ------------------------------------------------------------
 
     @callback
     def async_start(self) -> None:
-        self._freigabe = self._an() and self.brain.modus(self.last) == "Automatik"
-        if self._schalter:
+        self._freigabe = self._an() and self.modus == AUTOMATIK
+        if self.geraet:
             self._abmelden.append(async_track_state_change_event(
-                self.hass, [self._schalter], self._schalter_geaendert))
-        h, m, s = (int(x) for x in str(
-            self.last.daten.get("reset_zeit", "00:06:00")).split(":")[:3])
-        self._abmelden.append(async_track_time_change(
-            self.hass, self._reset, hour=h, minute=m, second=s))
+                self.hass, [self.geraet], self._geraet_geaendert))
+        if self._ausloeser():
+            self._abmelden.append(async_track_state_change_event(
+                self.hass, self._ausloeser(), self._anstossen))
+        if self.hand_erkennung:
+            t = _uhrzeit(self.last.daten.get("reset_zeit"), "00:06:00")
+            self._abmelden.append(async_track_time_change(
+                self.hass, self._reset, hour=t.hour, minute=t.minute, second=t.second))
 
     @callback
     def async_stop(self) -> None:
         while self._abmelden:
             self._abmelden.pop()()
 
+    @callback
+    def _anstossen(self, _event: Any) -> None:
+        self.brain.anstossen()
+
     # -- Modus ------------------------------------------------------------------
 
     @callback
     def modus_geaendert(self, alt: str | None, neu: str) -> None:
-        if neu == "Automatik":
-            # Seed: läuft das Gerät schon, bleibt es an.
-            self._freigabe = self._an()
-        else:
-            # Manuell/Aus: keine Brain-Freigabe mehr
-            self._freigabe = False
+        # Seed: läuft das Gerät beim Wechsel auf Automatik, bleibt es an.
+        self._freigabe = self._an() if neu == AUTOMATIK else False
 
     @callback
     def _reset(self, _jetzt: Any) -> None:
-        if self.brain.modus(self.last) == "Manuell":
+        if self.modus == MANUELL:
             _LOGGER.info("%s: täglicher Reset Manuell -> Automatik", self.last.kennung)
-            self.brain.regler_setzen(self.last, "modus", "Automatik")
+            self.brain.regler_setzen(self.last, "modus", AUTOMATIK)
 
     @callback
-    def _schalter_geaendert(self, event: Event[EventStateChangedData]) -> None:
+    def _geraet_geaendert(self, event: Event[EventStateChangedData]) -> None:
         alt, neu = event.data["old_state"], event.data["new_state"]
-        if alt is None or neu is None or alt.state == neu.state:
+        self._geraet_gemeldet(alt, neu)
+        if not self.hand_erkennung or alt is None or neu is None:
             return
-        if alt.state in _UNGUELTIG or neu.state in _UNGUELTIG:
+        if alt.state == neu.state or alt.state in _UNGUELTIG or neu.state in _UNGUELTIG:
             return
         if neu.context.id in self._eigene:
             return
-        if self.brain.modus(self.last) == "Automatik":
+        # Trifft das Gerät das Ziel, war es der Aktor selbst (Context verloren).
+        if neu.state == self._ziel():
+            return
+        if self.modus == AUTOMATIK:
             _LOGGER.info("%s: Handeingriff (%s -> %s), Modus -> Manuell",
                          self.last.kennung, alt.state, neu.state)
-            self.brain.regler_setzen(self.last, "modus", "Manuell")
+            self.brain.regler_setzen(self.last, "modus", MANUELL)
+
+    def _geraet_gemeldet(self, alt: State | None, neu: State | None) -> None:
+        """Hook für Unterklassen (Laufzeit zählen)."""
 
     # -- Umsetzen ---------------------------------------------------------------
 
     async def async_umsetzen(self, frei: bool) -> None:
-        modus = self.brain.modus(self.last)
-        if modus == "Automatik":
+        if self.modus == AUTOMATIK:
             self._freigabe = frei
-        if not self._schalter or modus == "Manuell":
-            return
-        zustand = self.hass.states.get(self._schalter)
+        await self._abgleichen()
+
+    async def _abgleichen(self) -> None:
+        zustand = self._zustand(self.geraet)
         if zustand is None or zustand.state in _UNGUELTIG:
             return
-        an = zustand.state == STATE_ON
-        soll = modus == "Automatik" and self._freigabe
-        if soll == an:
+        ziel = self._ziel()
+        if ziel is None or zustand.state == ziel:
             return
-        seit = dt_util.utcnow() - zustand.last_changed
-        if an and seit < self._minuten("min_laufzeit"):
-            return      # Mindestlaufzeit, nächster Zyklus versucht es wieder
-        if not an and seit < self._minuten("min_pause"):
-            return      # Mindestpause
+        an = self._an(zustand)
+        if not an and ziel == STATE_OFF:
+            return
+        if not self._darf(an, ziel, dt_util.utcnow() - zustand.last_changed):
+            return      # nächster Zyklus versucht es wieder
         ctx = Context()
         self._eigene.append(ctx.id)
+        await self._schalten(ziel, ctx)
+        _LOGGER.info("%s: %s -> %s", self.last.kennung, self.geraet, ziel)
+
+
+class SchalterAktor(GeraeteAktor):
+    """switch-Gerät (Entfeuchter) – Ersatz von
+    automation.luftentfeuchter01_steuerung_brain_hands."""
+
+
+class PoolPumpeAktor(SchalterAktor):
+    """Pool-Pumpe – Ersatz von automation.pool_pumpen_steuerung und der
+    Quota-Helfer.
+
+    Bedarf = Freigabe des Brains ODER Quota-Fallback (pool.py).
+    Zwangslauf: läuft die Wärmepumpe, MUSS die Pumpe laufen – in jedem
+    Modus, auch in der Mindestpause (Durchfluss). Gilt auch bei "Brain
+    aktiv" aus (Geräteschutz).
+    Abschaltzeit (22 Uhr): danach in Automatik aus, sofort, außer Zwangslauf.
+    Modus Aus: sofort aus (Umwälzpumpe verträgt häufiges Schalten).
+    Mindestlaufzeit nur in Automatik.
+
+    LAUFZEIT HEUTE
+        zählt der Aktor selbst (Zeit, in der der Schalter "on" war), im
+        Speicher des Brains. Startwert beim ersten Mal: der alte Helfer
+        sensor.poolpumpe_laufzeit_heute (const.ALT_POOL_LAUFZEIT).
+    """
+
+    def _uhr(self, feld: str, standard: str) -> datetime:
+        t = _uhrzeit(self.last.daten.get(feld), standard)
+        return dt_util.now().replace(hour=t.hour, minute=t.minute, second=t.second,
+                                     microsecond=0)
+
+    @property
+    def _zwang(self) -> bool:
+        z = self._zustand(self.last.daten.get("zwangslauf"))
+        return z is not None and z.state == STATE_ON
+
+    @property
+    def _nach_abschaltung(self) -> bool:
+        return dt_util.now() >= self._uhr("abschaltzeit", "22:00:00")
+
+    def _ausloeser(self) -> list[str]:
+        z = self.last.daten.get("zwangslauf")
+        return [z] if z else []
+
+    # -- Laufzeit und Quota ----------------------------------------------------
+
+    @property
+    def _daten(self) -> dict[str, Any]:
+        return self.brain.aktordaten.setdefault(self.last.subentry_id, {})
+
+    def _tag_pruefen(self) -> None:
+        d = self._daten
+        heute = dt_util.now().date().isoformat()
+        if d.get("datum") == heute:
+            return
+        mitternacht = dt_util.start_of_local_day()
+        d["datum"], d["sekunden"] = heute, 0.0
+        if d.get("an_seit"):
+            d["an_seit"] = max(dt_util.parse_datetime(d["an_seit"]), mitternacht).isoformat()
+
+    def laufzeit_h(self) -> float:
+        self._tag_pruefen()
+        d = self._daten
+        sek = float(d.get("sekunden", 0.0))
+        if d.get("an_seit"):
+            sek += (dt_util.utcnow() - dt_util.parse_datetime(d["an_seit"])).total_seconds()
+        return sek / 3600
+
+    def quota_soll_h(self) -> float | None:
+        t = self._zustand(self.last.daten.get("temperatur"))
+        temp = zahl(t.state if t else None)
+        if temp is None:
+            return None
+        d = self.last.daten
+        return soll_stunden(temp, float(d.get("volumen_l", 7800)),
+                            float(d.get("foerderleistung_lh", 3500)),
+                            float(d.get("grad_je_umwaelzung", 7)),
+                            float(d.get("umwaelz_min", 3)),
+                            float(d.get("umwaelz_max", 5)))
+
+    def quota_fallback(self) -> bool | None:
+        soll = self.quota_soll_h()
+        if soll is None:
+            return None
+        bis = (self._uhr("abschaltzeit", "22:00:00") - dt_util.now()).total_seconds() / 3600
+        return fallback(soll, self.laufzeit_h(), bis)
+
+    @callback
+    def async_start(self) -> None:
+        super().async_start()
+        d = self._daten
+        if not d.get("initialisiert"):
+            # Erster Start: Laufzeit aus dem alten Helfer übernehmen. Eigene
+            # Markierung, weil die Sensoren schon vor dem Start lesen (und
+            # dabei "datum" anlegen).
+            d["initialisiert"] = True
+            from .const import ALT_POOL_LAUFZEIT
+            alt = self._zustand(ALT_POOL_LAUFZEIT)
+            stunden = zahl(alt.state if alt else None) or 0.0
+            d["datum"] = dt_util.now().date().isoformat()
+            d["sekunden"] = stunden * 3600
+            d["an_seit"] = None
+            if self._an():
+                # Laufzeit bis jetzt steckt schon im Helfer
+                d["an_seit"] = dt_util.utcnow().isoformat()
+        elif self._an() and not d.get("an_seit"):
+            z = self._zustand(self.geraet)
+            assert z is not None
+            d["an_seit"] = max(z.last_changed, dt_util.start_of_local_day()).isoformat()
+        elif not self._an() and d.get("an_seit"):
+            # Während HA aus war, ging die Pumpe aus: bis zu ihrem letzten
+            # Zustandswechsel zählen, nicht bis jetzt.
+            z = self._zustand(self.geraet)
+            ende = z.last_changed if z else dt_util.utcnow()
+            d["sekunden"] = float(d.get("sekunden", 0.0)) + max(
+                0.0, (ende - dt_util.parse_datetime(d["an_seit"])).total_seconds())
+            d["an_seit"] = None
+        self.brain.speichern()
+
+    def _geraet_gemeldet(self, alt: State | None, neu: State | None) -> None:
+        self._tag_pruefen()
+        d = self._daten
+        if neu is not None and neu.state == STATE_ON and not d.get("an_seit"):
+            d["an_seit"] = dt_util.utcnow().isoformat()
+        elif (neu is None or neu.state != STATE_ON) and d.get("an_seit"):
+            if neu is not None and neu.state in _UNGUELTIG:
+                return      # Verbindung weg: Relais hält, weiterzählen
+            d["sekunden"] = float(d.get("sekunden", 0.0)) + (
+                dt_util.utcnow() - dt_util.parse_datetime(d["an_seit"])).total_seconds()
+            d["an_seit"] = None
+        self.brain.speichern()
+
+    # -- Ziel und Schutz ----------------------------------------------------------
+
+    def _ziel(self) -> str | None:
+        if self._zwang:
+            return STATE_ON
+        if self.modus == AUTOMATIK:
+            if self._nach_abschaltung:
+                return STATE_OFF
+            return STATE_ON if (self._freigabe or self.quota_fallback()) else STATE_OFF
+        if self.modus == AUS:
+            return STATE_OFF
+        return None
+
+    def _darf(self, an: bool, ziel: str, seit: timedelta) -> bool:
+        if ziel == STATE_ON:
+            return self._zwang or seit >= self._minuten("min_pause")
+        # Aus: in Modus Aus und nach der Abschaltzeit sofort
+        if self.modus == AUS or self._nach_abschaltung:
+            return True
+        return seit >= self._minuten("min_laufzeit")
+
+    async def async_schuetzen(self) -> None:
+        if self._zwang and not self._an():
+            await self._abgleichen()
+
+
+class WaermepumpeAktor(SchalterAktor):
+    """Pool-Wärmepumpe – Ersatz von automation.pool_warmepumpe_steuerung.
+
+    Boost (zwei Schalter): heizt unabhängig von Modus und Freigabe bis zur
+    Endzeit, dann schalten sie sich selbst aus.
+    Turbo: 30 s nach dem Einschalten localtuya.set_dp (wenn eingetragen).
+    Trockenlauf-Schutz: WP nur mit laufender Pumpe. Der Aktor merkt sich den
+    letzten ECHTEN Pumpenzustand (ersetzt input_boolean.poolpumpe_lief_
+    zuletzt_bekannt): Verliert der Pumpen-Shelly die Verbindung, während die
+    Pumpe lief, läuft die WP weiter (Relais hält). Ist die Pumpe zuletzt
+    bestätigt aus und das seit 2 min, geht die WP sofort aus – auch ohne
+    Mindestlaufzeit und auch bei "Brain aktiv" aus.
+    Keine Hand-Erkennung (gab es in der Automation nicht).
+    """
+
+    hand_erkennung = False
+    SCHUTZ_NACH = timedelta(minutes=2)
+    TURBO_NACH_S = 30
+
+    @property
+    def _pumpe(self) -> str | None:
+        return self.last.daten.get("pumpe")
+
+    @property
+    def _daten(self) -> dict[str, Any]:
+        return self.brain.aktordaten.setdefault(self.last.subentry_id, {})
+
+    @property
+    def _boost(self) -> bool:
+        r = self.brain.regler.get(self.last.subentry_id, {})
+        return bool(r.get("boost_abend") or r.get("boost_morgen"))
+
+    def _ausloeser(self) -> list[str]:
+        return [self._pumpe] if self._pumpe else []
+
+    @callback
+    def async_start(self) -> None:
+        super().async_start()
+        if self._pumpe:
+            z = self._zustand(self._pumpe)
+            if z is not None and z.state in (STATE_ON, STATE_OFF):
+                self._daten["pumpe_lief"] = z.state == STATE_ON
+            self._daten.setdefault("pumpe_lief", True)
+            self._abmelden.append(async_track_state_change_event(
+                self.hass, [self._pumpe], self._pumpe_geaendert))
+        for regler, feld, standard in (("boost_abend", "boost_abend_ende", "19:00:00"),
+                                       ("boost_morgen", "boost_morgen_ende", "08:00:00")):
+            t = _uhrzeit(self.last.daten.get(feld), standard)
+            self._abmelden.append(async_track_time_change(
+                self.hass, self._boost_ende(regler),
+                hour=t.hour, minute=t.minute, second=t.second))
+
+    def _boost_ende(self, regler: str):
+        @callback
+        def ende(_jetzt: Any) -> None:
+            if self.brain.regler.get(self.last.subentry_id, {}).get(regler):
+                _LOGGER.info("%s: %s beendet", self.last.kennung, regler)
+                self.brain.regler_setzen(self.last, regler, False)
+        return ende
+
+    @callback
+    def _pumpe_geaendert(self, event: Event[EventStateChangedData]) -> None:
+        neu = event.data["new_state"]
+        if neu is not None and neu.state in (STATE_ON, STATE_OFF):
+            self._daten["pumpe_lief"] = neu.state == STATE_ON
+            self.brain.speichern()
+
+    def _pumpe_kann(self) -> bool:
+        """Darf die WP einschalten? Nicht, wenn die Pumpe weg und zuletzt aus."""
+        if not self._pumpe:
+            return True
+        z = self._zustand(self._pumpe)
+        unklar = z is None or z.state in _UNGUELTIG
+        return not (unklar and not self._daten.get("pumpe_lief", True))
+
+    def _trockenlauf(self) -> bool:
+        """WP seit 2 min an, Pumpe zuletzt bestätigt aus und seit 2 min nicht
+        an. Die 2 min geben dem Zwangslauf der Pumpe Zeit nachzuziehen."""
+        if not self._pumpe or self._daten.get("pumpe_lief", True):
+            return False
+        z = self._zustand(self._pumpe)
+        if z is not None and z.state == STATE_ON:
+            return False
+        jetzt = dt_util.utcnow()
+        pumpe_seit = jetzt - (z.last_changed if z else jetzt)
+        wp = self._zustand(self.geraet)
+        wp_seit = jetzt - (wp.last_changed if wp else jetzt)
+        return pumpe_seit >= self.SCHUTZ_NACH and wp_seit >= self.SCHUTZ_NACH
+
+    def _ziel(self) -> str | None:
+        if self._boost:
+            return STATE_ON
+        return super()._ziel()
+
+    def _darf(self, an: bool, ziel: str, seit: timedelta) -> bool:
+        if ziel == STATE_ON and not self._pumpe_kann():
+            return False
+        return super()._darf(an, ziel, seit)
+
+    async def _schalten(self, ziel: str, ctx: Context) -> None:
+        await super()._schalten(ziel, ctx)
+        d = self.last.daten
+        if ziel == STATE_ON and d.get("turbo_geraet") and d.get("turbo_dp"):
+            async_call_later(self.hass, self.TURBO_NACH_S, self._turbo)
+
+    async def _turbo(self, _jetzt: Any) -> None:
+        if not self._an():
+            return
+        d = self.last.daten
         await self.hass.services.async_call(
-            "switch", "turn_on" if soll else "turn_off",
-            {"entity_id": self._schalter}, blocking=True, context=ctx)
-        _LOGGER.info("%s: %s -> %s", self.last.kennung, self._schalter,
-                     "an" if soll else "aus")
+            "localtuya", "set_dp",
+            {"device_id": d["turbo_geraet"], "dp": int(d["turbo_dp"]),
+             "value": d.get("turbo_wert", "turbo")}, blocking=False)
+
+    async def async_umsetzen(self, frei: bool) -> None:
+        if await self._schutz_aus():
+            return
+        await super().async_umsetzen(frei)
+
+    async def async_schuetzen(self) -> None:
+        await self._schutz_aus()
+
+    async def _schutz_aus(self) -> bool:
+        if not (self._an() and self._trockenlauf()):
+            return False
+        _LOGGER.warning("%s: Pumpe läuft nicht – WP aus (Trockenlauf-Schutz)",
+                        self.last.kennung)
+        ctx = Context()
+        self._eigene.append(ctx.id)
+        await super()._schalten(STATE_OFF, ctx)
+        return True
+
+
+class KlimaAktor(GeraeteAktor):
+    """Klimaanlage – Ersatz von
+    automation.klimaanlagen_ausfuhrung_freigabe_vorwahl_hand.
+
+    Ziel in Automatik: Freigabe -> hvac_mode aus der gemeinsamen Betriebsart
+    (select.brain_klima_betriebsart), bei "nur kühlen" immer cool; keine
+    Freigabe -> off. Modus Aus schaltet ab (entschieden 04.12.2026, früher
+    unangetastet). Solltemperatur wird bewusst nicht gesetzt.
+    """
+
+    def _hvac(self) -> str:
+        if self.last.daten.get("nur_kuehlen"):
+            return "cool"
+        return BETRIEBSARTEN.get(self.brain.klima_betriebsart(), "cool")
+
+    def _ziel(self) -> str | None:
+        if self.modus == AUTOMATIK:
+            return self._hvac() if self._freigabe else STATE_OFF
+        if self.modus == AUS:
+            return STATE_OFF
+        return None
+
+    async def _schalten(self, ziel: str, ctx: Context) -> None:
+        await self.hass.services.async_call(
+            "climate", "set_hvac_mode",
+            {"entity_id": self.geraet, "hvac_mode": ziel}, blocking=True, context=ctx)
 
 
 # Schlüssel aus lasttypen.LastTyp.aktor -> Klasse
 AKTOREN: dict[str, type[Aktor]] = {
     "freigabe": FreigabeAktor,
     "schalter": SchalterAktor,
+    "pool_pumpe": PoolPumpeAktor,
+    "waermepumpe": WaermepumpeAktor,
+    "klima": KlimaAktor,
 }

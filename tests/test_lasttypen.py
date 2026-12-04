@@ -109,6 +109,44 @@ class Phase2(unittest.TestCase):
             self.assertIn(r.alt_feld, helfer, r.schluessel)
 
 
+class PoolUndKlima(unittest.TestCase):
+    """Phase 2: Pool-Pumpe, Pool-WP, Klimas schalten selbst."""
+
+    def test_pool_pumpe_ids(self):
+        ids = T.entity_ids("poolpumpe", T.LASTTYPEN["pool_pumpe"])
+        self.assertEqual(ids["laufzeit_heute"], "sensor.brain_poolpumpe_laufzeit_heute")
+        self.assertEqual(ids["quota_soll"], "sensor.brain_poolpumpe_quota_soll")
+        self.assertEqual(ids["quota_fallback"], "binary_sensor.brain_poolpumpe_quota_fallback")
+        self.assertEqual(ids["modus"], "select.brain_poolpumpe_modus")
+
+    def test_waermepumpe_boost(self):
+        ids = T.entity_ids("poolheizung", T.LASTTYPEN["pool_waermepumpe"])
+        self.assertEqual(ids["boost_abend"], "switch.brain_poolheizung_boost_abend")
+        self.assertEqual(ids["boost_morgen"], "switch.brain_poolheizung_boost_morgen")
+
+    def test_standardwerte_wie_helfer(self):
+        erwartet = {"pool_pumpe": (200, 200, 30), "pool_waermepumpe": (1400, 450, 48),
+                    "klima": (600, 450, 60)}
+        for name, (ein, aus, soc) in erwartet.items():
+            typ = T.LASTTYPEN[name]
+            werte = {r.schluessel: T.regler_standard(typ, r) for r in T.EIGENE_REGLER}
+            self.assertEqual((werte["einschalten_ab"], werte["abwerfen_ab"],
+                              werte["minsoc"]), (ein, aus, soc), name)
+
+    def test_mindestzeiten_wie_automationen(self):
+        def std(typ, feld):
+            f = next(f for f in T.LASTTYPEN[typ].felder if f.schluessel == feld)
+            return T.standardwert(T.LASTTYPEN[typ], f)
+        self.assertEqual((std("pool_pumpe", "min_laufzeit"), std("pool_pumpe", "min_pause")), (10, 5))
+        self.assertEqual((std("pool_waermepumpe", "min_laufzeit"),
+                          std("pool_waermepumpe", "min_pause")), (30, 10))
+        self.assertEqual((std("klima", "min_laufzeit"), std("klima", "min_pause")), (10, 5))
+
+    def test_betriebsart_kollidiert_nicht(self):
+        self.assertEqual(T.kennung_pruefen("klima_betriebsart", T.LASTTYPEN["generisch"], {}),
+                         None)  # sensor.brain_klima_betriebsart ≠ select.brain_klima_betriebsart
+
+
 class KennungPruefen(unittest.TestCase):
 
     def test_ungueltig(self):
@@ -147,7 +185,7 @@ class LastPruefen(unittest.TestCase):
             self.assertEqual(T.last_pruefen(typ, self._voll(typ), "k"), {})
 
     def test_pflichtfeld_fehlt(self):
-        typ = T.LASTTYPEN["klima"]
+        typ = T.LASTTYPEN["wallbox"]
         daten = self._voll(typ)
         del daten["minsoc"]
         self.assertEqual(T.last_pruefen(typ, daten, "k"), {"minsoc": "pflichtfeld"})
@@ -193,7 +231,14 @@ class TypenVollstaendig(unittest.TestCase):
     def test_aktor_bekannt(self):
         # aktor.py importiert HA, daher nur gegen die bekannten Schlüssel.
         for typ in T.LASTTYPEN.values():
-            self.assertIn(typ.aktor, {"freigabe", "schalter"}, typ.schluessel)
+            self.assertIn(typ.aktor, {"freigabe", "schalter", "pool_pumpe",
+                                      "waermepumpe", "klima"}, typ.schluessel)
+
+    def test_selbst_schaltende_typen_nennen_ihr_geraet(self):
+        for typ in T.LASTTYPEN.values():
+            if typ.aktor != "freigabe":
+                self.assertIn(typ.geraet_feld, {f.schluessel for f in typ.felder},
+                              typ.schluessel)
 
     def test_eigene_regler_haben_standardwerte(self):
         for typ in T.LASTTYPEN.values():

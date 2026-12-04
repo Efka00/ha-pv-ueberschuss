@@ -83,10 +83,53 @@ Für den **Entfeuchter**:
 
 ## Rückweg
 
-1. Automation wieder aktivieren, `priority_normalizer` wieder aktivieren.
-2. In HACS Version 0.2.1 wählen, HA neu starten.
-3. Wurde der Entfeuchter schon mit Schalter gespeichert (Schritt 5), fehlen
-   im Subentry die alten Helfer-IDs: Last „Luftentfeuchter“ löschen und mit
-   den Helfern aus Phase 1 neu anlegen.
-4. Den Modus im `input_select.automatik_luftentfeuchter01` prüfen – die
-   Integration hat ihn seit dem Umstieg nicht mehr gepflegt.
+Nicht mehr möglich: Die alten Entfeuchter- und Prioritäts-Helfer sowie die
+Entfeuchter-Automation wurden am 04.12.2026 gelöscht (ohne Backup, bewusst).
+
+
+---
+
+# Phase 2: Pool und Klimas (0.4.0)
+
+Pool-Pumpe, Pool-Wärmepumpe und die vier Klimas schalten selbst. Ersetzt:
+
+| Bisher | Jetzt |
+|---|---|
+| `automation.pool_pumpen_steuerung` | Aktor `pool_pumpe` |
+| `automation.pool_warmepumpe_steuerung` | Aktor `waermepumpe` |
+| `automation.poolpumpe_zustand_merken_fuer_wp_interlock` + `input_boolean.poolpumpe_lief_zuletzt_bekannt` | merkt sich der WP-Aktor |
+| `automation.klimaanlagen_ausfuhrung_freigabe_vorwahl_hand` | Aktor `klima` |
+| `sensor.poolpumpe_quota_soll`, `binary_sensor.poolpumpe_quota_fallback`, `sensor.poolpumpe_laufzeit_heute` | `sensor.brain_poolpumpe_quota_soll`, `binary_sensor.brain_poolpumpe_quota_fallback`, `sensor.brain_poolpumpe_laufzeit_heute` |
+| `input_boolean.pool_hand_schalter` / `_2` | `switch.brain_poolheizung_boost_abend` / `_boost_morgen` |
+| `input_select.klimaanlagen_vorwahl` | `select.brain_klima_betriebsart` |
+| Modus-Dropdowns, Schwellen-, MinSOC-Helfer | `select.brain_<kennung>_modus`, `number.brain_<kennung>_…` |
+
+Entscheidungen 04.12.2026: Klima-Schwellen je Raum eigene Werte (Start:
+gemeinsamer Helferstand); eine gemeinsame Betriebsart, Schlafzimmer per
+„nur kühlen“; Quota in der Integration; Modus **Aus schaltet ab** – auch
+bei den Klimas (vorher unangetastet).
+
+Startwerte kommen beim ersten Start aus den alten Helfern (Modus,
+Schwellen, MinSOC, Betriebsart, Laufzeit heute). Startzeit-Sperre und
+Mindest-Tagesmax der Klimas bleiben vorerst die gemeinsamen Helfer.
+
+## Ablauf
+
+1. Update installieren, HA neu starten. Übergang: Solange bei einer Last
+   kein Gerät eingetragen ist, schreibt die Integration deren Freigabe und
+   die alte Automation schaltet weiter. Die Reparatur nennt
+   `poolpumpe: schalter`, `klima_…: klima` usw.
+2. Prüfen: Modus, Schwellen, Betriebsart, Laufzeit zeigen die alten Werte.
+3. Die vier Automationen oben **deaktivieren** (nicht löschen) – vor
+   Schritt 4, sonst hielten sie das Schalten der Integration für Handeingriffe.
+4. Je Last bearbeiten und das Gerät eintragen:
+   - Poolpumpe: `switch.pump`, Zwangslauf `switch.poolheater_switch`,
+     Temperatur `sensor.gw1100a_temperature_1`, 7800 L, 3500 L/h,
+     10/5 min, Abschaltung 22:00.
+   - Poolheizung: `switch.poolheater_switch`, Pumpe `switch.pump`, Turbo
+     `661451388cce4eebf88a` / dp 2 / `turbo`, 30/10 min, Boost 19:00/08:00.
+   - Klimas: `climate.klimaanlage` (WZ), `climate.ankleide`,
+     `climate.badezimmer`, `climate.in2135363` (SZ, nur kühlen), 10/5 min.
+5. Dashboard auf die neuen Entities umstellen.
+6. Nach ein paar Tagen: alte Helfer, Template-/History-Helfer und
+   Automationen löschen.

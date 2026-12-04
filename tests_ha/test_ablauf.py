@@ -70,7 +70,7 @@ async def _aufbauen(hass):
     hass.services.async_register("input_boolean", "turn_on", schalten)
     hass.services.async_register("input_boolean", "turn_off", schalten)
     entry = await _haupt(hass)
-    await _last(hass, entry, "Poolpumpe", "poolpumpe", "pool_pumpe", POOL)
+    await _last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", POOL)
     await _last(hass, entry, "Wallbox", "wallbox", "wallbox", WALLBOX_MIT_LEISTUNG)
     await hass.async_block_till_done()
     return entry

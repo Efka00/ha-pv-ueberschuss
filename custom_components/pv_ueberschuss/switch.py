@@ -1,9 +1,11 @@
 """Master-Schalter „Brain aktiv“.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst.
+    0.2.0  2026-12-04  Boost-Schalter der Pool-Wärmepumpe (Zusatz-Regler),
+                       ersetzen input_boolean.pool_hand_schalter(_2).
 
 WARUM
     Konvention: Neue Funktionen bekommen einen Master-Schalter. Außerdem
@@ -23,14 +25,21 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import PVConfigEntry
-from .brain import Brain
-from .entity import BrainEntity, nur_freie
-from .lasttypen import HAUPT_IDS
+from .brain import Brain, Last
+from .entity import BrainEntity, LastEntity, nur_freie
+from .lasttypen import HAUPT_IDS, REGLER_SCHALTER, Regler, alle_regler
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    async_add_entities(nur_freie(hass, [BrainAktivSwitch(entry.runtime_data)]))
+    brain = entry.runtime_data
+    async_add_entities(nur_freie(hass, [BrainAktivSwitch(brain)]))
+    for last in brain.lasten:
+        entities = [ReglerSwitch(brain, last, r) for r in alle_regler(last.typ)
+                    if r.art == REGLER_SCHALTER]
+        if entities:
+            async_add_entities(nur_freie(hass, entities),
+                               config_subentry_id=last.subentry_id)
 
 
 class BrainAktivSwitch(BrainEntity, SwitchEntity, RestoreEntity):
@@ -57,3 +66,23 @@ class BrainAktivSwitch(BrainEntity, SwitchEntity, RestoreEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.brain.aktiv = False
         self.async_write_ha_state()
+
+
+class ReglerSwitch(LastEntity, SwitchEntity):
+    """Schalter-Regler einer Last (Boost). Wert im Speicher des Brains."""
+
+    _attr_icon = "mdi:rocket-launch"
+
+    def __init__(self, brain: Brain, last: Last, regler: Regler) -> None:
+        super().__init__(brain, last, regler.schluessel)
+        self._regler = regler
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.brain.regler[self.last.subentry_id].get(self._regler.schluessel))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.brain.regler_setzen(self.last, self._regler.schluessel, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.brain.regler_setzen(self.last, self._regler.schluessel, False)

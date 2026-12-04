@@ -1,11 +1,12 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
     0.2.0  2026-12-04  Ins Repo übernommen. Felder des Schalter-Aktors,
                        Entities Priorität/Modus/Schwellen/MinSOC.
+    0.3.0  2026-12-04  Pool-Pumpe, Pool-WP, Klima: Felder und Entities.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -56,6 +57,22 @@ L = {
  "schalter": ("Schalter", "Switch", "Den schaltet die Integration selbst (z. B. switch.gosund_s13).", "The integration switches it itself."),
  "min_laufzeit": ("Mindestlaufzeit", "Minimum runtime", "Gegen Takten: so lange bleibt das Gerät mindestens an.", "Anti-cycling."),
  "min_pause": ("Mindestpause", "Minimum pause", "Gegen Takten: so lange bleibt das Gerät mindestens aus.", "Anti-cycling."),
+ "abschaltzeit": ("Abschaltzeit", "Switch-off time", "Danach bleibt die Pumpe in Automatik aus (außer Zwangslauf).", "After this the pump stays off in automatic mode."),
+ "zwangslauf": ("Zwangslauf durch", "Forced run by", "Läuft dieser Schalter (Pool-Wärmepumpe), muss die Pumpe laufen – in jedem Modus.", "If this switch is on, the pump must run."),
+ "temperatur": ("Wassertemperatur", "Water temperature", "Für die Filtrations-Quota. Leer = keine Quota.", "For the filtration quota. Empty = no quota."),
+ "volumen_l": ("Poolvolumen", "Pool volume", "", ""),
+ "foerderleistung_lh": ("Förderleistung", "Flow rate", "", ""),
+ "grad_je_umwaelzung": ("°C je Umwälzung", "°C per turnover", "Umwälzungen am Tag = Wassertemperatur / dieser Wert.", "Turnovers per day = water temperature / this value."),
+ "umwaelz_min": ("Umwälzungen mindestens", "Turnovers minimum", "", ""),
+ "umwaelz_max": ("Umwälzungen höchstens", "Turnovers maximum", "", ""),
+ "pumpe": ("Pool-Pumpe", "Pool pump", "Trockenlauf-Schutz: Die Wärmepumpe läuft nur mit laufender Pumpe.", "Dry-run protection."),
+ "turbo_geraet": ("Turbo: Tuya-Gerät", "Turbo: Tuya device", "localtuya-Geräte-ID. Leer = kein Turbo.", "localtuya device ID. Empty = no turbo."),
+ "turbo_dp": ("Turbo: dp", "Turbo: dp", "", ""),
+ "turbo_wert": ("Turbo: Wert", "Turbo: value", "z. B. turbo", ""),
+ "boost_abend_ende": ("Ende Boost Abend", "End of evening boost", "", ""),
+ "boost_morgen_ende": ("Ende Boost Morgen", "End of morning boost", "Am Folgetag, wenn die Zeit schon vorbei ist.", ""),
+ "klima": ("Klimaanlage", "Air conditioner", "", ""),
+ "nur_kuehlen": ("Nur kühlen", "Cool only", "Folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).", "Ignores the shared operating mode."),
  "reset_zeit": ("Reset Manuell → Automatik", "Reset manual → automatic", "Täglich zu dieser Zeit. Manuell setzt die Integration, wenn das Gerät von Hand geschaltet wird.", "Daily at this time."),
 }
 TYPEN = {"generisch": ("Generisch", "Generic"), "pool_pumpe": ("Pool-Pumpe", "Pool pump"),
@@ -103,14 +120,20 @@ def bau(i):
                  "grund": {"name": "Grund" if de else "Reason"},
                  "ev_budget": {"name": "EV-Budget" if de else "EV budget"},
                  "vorschau_phasen": {"name": "Vorschau Phasen" if de else "Phase preview"},
-                 "vorschau_ampere": {"name": "Vorschau Ampere" if de else "Current preview"}},
-      "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"}},
+                 "vorschau_ampere": {"name": "Vorschau Ampere" if de else "Current preview"},
+                 "laufzeit_heute": {"name": "Laufzeit heute" if de else "Runtime today"},
+                 "quota_soll": {"name": "Quota Soll" if de else "Quota target"}},
+      "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
+                 "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
+                 "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"}},
       "number": {"prioritaet": {"name": "Priorität" if de else "Priority"},
                  "einschalten_ab": {"name": "Einschalten ab" if de else "Switch on from"},
                  "abwerfen_ab": {"name": "Abwerfen ab Bezug" if de else "Shed from draw"},
                  "minsoc": {"name": "MinSOC Hausakku" if de else "Home battery min SOC"}},
-      "select": {"modus": {"name": "Modus" if de else "Mode"}},
-      "binary_sensor": {"eingaenge": {"name": "Eingänge fehlen" if de else "Inputs missing"}}},
+      "select": {"modus": {"name": "Modus" if de else "Mode"},
+                 "klima_betriebsart": {"name": "Klima-Betriebsart" if de else "Air conditioning mode"}},
+      "binary_sensor": {"eingaenge": {"name": "Eingänge fehlen" if de else "Inputs missing"},
+                        "quota_fallback": {"name": "Quota-Fallback" if de else "Quota fallback"}}},
      "issues": {"eingaenge_fehlen": {
       "title": "PV-Brain: Eingänge fehlen" if de else "PV brain: inputs missing",
       "description": ("Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."

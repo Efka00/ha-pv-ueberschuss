@@ -1,10 +1,12 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
                        Ersatzwerte, Takt, Karenz.
+    0.2.0  2026-12-04  Alte Helfer, aus denen Phase 2 einmalig Startwerte
+                       übernimmt (Pool-Laufzeit, Klima-Betriebsart).
 """
 
 from __future__ import annotations
@@ -90,3 +92,11 @@ TAKT_S = 30
 # ("ein einzelner Messwert darf nie eine Last schalten").
 # AUSNAHME EV-Budget: Karenz 0, siehe eingaben.py.
 KARENZ_S = 60
+
+# ---- Alte Helfer als Startwerte (Phase 2) -----------------------------------
+#
+# Nur beim ersten Start gelesen. Fehlen sie, gilt der Standard. Danach
+# hängt nichts mehr an ihnen.
+
+ALT_POOL_LAUFZEIT = "sensor.poolpumpe_laufzeit_heute"
+ALT_KLIMA_BETRIEBSART = "input_select.klimaanlagen_vorwahl"

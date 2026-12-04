@@ -112,6 +112,22 @@
             "schalter": "Switch",
             "min_laufzeit": "Minimum runtime",
             "min_pause": "Minimum pause",
+            "abschaltzeit": "Switch-off time",
+            "zwangslauf": "Forced run by",
+            "temperatur": "Water temperature",
+            "volumen_l": "Pool volume",
+            "foerderleistung_lh": "Flow rate",
+            "grad_je_umwaelzung": "°C per turnover",
+            "umwaelz_min": "Turnovers minimum",
+            "umwaelz_max": "Turnovers maximum",
+            "pumpe": "Pool pump",
+            "turbo_geraet": "Turbo: Tuya device",
+            "turbo_dp": "Turbo: dp",
+            "turbo_wert": "Turbo: value",
+            "boost_abend_ende": "End of evening boost",
+            "boost_morgen_ende": "End of morning boost",
+            "klima": "Air conditioner",
+            "nur_kuehlen": "Cool only",
             "reset_zeit": "Reset manual → automatic"
           },
           "data_description": {
@@ -130,6 +146,13 @@
             "schalter": "The integration switches it itself.",
             "min_laufzeit": "Anti-cycling.",
             "min_pause": "Anti-cycling.",
+            "abschaltzeit": "After this the pump stays off in automatic mode.",
+            "zwangslauf": "If this switch is on, the pump must run.",
+            "temperatur": "For the filtration quota. Empty = no quota.",
+            "grad_je_umwaelzung": "Turnovers per day = water temperature / this value.",
+            "pumpe": "Dry-run protection.",
+            "turbo_geraet": "localtuya device ID. Empty = no turbo.",
+            "nur_kuehlen": "Ignores the shared operating mode.",
             "reset_zeit": "Daily at this time."
           }
         },
@@ -159,6 +182,22 @@
             "schalter": "Switch",
             "min_laufzeit": "Minimum runtime",
             "min_pause": "Minimum pause",
+            "abschaltzeit": "Switch-off time",
+            "zwangslauf": "Forced run by",
+            "temperatur": "Water temperature",
+            "volumen_l": "Pool volume",
+            "foerderleistung_lh": "Flow rate",
+            "grad_je_umwaelzung": "°C per turnover",
+            "umwaelz_min": "Turnovers minimum",
+            "umwaelz_max": "Turnovers maximum",
+            "pumpe": "Pool pump",
+            "turbo_geraet": "Turbo: Tuya device",
+            "turbo_dp": "Turbo: dp",
+            "turbo_wert": "Turbo: value",
+            "boost_abend_ende": "End of evening boost",
+            "boost_morgen_ende": "End of morning boost",
+            "klima": "Air conditioner",
+            "nur_kuehlen": "Cool only",
             "reset_zeit": "Reset manual → automatic"
           },
           "data_description": {
@@ -177,6 +216,13 @@
             "schalter": "The integration switches it itself.",
             "min_laufzeit": "Anti-cycling.",
             "min_pause": "Anti-cycling.",
+            "abschaltzeit": "After this the pump stays off in automatic mode.",
+            "zwangslauf": "If this switch is on, the pump must run.",
+            "temperatur": "For the filtration quota. Empty = no quota.",
+            "grad_je_umwaelzung": "Turnovers per day = water temperature / this value.",
+            "pumpe": "Dry-run protection.",
+            "turbo_geraet": "localtuya device ID. Empty = no turbo.",
+            "nur_kuehlen": "Ignores the shared operating mode.",
             "reset_zeit": "Daily at this time."
           }
         }
@@ -218,11 +264,23 @@
       },
       "vorschau_ampere": {
         "name": "Current preview"
+      },
+      "laufzeit_heute": {
+        "name": "Runtime today"
+      },
+      "quota_soll": {
+        "name": "Quota target"
       }
     },
     "switch": {
       "aktiv": {
         "name": "Brain active"
+      },
+      "boost_abend": {
+        "name": "Boost until evening"
+      },
+      "boost_morgen": {
+        "name": "Boost until morning"
       }
     },
     "number": {
@@ -242,11 +300,17 @@
     "select": {
       "modus": {
         "name": "Mode"
+      },
+      "klima_betriebsart": {
+        "name": "Air conditioning mode"
       }
     },
     "binary_sensor": {
       "eingaenge": {
         "name": "Inputs missing"
+      },
+      "quota_fallback": {
+        "name": "Quota fallback"
       }
     }
   },

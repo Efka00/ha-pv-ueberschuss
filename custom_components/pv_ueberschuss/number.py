@@ -1,11 +1,12 @@
 """Zahlen-Entities: Priorität je Last und eigene Regler.
 
-Version 0.1.0
+Version 0.1.1
 
 Changelog:
     0.1.0  2026-12-04  Phase 2: Priorität (Rangliste) für jede Last,
                        Einschalten ab / Abwerfen ab / MinSOC für Typen mit
                        eigenen Reglern (zuerst Entfeuchter).
+    0.1.1  2026-12-04  Regler über lasttypen.alle_regler (Pool, Klimas).
 
 PRIORITÄT
     Jede Last hat number.brain_<kennung>_prioritaet, 1..Anzahl Lasten.
@@ -27,7 +28,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import PVConfigEntry
 from .brain import Brain, Last
 from .entity import LastEntity, nur_freie
-from .lasttypen import EIGENE_REGLER, REGLER_ZAHL, Regler
+from .lasttypen import REGLER_ZAHL, Regler, alle_regler
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
@@ -35,9 +36,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
     brain = entry.runtime_data
     for last in brain.lasten:
         entities: list[NumberEntity] = [PrioritaetNumber(brain, last)]
-        if last.typ.eigene_regler:
-            entities += [ReglerNumber(brain, last, r) for r in EIGENE_REGLER
-                         if r.art == REGLER_ZAHL]
+        entities += [ReglerNumber(brain, last, r) for r in alle_regler(last.typ)
+                     if r.art == REGLER_ZAHL]
         async_add_entities(nur_freie(hass, entities),
                            config_subentry_id=last.subentry_id)
 

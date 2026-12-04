@@ -1,12 +1,14 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
     0.2.0  2026-12-04  Werte aus dem Brain. Alte IDs tragen die alten
                        Attribute (Kompatibilitätsschicht). EV-Budget wird
                        unavailable, wenn es nicht verlässlich ist.
+    0.3.0  2026-12-04  Pool-Pumpe: Laufzeit heute und Quota-Soll (ersetzen
+                       sensor.poolpumpe_laufzeit_heute / _quota_soll).
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -32,7 +34,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfElectricCurrent, UnitOfPower
+from homeassistant.const import UnitOfElectricCurrent, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -59,6 +61,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
             entities += [EvBudgetSensor(brain, last),
                          VorschauPhasenSensor(brain, last),
                          VorschauAmpereSensor(brain, last)]
+        if last.typ.quota:
+            entities += [LaufzeitSensor(brain, last), QuotaSollSensor(brain, last)]
         async_add_entities(nur_freie(hass, entities),
                            config_subentry_id=last.subentry_id)
 
@@ -232,3 +236,46 @@ class VorschauAmpereSensor(_EvSensor):
     def native_value(self) -> int | None:
         ev = self._ev()
         return None if ev is None else ev.ampere
+
+
+
+# ---- Pool-Pumpe: Quota ------------------------------------------------------
+
+class _PoolSensor(LastEntity, SensorEntity):
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_suggested_display_precision = 1
+
+    @property
+    def _aktor(self) -> Any:
+        """PoolPumpeAktor – oder FreigabeAktor im Übergang (ohne Quota)."""
+        return self.brain.aktoren[self.last.kennung]
+
+
+class LaufzeitSensor(_PoolSensor):
+    """Laufzeit der Pumpe heute (h), zählt der Aktor selbst."""
+
+    _attr_icon = "mdi:timer-outline"
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "laufzeit_heute")
+
+    @property
+    def native_value(self) -> float | None:
+        f = getattr(self._aktor, "laufzeit_h", None)
+        return None if f is None else round(f(), 2)
+
+
+class QuotaSollSensor(_PoolSensor):
+    """Soll-Laufzeit heute (h) aus der Wassertemperatur."""
+
+    _attr_icon = "mdi:target"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "quota_soll")
+
+    @property
+    def native_value(self) -> float | None:
+        f = getattr(self._aktor, "quota_soll_h", None)
+        return None if f is None else f()
