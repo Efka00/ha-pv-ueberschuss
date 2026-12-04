@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -9,6 +9,10 @@ Changelog:
                        (eingaben.Haltewert), ruft logik.zuteilen(), setzt
                        bei "Brain aktiv" die Freigaben, meldet fehlende
                        Eingänge (Diagnose-Sensor + Reparatur).
+    0.3.0  2026-12-04  Phase 2 Entfeuchter: eigener Speicher (Rangliste der
+                       Prioritäten, eigene Regler). Startwerte einmalig aus
+                       den alten Helfern. Aktoren mit Zugriff auf den Brain,
+                       Start/Stopp und Abgleich in jedem Zyklus.
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -18,6 +22,20 @@ MASTER-SCHALTER
     switch.brain_aktiv (Standard: aus). Aus = rechnen und anzeigen, aber die
     Aktoren schreiben nichts. So lässt sich nach dem Umstieg erst ansehen,
     was der Brain entscheiden würde.
+
+SPEICHER (seit 0.3.0)
+    Was über Entities eingestellt wird – Prioritäts-Rangliste aller Lasten,
+    eigene Regler der Typen mit ``eigene_regler`` – liegt in einem Store
+    (.storage/pv_ueberschuss.<entry_id>), geschlüsselt nach Subentry-ID.
+    Warum nicht RestoreEntity: Die Rangliste betrifft ALLE Lasten zugleich
+    und muss beim ersten Zyklus vollständig sein, unabhängig davon, in
+    welcher Reihenfolge die Entities hochkommen.
+
+    Beim ersten Start einer Last (kein Eintrag im Store) übernimmt jeder
+    Wert den Stand des Helfers, den der alte Subentry nennt ("prio",
+    "ein", ...). So geht beim Umstieg nichts verloren und nichts muss
+    abgetippt werden. Fehlt der Helfer, gilt der Standard des Lasttyps,
+    bei der Priorität: ans Ende.
 
 ZYKLUS SYNCHRON
     Ein Zyklus läuft als @callback ohne await durch. Dadurch können sich
@@ -37,13 +55,14 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
 from homeassistant.util import dt as dt_util
 
-from .aktor import AKTOREN, Aktor
+from .aktor import AKTOREN, Aktor, FreigabeAktor
 from .const import (
     CONF_BEZUG,
     CONF_DISENGAGE_DELAY,
@@ -69,12 +88,24 @@ from .const import (
     TAKT_S,
 )
 from .eingaben import Haltewert, Lesung, schalter, text, zahl
-from .lasttypen import LASTTYPEN, LastTyp, entity_ids
+from .lasttypen import (
+    EIGENE_REGLER,
+    LASTTYPEN,
+    REGLER_AUSWAHL,
+    LastTyp,
+    entity_ids,
+    regler_standard,
+)
 from .logik import Ergebnis, Global, LastKonfig, LastWerte, Zustand, zuteilen
+from .rangliste import einsortieren, normalisieren
 
 _LOGGER = logging.getLogger(__name__)
 
 ISSUE_EINGAENGE = "eingaenge_fehlen"
+
+SPEICHER_VERSION = 1
+# Schreiben gebündelt: mehrere Änderungen kurz hintereinander = ein Schreiben
+SPEICHER_VERZOEGERUNG_S = 5
 
 
 @dataclass
@@ -130,9 +161,13 @@ class Brain:
                                     dict(sub.data), entity_ids(kennung, typ)))
         self.konfigs = [last.konfig() for last in self.lasten]
         self.aktoren: dict[str, Aktor] = {
-            last.kennung: AKTOREN[last.typ.aktor](hass, last)
-            for last in self.lasten
-        }
+            last.kennung: self._aktor_waehlen(last) for last in self.lasten}
+        # Gespeichert (siehe SPEICHER): Rangliste {subentry_id: Platz} und
+        # eigene Regler {subentry_id: {schluessel: wert}}
+        self.raenge: dict[str, int] = {}
+        self.regler: dict[str, dict[str, Any]] = {}
+        self._store: Store[dict[str, Any]] = Store(
+            hass, SPEICHER_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.zustand = Zustand()
         self.ergebnis: Ergebnis | None = None
         self.stand: str | None = None           # HH:MM:SS des letzten Zyklus
@@ -141,6 +176,104 @@ class Brain:
         self._halte: dict[tuple[str, float, Callable], Haltewert] = {}
         self._listener: list[Callable[[], None]] = []
         self._abmelden: list[CALLBACK_TYPE] = []
+
+    def _aktor_waehlen(self, last: Last) -> Aktor:
+        """Aktor laut Lasttyp – mit Übergang für umgestellte Typen.
+
+        Ein Typ, der neu selbst schaltet (Entfeuchter ab 0.3.0), hat in
+        einem alten Subentry noch keinen Schalter, aber eine Freigabe. Bis
+        der Schalter eingetragen ist, schreibt der Brain wie bisher die
+        Freigabe – die alte Hands-Automation schaltet weiter. Der fehlende
+        Schalter steht als fehlender Eingang in der Reparatur.
+        """
+        d = last.daten
+        if last.typ.aktor == "schalter" and not d.get("schalter") and d.get("freigabe"):
+            return FreigabeAktor(self.hass, self, last)
+        return AKTOREN[last.typ.aktor](self.hass, self, last)
+
+    # -- Speicher ---------------------------------------------------------------
+
+    async def async_laden(self) -> None:
+        """Store lesen, neue Lasten aus den alten Helfern vorbelegen."""
+        gespeichert = await self._store.async_load() or {}
+        raenge: dict[str, int | None] = dict(gespeichert.get("raenge", {}))
+        regler: dict[str, dict[str, Any]] = {
+            k: dict(v) for k, v in gespeichert.get("regler", {}).items()}
+
+        for last in self.lasten:
+            sid = last.subentry_id
+            if raenge.get(sid) is None:
+                raenge[sid] = self._helfer_zahl(last.daten.get("prio"))
+            if last.typ.eigene_regler:
+                werte = regler.setdefault(sid, {})
+                for r in EIGENE_REGLER:
+                    if r.schluessel not in werte:
+                        werte[r.schluessel] = self._regler_startwert(last, r)
+
+        # Nur aktuelle Lasten behalten; gelöschte hinterlassen keine Lücke.
+        self.raenge = normalisieren(raenge, [last.subentry_id for last in self.lasten])
+        self.regler = {last.subentry_id: regler[last.subentry_id]
+                       for last in self.lasten if last.subentry_id in regler}
+        if gespeichert != self._daten():
+            await self._store.async_save(self._daten())
+
+    def _daten(self) -> dict[str, Any]:
+        return {"raenge": self.raenge, "regler": self.regler}
+
+    async def async_sichern(self) -> None:
+        """Sofort schreiben – beim Entladen. Ein neu geladener Brain hat
+        einen eigenen Store und sähe ein noch ausstehendes verzögertes
+        Schreiben sonst nicht."""
+        await self._store.async_save(self._daten())
+
+    @callback
+    def _speichern(self) -> None:
+        self._store.async_delay_save(self._daten, SPEICHER_VERZOEGERUNG_S)
+
+    def _helfer_zahl(self, entity_id: str | None) -> int | None:
+        if not entity_id:
+            return None
+        zustand = self.hass.states.get(entity_id)
+        wert = zahl(zustand.state if zustand else None)
+        return None if wert is None else int(round(wert))
+
+    def _regler_startwert(self, last: Last, r: Any) -> Any:
+        alt = last.daten.get(r.alt_feld)
+        zustand = self.hass.states.get(alt) if alt else None
+        if zustand is not None:
+            if r.art == REGLER_AUSWAHL:
+                if zustand.state in r.optionen:
+                    return zustand.state
+            else:
+                wert = zahl(zustand.state)
+                if wert is not None:
+                    return min(r.maximum, max(r.minimum, wert))
+        return regler_standard(last.typ, r)
+
+    # -- Einstellen über Entities -------------------------------------------------
+
+    def last_von(self, kennung: str) -> Last:
+        return next(last for last in self.lasten if last.kennung == kennung)
+
+    @callback
+    def prio_setzen(self, last: Last, wert: float) -> None:
+        """Platz in der Rangliste setzen, die anderen rücken nach."""
+        self.raenge = einsortieren(self.raenge, last.subentry_id, wert)
+        self._speichern()
+        self._zyklus()
+
+    @callback
+    def regler_setzen(self, last: Last, schluessel: str, wert: Any) -> None:
+        alt = self.regler[last.subentry_id].get(schluessel)
+        self.regler[last.subentry_id][schluessel] = wert
+        self._speichern()
+        if schluessel == "modus" and alt != wert:
+            self.aktoren[last.kennung].modus_geaendert(alt, wert)
+        self._zyklus()
+
+    def modus(self, last: Last) -> str | None:
+        """Aktueller Modus einer Last mit eigenen Reglern."""
+        return self.regler.get(last.subentry_id, {}).get("modus")
 
     # -- Entities melden sich hier an -----------------------------------------
 
@@ -169,12 +302,18 @@ class Brain:
                   if last.daten.get("steckt")]
         self._abmelden.append(async_track_state_change_event(
             self.hass, quellen + steckt, self._zustand_geaendert))
+        for aktor in self.aktoren.values():
+            aktor.async_start()
         self._zyklus()
 
     @callback
     def async_stop(self) -> None:
         while self._abmelden:
             self._abmelden.pop()()
+        # Aktoren lassen ihr Gerät, wie es ist (entschieden 04.12.2026):
+        # Ein Neustart soll nicht jedes Mal einen Aus/Ein-Zyklus erzeugen.
+        for aktor in self.aktoren.values():
+            aktor.async_stop()
 
     @callback
     def _takt(self, _jetzt: Any) -> None:
@@ -246,14 +385,29 @@ class Brain:
             return lesung
 
         leistung = lies("leistung")
-        return LastWerte(
+        aktor = self.aktoren[last.kennung]
+        if aktor.frei_ist is not None:
+            # Selbst schaltende Last: die Freigabe hält der Aktor.
+            frei_ist = aktor.frei_ist
+        else:
             # Fehlt das Freigabe-Boolean, gilt die Last als nicht laufend.
-            frei_ist=bool(lies("freigabe", schalter).wert),
-            prio=lies("prio").wert,
-            modus=lies("modus", text).wert,
-            ein=lies("ein").wert,
-            aus=lies("aus").wert,
-            minsoc=lies("minsoc").wert,
+            frei_ist = bool(lies("freigabe", schalter).wert)
+        if last.typ.aktor == "schalter" and not d.get("schalter"):
+            fehlend.append(f"{last.kennung}: schalter")
+        if last.typ.eigene_regler:
+            r = self.regler[last.subentry_id]
+            modus, ein = r["modus"], r["einschalten_ab"]
+            aus, minsoc = r["abwerfen_ab"], r["minsoc"]
+        else:
+            modus, ein = lies("modus", text).wert, lies("ein").wert
+            aus, minsoc = lies("aus").wert, lies("minsoc").wert
+        return LastWerte(
+            frei_ist=frei_ist,
+            prio=self.raenge[last.subentry_id],
+            modus=modus,
+            ein=ein,
+            aus=aus,
+            minsoc=minsoc,
             leistung=leistung.wert,
             leistung_frisch=leistung.wert is not None and not leistung.ueberbrueckt,
             startzeit=lies("startzeit", text).wert,
@@ -283,10 +437,13 @@ class Brain:
         if self.aktiv:
             for last in self.lasten:
                 frei = ergebnis.lasten[last.kennung].frei
-                if frei != werte[last.kennung].frei_ist:
+                aktor = self.aktoren[last.kennung]
+                # Der Schalter-Aktor gleicht in JEDEM Zyklus ab: Eine
+                # Mindestpause kann das Umsetzen verzögern, dann muss er
+                # es später nachholen.
+                if aktor.immer_abgleichen or frei != werte[last.kennung].frei_ist:
                     self.hass.async_create_task(
-                        self.aktoren[last.kennung].async_umsetzen(frei),
-                        f"{DOMAIN} {last.kennung}")
+                        aktor.async_umsetzen(frei), f"{DOMAIN} {last.kennung}")
 
         for cb in list(self._listener):
             cb()

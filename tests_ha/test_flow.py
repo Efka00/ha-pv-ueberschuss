@@ -9,7 +9,7 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
 
 HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
-WALLBOX = {"freigabe": "input_boolean.freigabe_ev1", "prio": "input_number.prioritat_ev1",
+WALLBOX = {"freigabe": "input_boolean.freigabe_ev1",
   "modus": "input_select.ev1_ladeeinstellung", "modus_an": "PV", "ein": "input_number.ev1_poweron",
   "aus": "input_number.ev1_poweroff", "minsoc": "input_number.ev1_minsoc_byd",
   "nominal_w": 11000, "steckt": "binary_sensor.go_echarger_208116_car", "gierig": True}

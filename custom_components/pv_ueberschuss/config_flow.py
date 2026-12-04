@@ -1,11 +1,13 @@
 """Config Flow: Hauptentry (Quellen, Regler) und Subentry „Last“.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
                        „Last“ in zwei Schritten (Grunddaten, Einstellungen je
                        Lasttyp), Reconfigure je Last.
+    0.2.0  2026-12-04  Feldart Uhrzeit (Reset-Zeit des Schalter-Aktors).
+                       Priorität ist kein Feld mehr (Entity, Rangliste).
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Flow: welche Quelle, welche Last mit
@@ -53,6 +55,7 @@ from .lasttypen import (
     ART_LAST,
     ART_TEXT,
     ART_ZAHL,
+    ART_ZEIT,
     LASTTYPEN,
     Feld,
     LastTyp,
@@ -146,6 +149,8 @@ def _selector(feld: Feld, andere_kennungen: list[str]) -> Any:
         return selector.NumberSelector(konfig)
     if feld.art == ART_BOOL:
         return selector.BooleanSelector()
+    if feld.art == ART_ZEIT:
+        return selector.TimeSelector()
     if feld.art == ART_LAST:
         return selector.SelectSelector(selector.SelectSelectorConfig(
             options=andere_kennungen, mode=selector.SelectSelectorMode.DROPDOWN))

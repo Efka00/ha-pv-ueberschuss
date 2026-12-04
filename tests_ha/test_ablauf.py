@@ -13,7 +13,7 @@ from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REG
 
 from test_flow import HAUPT, WALLBOX, _haupt, _last
 
-POOL = {"freigabe": "input_boolean.freigabe_poolpumpe", "prio": "input_number.poolpumpe_prioritat",
+POOL = {"freigabe": "input_boolean.freigabe_poolpumpe",
         "modus": "input_select.poolpumpe_dropdown", "modus_an": "Automatik",
         "ein": "input_number.at_poolpumpe_poweron", "aus": "input_number.at_poolpumpe_poweroff",
         "minsoc": "input_number.at_poolpumpe_minsoc", "leistung": "sensor.pump_power",

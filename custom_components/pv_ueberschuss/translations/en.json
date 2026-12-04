@@ -108,7 +108,11 @@
             "gierig": "Greedy",
             "lademerker": "Charge marker",
             "lademerker_speicher": "Marker value 'with battery'",
-            "speicher_offset": "Battery offset"
+            "speicher_offset": "Battery offset",
+            "schalter": "Switch",
+            "min_laufzeit": "Minimum runtime",
+            "min_pause": "Minimum pause",
+            "reset_zeit": "Reset manual → automatic"
           },
           "data_description": {
             "freigabe": "Boolean set by the brain.",
@@ -122,7 +126,11 @@
             "min_tagesmax": "No release below.",
             "gierig": "Reserves EV headroom, displaces lower priorities.",
             "lademerker": "For the late-shift offset.",
-            "speicher_offset": "Intended battery discharge for the car."
+            "speicher_offset": "Intended battery discharge for the car.",
+            "schalter": "The integration switches it itself.",
+            "min_laufzeit": "Anti-cycling.",
+            "min_pause": "Anti-cycling.",
+            "reset_zeit": "Daily at this time."
           }
         },
         "reconfigure": {
@@ -147,7 +155,11 @@
             "gierig": "Greedy",
             "lademerker": "Charge marker",
             "lademerker_speicher": "Marker value 'with battery'",
-            "speicher_offset": "Battery offset"
+            "speicher_offset": "Battery offset",
+            "schalter": "Switch",
+            "min_laufzeit": "Minimum runtime",
+            "min_pause": "Minimum pause",
+            "reset_zeit": "Reset manual → automatic"
           },
           "data_description": {
             "freigabe": "Boolean set by the brain.",
@@ -161,7 +173,11 @@
             "min_tagesmax": "No release below.",
             "gierig": "Reserves EV headroom, displaces lower priorities.",
             "lademerker": "For the late-shift offset.",
-            "speicher_offset": "Intended battery discharge for the car."
+            "speicher_offset": "Intended battery discharge for the car.",
+            "schalter": "The integration switches it itself.",
+            "min_laufzeit": "Anti-cycling.",
+            "min_pause": "Anti-cycling.",
+            "reset_zeit": "Daily at this time."
           }
         }
       }
@@ -207,6 +223,25 @@
     "switch": {
       "aktiv": {
         "name": "Brain active"
+      }
+    },
+    "number": {
+      "prioritaet": {
+        "name": "Priority"
+      },
+      "einschalten_ab": {
+        "name": "Switch on from"
+      },
+      "abwerfen_ab": {
+        "name": "Shed from draw"
+      },
+      "minsoc": {
+        "name": "Home battery min SOC"
+      }
+    },
+    "select": {
+      "modus": {
+        "name": "Mode"
       }
     },
     "binary_sensor": {

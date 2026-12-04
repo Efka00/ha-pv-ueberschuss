@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.2.1
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -9,6 +9,9 @@ Changelog:
                        fehlende Eingänge.
     0.2.1  2026-12-04  CI: Übersetzungstext ohne spitze Klammern (hassfest
                        las "<kennung>" als HTML), pytest-Suchpfad.
+    0.3.0  2026-12-04  Phase 2 Entfeuchter: Plattformen number und select
+                       (Priorität je Last, eigene Regler), Speicher laden
+                       vor den Plattformen.
 """
 
 from __future__ import annotations
@@ -22,7 +25,13 @@ from .brain import Brain
 from .const import DOMAIN
 from .entity import HERSTELLER
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 type PVConfigEntry = ConfigEntry[Brain]
 
@@ -38,6 +47,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry) -> bool:
         model="Brain",
     )
     brain.geraet_id = geraet.id
+    # Rangliste und eigene Regler müssen stehen, bevor Entities und der
+    # erste Zyklus sie lesen.
+    await brain.async_laden()
     entry.runtime_data = brain
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     brain.async_start()
@@ -54,4 +66,7 @@ async def _neu_laden(hass: HomeAssistant, entry: PVConfigEntry) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: PVConfigEntry) -> bool:
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    entladen = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if entladen:
+        await entry.runtime_data.async_sichern()
+    return entladen

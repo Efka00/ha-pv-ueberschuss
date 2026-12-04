@@ -69,6 +69,46 @@ class NeueLast(unittest.TestCase):
             self.assertEqual("ev_budget" in ids, typ.ev_budget, typ.schluessel)
 
 
+class Phase2(unittest.TestCase):
+    """Priorität als Entity für alle, eigene Regler beim Entfeuchter."""
+
+    def test_jede_last_hat_prioritaet(self):
+        for kennung, typ in ALTSYSTEM_LASTEN.items():
+            ids = T.entity_ids(kennung, T.LASTTYPEN[typ])
+            self.assertEqual(ids["prioritaet"], f"number.brain_{kennung}_prioritaet")
+
+    def test_prio_ist_kein_formularfeld_mehr(self):
+        for typ in T.LASTTYPEN.values():
+            self.assertNotIn("prio", {f.schluessel for f in typ.felder})
+
+    def test_entfeuchter_ids(self):
+        ids = T.entity_ids("luftentfeuchter", T.LASTTYPEN["entfeuchter"])
+        self.assertEqual(ids["modus"], "select.brain_luftentfeuchter_modus")
+        self.assertEqual(ids["einschalten_ab"], "number.brain_luftentfeuchter_einschalten_ab")
+        self.assertEqual(ids["abwerfen_ab"], "number.brain_luftentfeuchter_abwerfen_ab")
+        self.assertEqual(ids["minsoc"], "number.brain_luftentfeuchter_minsoc")
+
+    def test_entfeuchter_schaltet_selbst_ohne_helfer(self):
+        typ = T.LASTTYPEN["entfeuchter"]
+        felder = {f.schluessel for f in typ.felder}
+        self.assertEqual(typ.aktor, "schalter")
+        self.assertIn("schalter", felder)
+        for helfer in ("freigabe", "modus", "ein", "aus", "minsoc"):
+            self.assertNotIn(helfer, felder)
+
+    def test_entfeuchter_standard_wie_helfer_heute(self):
+        typ = T.LASTTYPEN["entfeuchter"]
+        werte = {r.schluessel: T.regler_standard(typ, r) for r in T.EIGENE_REGLER}
+        self.assertEqual(werte["einschalten_ab"], 350)
+        self.assertEqual(werte["abwerfen_ab"], 200)
+        self.assertEqual(werte["minsoc"], 80)
+
+    def test_regler_alt_feld_zeigt_auf_helferfeld(self):
+        helfer = {f.schluessel for f in T.HELFER_REGLER}
+        for r in T.EIGENE_REGLER:
+            self.assertIn(r.alt_feld, helfer, r.schluessel)
+
+
 class KennungPruefen(unittest.TestCase):
 
     def test_ungueltig(self):
@@ -153,7 +193,14 @@ class TypenVollstaendig(unittest.TestCase):
     def test_aktor_bekannt(self):
         # aktor.py importiert HA, daher nur gegen die bekannten Schlüssel.
         for typ in T.LASTTYPEN.values():
-            self.assertIn(typ.aktor, {"freigabe"}, typ.schluessel)
+            self.assertIn(typ.aktor, {"freigabe", "schalter"}, typ.schluessel)
+
+    def test_eigene_regler_haben_standardwerte(self):
+        for typ in T.LASTTYPEN.values():
+            if typ.eigene_regler:
+                for r in T.EIGENE_REGLER:
+                    self.assertIsNotNone(T.regler_standard(typ, r),
+                                         (typ.schluessel, r.schluessel))
 
 
 if __name__ == "__main__":

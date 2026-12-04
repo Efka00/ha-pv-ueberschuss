@@ -4,11 +4,11 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.2.0:** Allokator aus `pv_allocator.py` v2.0 portiert. Ein
-> Vergleichstest (`tests/test_vergleich_altsystem.py`, braucht das
-> Altsystem lokal) belegt identische Entscheidungen im Normalbetrieb.
-> Umstieg nur nach [docs/migration.md](docs/migration.md) – nicht parallel
-> zur AppDaemon-App.
+> **Stand 0.3.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
+> Phase 2 begonnen: Priorität als Entity mit eigener Rangliste für alle
+> Lasten, der Entfeuchter schaltet selbst. Umstieg nach
+> [docs/migration.md](docs/migration.md).
 
 ## Aufbau
 
@@ -17,10 +17,14 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 - **Je Last ein Subentry** mit eigenem Gerät. Neue Last = in der Integration
   „Last hinzufügen“, kein Code. Welche Felder eine Last hat, bestimmt ihr
   **Lasttyp** (`lasttypen.py`).
-- **Aktor je Last**: Phase 1 schreibt nur das Freigabe-Boolean
-  (`input_boolean.freigabe_*`), Schalten und Geräteschutz machen noch die
-  HA-Automationen. Später schaltet die Integration selbst – dann wird pro
-  Last nur der Aktor getauscht.
+- **Aktor je Last**: Phase-1-Typen schreiben nur das Freigabe-Boolean
+  (`input_boolean.freigabe_*`), Schalten und Geräteschutz machen die
+  HA-Automationen. Der Entfeuchter schaltet seit 0.3.0 selbst
+  (Mindestlaufzeit/-pause, Hand-Erkennung, täglicher Reset).
+- **Priorität**: `number.brain_<kennung>_prioritaet` je Last, eine
+  gemeinsame Rangliste 1..N (ersetzt `priority_normalizer`).
+- **Eigene Regler** (Typen mit `eigene_regler`, zuerst Entfeuchter):
+  Modus, Einschalten ab, Abwerfen ab, MinSOC als Entities statt Helfer.
 
 ## Phasen
 
@@ -64,5 +68,6 @@ pytest
   Integration „Last hinzufügen“. Die Kennung bestimmt die entity_ids
   (`sensor.brain_<kennung>`).
 - **Neuer Gerätetyp**: ein Eintrag in `LASTTYPEN` (`lasttypen.py`) plus
-  Texte in `strings.json` und `translations/`. Ein Test schlägt fehl, wenn
-  Texte fehlen.
+  Texte in `scripts/texte.py`, dann `python3 scripts/texte.py` (erzeugt
+  `strings.json` und `translations/`). Ein Test schlägt fehl, wenn Texte
+  fehlen.

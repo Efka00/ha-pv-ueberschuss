@@ -1,0 +1,86 @@
+"""Zahlen-Entities: Priorität je Last und eigene Regler.
+
+Version 0.1.0
+
+Changelog:
+    0.1.0  2026-12-04  Phase 2: Priorität (Rangliste) für jede Last,
+                       Einschalten ab / Abwerfen ab / MinSOC für Typen mit
+                       eigenen Reglern (zuerst Entfeuchter).
+
+PRIORITÄT
+    Jede Last hat number.brain_<kennung>_prioritaet, 1..Anzahl Lasten.
+    Setzt man einen Platz, rücken die anderen nach (rangliste.py) – wie
+    bisher der priority_normalizer in AppDaemon. Alle Prioritäts-Entities
+    zeigen danach ihren neuen Platz.
+
+WERTE
+    liegen im Brain (Speicher, siehe brain.py), nicht in der Entity. Die
+    Entity zeigt und ändert sie nur.
+"""
+
+from __future__ import annotations
+
+from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from . import PVConfigEntry
+from .brain import Brain, Last
+from .entity import LastEntity, nur_freie
+from .lasttypen import EIGENE_REGLER, REGLER_ZAHL, Regler
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
+                            async_add_entities: AddConfigEntryEntitiesCallback) -> None:
+    brain = entry.runtime_data
+    for last in brain.lasten:
+        entities: list[NumberEntity] = [PrioritaetNumber(brain, last)]
+        if last.typ.eigene_regler:
+            entities += [ReglerNumber(brain, last, r) for r in EIGENE_REGLER
+                         if r.art == REGLER_ZAHL]
+        async_add_entities(nur_freie(hass, entities),
+                           config_subentry_id=last.subentry_id)
+
+
+class PrioritaetNumber(LastEntity, NumberEntity):
+    """Platz in der Rangliste, 1 = wird zuletzt abgeworfen."""
+
+    _attr_icon = "mdi:sort-numeric-ascending"
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = 1
+    _attr_native_step = 1
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "prioritaet")
+
+    @property
+    def native_max_value(self) -> float:
+        return max(1, len(self.brain.lasten))
+
+    @property
+    def native_value(self) -> float:
+        return self.brain.raenge[self.last.subentry_id]
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.brain.prio_setzen(self.last, value)
+
+
+class ReglerNumber(LastEntity, NumberEntity):
+    """Eigener Regler (Schwelle, MinSOC) statt input_number-Helfer."""
+
+    _attr_mode = NumberMode.BOX
+
+    def __init__(self, brain: Brain, last: Last, regler: Regler) -> None:
+        super().__init__(brain, last, regler.schluessel)
+        self._regler = regler
+        self._attr_native_min_value = regler.minimum
+        self._attr_native_max_value = regler.maximum
+        self._attr_native_step = regler.schritt
+        self._attr_native_unit_of_measurement = regler.einheit
+
+    @property
+    def native_value(self) -> float:
+        return self.brain.regler[self.last.subentry_id][self._regler.schluessel]
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.brain.regler_setzen(self.last, self._regler.schluessel, value)

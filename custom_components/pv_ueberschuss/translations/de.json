@@ -108,7 +108,11 @@
             "gierig": "Gierig",
             "lademerker": "Lademerker",
             "lademerker_speicher": "Lademerker-Wert „mit Speicher“",
-            "speicher_offset": "Speicher-Offset"
+            "speicher_offset": "Speicher-Offset",
+            "schalter": "Schalter",
+            "min_laufzeit": "Mindestlaufzeit",
+            "min_pause": "Mindestpause",
+            "reset_zeit": "Reset Manuell → Automatik"
           },
           "data_description": {
             "freigabe": "Boolean, das der Brain setzt (z. B. input_boolean.freigabe_poolpumpe).",
@@ -122,7 +126,11 @@
             "min_tagesmax": "Darunter keine Freigabe (Klimas).",
             "gierig": "Reserviert EV-Headroom und verdrängt niederpriore Lasten.",
             "lademerker": "Für den Spätschicht-Offset.",
-            "speicher_offset": "Gewollte Akku-Entladung fürs Auto (W)."
+            "speicher_offset": "Gewollte Akku-Entladung fürs Auto (W).",
+            "schalter": "Den schaltet die Integration selbst (z. B. switch.gosund_s13).",
+            "min_laufzeit": "Gegen Takten: so lange bleibt das Gerät mindestens an.",
+            "min_pause": "Gegen Takten: so lange bleibt das Gerät mindestens aus.",
+            "reset_zeit": "Täglich zu dieser Zeit. Manuell setzt die Integration, wenn das Gerät von Hand geschaltet wird."
           }
         },
         "reconfigure": {
@@ -147,7 +155,11 @@
             "gierig": "Gierig",
             "lademerker": "Lademerker",
             "lademerker_speicher": "Lademerker-Wert „mit Speicher“",
-            "speicher_offset": "Speicher-Offset"
+            "speicher_offset": "Speicher-Offset",
+            "schalter": "Schalter",
+            "min_laufzeit": "Mindestlaufzeit",
+            "min_pause": "Mindestpause",
+            "reset_zeit": "Reset Manuell → Automatik"
           },
           "data_description": {
             "freigabe": "Boolean, das der Brain setzt (z. B. input_boolean.freigabe_poolpumpe).",
@@ -161,7 +173,11 @@
             "min_tagesmax": "Darunter keine Freigabe (Klimas).",
             "gierig": "Reserviert EV-Headroom und verdrängt niederpriore Lasten.",
             "lademerker": "Für den Spätschicht-Offset.",
-            "speicher_offset": "Gewollte Akku-Entladung fürs Auto (W)."
+            "speicher_offset": "Gewollte Akku-Entladung fürs Auto (W).",
+            "schalter": "Den schaltet die Integration selbst (z. B. switch.gosund_s13).",
+            "min_laufzeit": "Gegen Takten: so lange bleibt das Gerät mindestens an.",
+            "min_pause": "Gegen Takten: so lange bleibt das Gerät mindestens aus.",
+            "reset_zeit": "Täglich zu dieser Zeit. Manuell setzt die Integration, wenn das Gerät von Hand geschaltet wird."
           }
         }
       }
@@ -207,6 +223,25 @@
     "switch": {
       "aktiv": {
         "name": "Brain aktiv"
+      }
+    },
+    "number": {
+      "prioritaet": {
+        "name": "Priorität"
+      },
+      "einschalten_ab": {
+        "name": "Einschalten ab"
+      },
+      "abwerfen_ab": {
+        "name": "Abwerfen ab Bezug"
+      },
+      "minsoc": {
+        "name": "MinSOC Hausakku"
+      }
+    },
+    "select": {
+      "modus": {
+        "name": "Modus"
       }
     },
     "binary_sensor": {
