@@ -1,0 +1,234 @@
+"""Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
+
+Version 0.2.0
+
+Changelog:
+    0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
+    0.2.0  2026-12-04  Werte aus dem Brain. Alte IDs tragen die alten
+                       Attribute (Kompatibilitätsschicht). EV-Budget wird
+                       unavailable, wenn es nicht verlässlich ist.
+
+PHASE 1 – KOMPATIBILITÄTSSCHICHT
+    Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
+    sensor.brain_ev_budget) tragen dieselben Attribute wie die
+    AppDaemon-Sensoren (grund, modus, freigegeben, stand, vorschau_*):
+    Dashboard und Phasenautomation lesen sie. Neu daneben: Grund und
+    Vorschau als eigene Entities. Die Attribute fallen weg, sobald alle
+    Konsumenten auf die Entities umgestellt sind.
+
+EV-BUDGET UNAVAILABLE
+    Ist das Budget nicht verlässlich (ein Eingang nicht frisch), wird der
+    Sensor unavailable statt den letzten Wert zu halten. Die Hands-Automation
+    liest dann int(-1) und fällt auf 6 A (Fallstrick "Fail-safe bei
+    fehlenden Werten").
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
+from homeassistant.const import UnitOfElectricCurrent, UnitOfPower
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from . import PVConfigEntry
+from .brain import Brain, Last
+from .entity import BrainEntity, LastEntity, nur_freie
+from .lasttypen import HAUPT_IDS
+from .logik import EvErgebnis, LastErgebnis
+
+# HA begrenzt Zustände auf 255 Zeichen
+MAX_ZUSTAND = 255
+
+EV_HINWEIS = ("Ueberschuss nach hoeher-prioren Lasten (+ Spaetschicht-Offset im "
+              "PVmitSpeicher). Phasen/Ampere = Vorschau ohne Hysterese.")
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
+                            async_add_entities: AddConfigEntryEntitiesCallback) -> None:
+    brain = entry.runtime_data
+    async_add_entities(nur_freie(hass, [RestBudgetSensor(brain)]))
+    for last in brain.lasten:
+        entities: list = [StatusSensor(brain, last), GrundSensor(brain, last)]
+        if last.typ.ev_budget:
+            entities += [EvBudgetSensor(brain, last),
+                         VorschauPhasenSensor(brain, last),
+                         VorschauAmpereSensor(brain, last)]
+        async_add_entities(nur_freie(hass, entities),
+                           config_subentry_id=last.subentry_id)
+
+
+# ---- Hauptgerät ---------------------------------------------------------------
+
+class RestBudgetSensor(BrainEntity, SensorEntity):
+    """sensor.brain_status – Rest-Budget nach der Zuteilung (W)."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:brain"
+
+    def __init__(self, brain: Brain) -> None:
+        super().__init__(brain, "rest_budget", HAUPT_IDS["status"])
+
+    @property
+    def native_value(self) -> float | None:
+        e = self.brain.ergebnis
+        return None if e is None else round(e.rest)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        e = self.brain.ergebnis
+        if e is None:
+            return None
+        # Kompatibilität: Attribute wie pv_allocator.py v2.0
+        return {
+            "ueberschuss_roh_w": round(e.ueberschuss, 1),
+            "netto_topf_w": round(e.topf, 1),
+            "rest_budget_w": round(e.rest, 1),
+            "soc_prozent": round(e.soc, 1),
+            "netzbezug_w": None if e.bezug is None else round(e.bezug, 1),
+            "einspeisung_w": round(e.einspeisung, 1),
+            "minsoc_frei_durch_einspeisung": e.einspeise_frei,
+            "tagesmax_prognose_c": round(e.tagesmax, 1),
+            "freigegeben": ", ".join(e.freigegeben) or "-",
+            "stand": self.brain.stand,
+        }
+
+
+# ---- Je Last ------------------------------------------------------------------
+
+class _LastSensor(LastEntity, SensorEntity):
+
+    def _ergebnis(self) -> LastErgebnis | None:
+        e = self.brain.ergebnis
+        return None if e is None else e.lasten.get(self.last.kennung)
+
+
+class StatusSensor(_LastSensor):
+    """sensor.brain_<kennung> – frei/gesperrt."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["frei", "gesperrt"]
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "status")
+
+    @property
+    def native_value(self) -> str | None:
+        le = self._ergebnis()
+        return None if le is None else ("frei" if le.frei else "gesperrt")
+
+    @property
+    def icon(self) -> str:
+        le = self._ergebnis()
+        return "mdi:check-circle" if le and le.frei else "mdi:close-circle"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        le = self._ergebnis()
+        if le is None:
+            return None
+        # Kompatibilität: Attribute wie pv_allocator.py v2.0
+        return {
+            "grund": le.grund,
+            "prioritaet": le.prioritaet,
+            "modus": le.modus,
+            "ist_leistung_w": le.ist_w,
+            "schwelle_w": le.schwelle_w,
+            "abwurf_bei_w": le.abwurf_bei_w,
+            "min_soc": le.min_soc,
+        }
+
+
+class GrundSensor(_LastSensor):
+    """sensor.brain_<kennung>_grund – Begründung im Klartext (neu)."""
+
+    _attr_icon = "mdi:comment-text-outline"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "grund")
+
+    @property
+    def native_value(self) -> str | None:
+        le = self._ergebnis()
+        return None if le is None else le.grund[:MAX_ZUSTAND]
+
+
+# ---- Je Wallbox ---------------------------------------------------------------
+
+class _EvSensor(LastEntity, SensorEntity):
+
+    def _ev(self) -> EvErgebnis | None:
+        e = self.brain.ergebnis
+        return None if e is None else e.ev.get(self.last.kennung)
+
+    @property
+    def available(self) -> bool:
+        ev = self._ev()
+        return ev is not None and ev.budget is not None
+
+
+class EvBudgetSensor(_EvSensor):
+    """EV-Budget (W). Kennung "wallbox" -> sensor.brain_ev_budget (Altlast)."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:ev-station"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "ev_budget")
+
+    @property
+    def native_value(self) -> float | None:
+        ev = self._ev()
+        return None if ev is None or ev.budget is None else round(ev.budget)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        ev = self._ev()
+        if ev is None or ev.budget is None:
+            return None
+        # Kompatibilität: Phasenautomation liest vorschau_phasen/_ampere
+        return {
+            "vorschau_phasen": ev.phasen,
+            "vorschau_ampere": ev.ampere,
+            "spaetschicht_offset_w": round(ev.offset, 1),
+            "hinweis": EV_HINWEIS,
+            "stand": self.brain.stand,
+        }
+
+
+class VorschauPhasenSensor(_EvSensor):
+    """Phasen-Vorschau 0/1/3, ohne Hysterese (neu, ersetzt das Attribut)."""
+
+    _attr_icon = "mdi:sine-wave"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "vorschau_phasen")
+
+    @property
+    def native_value(self) -> int | None:
+        ev = self._ev()
+        return None if ev is None else ev.phasen
+
+
+class VorschauAmpereSensor(_EvSensor):
+    """Ampere-Vorschau für die ZIEL-Phase (neu, ersetzt das Attribut)."""
+
+    _attr_device_class = SensorDeviceClass.CURRENT
+    _attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "vorschau_ampere")
+
+    @property
+    def native_value(self) -> int | None:
+        ev = self._ev()
+        return None if ev is None else ev.ampere

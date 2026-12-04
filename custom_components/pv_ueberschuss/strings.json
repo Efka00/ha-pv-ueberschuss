@@ -1,0 +1,228 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "PV-Überschuss ist bereits eingerichtet.",
+      "reconfigure_successful": "Gespeichert."
+    },
+    "step": {
+      "user": {
+        "title": "PV-Brain einrichten",
+        "description": "Quellen und globale Regler. Lasten legst du danach mit „Last hinzufügen“ an. Der Brain setzt erst etwas um, wenn „Brain aktiv“ an ist.",
+        "data": {
+          "ueberschuss": "PV-Überschuss",
+          "soc": "Hausakku-SOC",
+          "bezug": "Bezug (Netz + Akku-Entladung)",
+          "einspeisung": "Netzeinspeisung",
+          "tagesmax": "Tagesmax-Prognose heute",
+          "engage_delay": "Engage-Delay",
+          "disengage_delay": "Disengage-Delay",
+          "ev_headroom": "EV-Headroom",
+          "ev_laedt_ab": "EV lädt ab",
+          "ride_through_abwurf": "Ride-through Abwurf",
+          "engage_confirm": "Engage-Bestätigung",
+          "einspeise_minsoc_frei": "Einspeisung MinSOC frei ab",
+          "greedy_verdraengung": "Greedy-Verdrängung"
+        },
+        "data_description": {
+          "ueberschuss": "(Einspeisung + Batterieladung) · 0,9, z. B. sensor.pv_reserve_total.",
+          "bezug": "Abwurfsignal.",
+          "einspeisung": "Für den MinSOC-Bypass bei echter Einspeisung.",
+          "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open)."
+        }
+      },
+      "reconfigure": {
+        "title": "PV-Brain bearbeiten",
+        "description": "",
+        "data": {
+          "ueberschuss": "PV-Überschuss",
+          "soc": "Hausakku-SOC",
+          "bezug": "Bezug (Netz + Akku-Entladung)",
+          "einspeisung": "Netzeinspeisung",
+          "tagesmax": "Tagesmax-Prognose heute",
+          "engage_delay": "Engage-Delay",
+          "disengage_delay": "Disengage-Delay",
+          "ev_headroom": "EV-Headroom",
+          "ev_laedt_ab": "EV lädt ab",
+          "ride_through_abwurf": "Ride-through Abwurf",
+          "engage_confirm": "Engage-Bestätigung",
+          "einspeise_minsoc_frei": "Einspeisung MinSOC frei ab",
+          "greedy_verdraengung": "Greedy-Verdrängung"
+        },
+        "data_description": {
+          "ueberschuss": "(Einspeisung + Batterieladung) · 0,9, z. B. sensor.pv_reserve_total.",
+          "bezug": "Abwurfsignal.",
+          "einspeisung": "Für den MinSOC-Bypass bei echter Einspeisung.",
+          "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open)."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "last": {
+      "entry_type": "Last",
+      "initiate_flow": {
+        "user": "Last hinzufügen"
+      },
+      "abort": {
+        "reconfigure_successful": "Gespeichert."
+      },
+      "error": {
+        "kennung_ungueltig": "Nur Kleinbuchstaben, Ziffern und _, Beginn mit Buchstabe.",
+        "kennung_vergeben": "Diese Kennung gibt es schon.",
+        "kennung_kollision": "Die entity_ids dieser Kennung überschneiden sich mit einer vorhandenen Last.",
+        "pflichtfeld": "Pflichtfeld.",
+        "selbstbezug": "Eine Last kann nicht ihre eigene Voraussetzung sein."
+      },
+      "step": {
+        "user": {
+          "title": "Last hinzufügen",
+          "description": "",
+          "data": {
+            "name": "Name",
+            "kennung": "Kennung",
+            "typ": "Typ"
+          },
+          "data_description": {
+            "kennung": "Bestimmt die entity_ids: sensor.brain_<kennung>. Leer = aus dem Namen. Für den Umstieg die alten Namen verwenden (wallbox, poolpumpe, klima_wohnzimmer, …). Später nicht änderbar.",
+            "typ": "Bestimmt die Felder im nächsten Schritt."
+          }
+        },
+        "einstellungen": {
+          "title": "Einstellungen",
+          "description": "Kennung: {kennung}",
+          "data": {
+            "freigabe": "Freigabe",
+            "prio": "Priorität",
+            "modus": "Modus",
+            "modus_an": "Modus-Wert für Zuteilung",
+            "ein": "Einschalten ab",
+            "aus": "Abwerfen ab Bezug",
+            "minsoc": "MinSOC Hausakku",
+            "leistung": "Leistungssensor",
+            "nominal_w": "Nennleistung",
+            "voraussetzung": "Voraussetzung",
+            "abwurf_verzoegerung": "Eigener Ride-through Abwurf",
+            "startzeit": "Startzeit-Sperre",
+            "min_tagesmax": "Mindest-Tagesmax",
+            "steckt": "Auto gesteckt",
+            "gierig": "Gierig",
+            "lademerker": "Lademerker",
+            "lademerker_speicher": "Lademerker-Wert „mit Speicher“",
+            "speicher_offset": "Speicher-Offset"
+          },
+          "data_description": {
+            "freigabe": "Boolean, das der Brain setzt (z. B. input_boolean.freigabe_poolpumpe).",
+            "prio": "1 = wird zuletzt abgeworfen.",
+            "modus_an": "Nur bei diesem Wert teilt der Brain zu (meist „Automatik“, Wallbox „PV“).",
+            "ein": "Überschuss-Schwelle.",
+            "leistung": "Leer = Nennleistung, solange freigegeben.",
+            "voraussetzung": "Nur frei, wenn diese Last frei ist (z. B. Poolheizung → Poolpumpe).",
+            "abwurf_verzoegerung": "Leer = globaler Wert.",
+            "startzeit": "Vorher keine Freigabe.",
+            "min_tagesmax": "Darunter keine Freigabe (Klimas).",
+            "gierig": "Reserviert EV-Headroom und verdrängt niederpriore Lasten.",
+            "lademerker": "Für den Spätschicht-Offset.",
+            "speicher_offset": "Gewollte Akku-Entladung fürs Auto (W)."
+          }
+        },
+        "reconfigure": {
+          "title": "Last bearbeiten",
+          "description": "Kennung: {kennung} (fest)",
+          "data": {
+            "name": "Name",
+            "freigabe": "Freigabe",
+            "prio": "Priorität",
+            "modus": "Modus",
+            "modus_an": "Modus-Wert für Zuteilung",
+            "ein": "Einschalten ab",
+            "aus": "Abwerfen ab Bezug",
+            "minsoc": "MinSOC Hausakku",
+            "leistung": "Leistungssensor",
+            "nominal_w": "Nennleistung",
+            "voraussetzung": "Voraussetzung",
+            "abwurf_verzoegerung": "Eigener Ride-through Abwurf",
+            "startzeit": "Startzeit-Sperre",
+            "min_tagesmax": "Mindest-Tagesmax",
+            "steckt": "Auto gesteckt",
+            "gierig": "Gierig",
+            "lademerker": "Lademerker",
+            "lademerker_speicher": "Lademerker-Wert „mit Speicher“",
+            "speicher_offset": "Speicher-Offset"
+          },
+          "data_description": {
+            "freigabe": "Boolean, das der Brain setzt (z. B. input_boolean.freigabe_poolpumpe).",
+            "prio": "1 = wird zuletzt abgeworfen.",
+            "modus_an": "Nur bei diesem Wert teilt der Brain zu (meist „Automatik“, Wallbox „PV“).",
+            "ein": "Überschuss-Schwelle.",
+            "leistung": "Leer = Nennleistung, solange freigegeben.",
+            "voraussetzung": "Nur frei, wenn diese Last frei ist (z. B. Poolheizung → Poolpumpe).",
+            "abwurf_verzoegerung": "Leer = globaler Wert.",
+            "startzeit": "Vorher keine Freigabe.",
+            "min_tagesmax": "Darunter keine Freigabe (Klimas).",
+            "gierig": "Reserviert EV-Headroom und verdrängt niederpriore Lasten.",
+            "lademerker": "Für den Spätschicht-Offset.",
+            "speicher_offset": "Gewollte Akku-Entladung fürs Auto (W)."
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "lasttyp": {
+      "options": {
+        "generisch": "Generisch",
+        "pool_pumpe": "Pool-Pumpe",
+        "pool_waermepumpe": "Pool-Wärmepumpe",
+        "klima": "Klimaanlage",
+        "entfeuchter": "Luftentfeuchter",
+        "wallbox": "Wallbox"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "rest_budget": {
+        "name": "Rest-Budget"
+      },
+      "status": {
+        "name": "Entscheidung",
+        "state": {
+          "frei": "frei",
+          "gesperrt": "gesperrt"
+        }
+      },
+      "grund": {
+        "name": "Grund"
+      },
+      "ev_budget": {
+        "name": "EV-Budget"
+      },
+      "vorschau_phasen": {
+        "name": "Vorschau Phasen"
+      },
+      "vorschau_ampere": {
+        "name": "Vorschau Ampere"
+      }
+    },
+    "switch": {
+      "aktiv": {
+        "name": "Brain aktiv"
+      }
+    },
+    "binary_sensor": {
+      "eingaenge": {
+        "name": "Eingänge fehlen"
+      }
+    }
+  },
+  "issues": {
+    "eingaenge_fehlen": {
+      "title": "PV-Brain: Eingänge fehlen",
+      "description": "Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."
+    },
+    "id_belegt": {
+      "title": "entity_id {entity_id} ist belegt",
+      "description": "Die Integration legt {entity_id} nicht an, weil die ID schon belegt ist – vermutlich läuft die AppDaemon-App pv_allocator noch oder HA wurde danach nicht neu gestartet. App in apps.yaml deaktivieren, Home Assistant neu starten. Angelegt mit Suffix _2 würde die ID dauerhaft falsch bleiben, deshalb wird gewartet."
+    }
+  }
+}

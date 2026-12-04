@@ -1,0 +1,160 @@
+"""Lasttypen, Kennungen und entity_ids.
+
+Lokal:  python3 -m unittest discover -s tests -v
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+
+from _laden import PAKET, modul
+
+T = modul("lasttypen")
+
+# Die IDs, die pv_allocator.py v2.0 per set_state geschrieben hat. Dashboard
+# und Hands-Automationen lesen genau diese – sie müssen 1:1 entstehen.
+ALTSYSTEM_LASTEN = {
+    "poolpumpe": "pool_pumpe",
+    "poolheizung": "pool_waermepumpe",
+    "klima_wohnzimmer": "klima",
+    "klima_ankleide": "klima",
+    "klima_badezimmer": "klima",
+    "klima_schlafzimmer": "klima",
+    "wallbox": "wallbox",
+    "luftentfeuchter": "entfeuchter",
+}
+
+
+class AlteIdsBleiben(unittest.TestCase):
+    """Phase 1: Schnittstelle unverändert."""
+
+    def test_status_ids_wie_im_altsystem(self):
+        for kennung, typ in ALTSYSTEM_LASTEN.items():
+            ids = T.entity_ids(kennung, T.LASTTYPEN[typ])
+            self.assertEqual(ids["status"], f"sensor.brain_{kennung}")
+
+    def test_ev_budget_der_wallbox_hat_die_alte_id(self):
+        ids = T.entity_ids("wallbox", T.LASTTYPEN["wallbox"])
+        self.assertEqual(ids["ev_budget"], "sensor.brain_ev_budget")
+
+    def test_hauptgeraet(self):
+        self.assertEqual(T.HAUPT_IDS["status"], "sensor.brain_status")
+
+    def test_altsystem_lasten_kollidieren_nicht(self):
+        vorhanden = {}
+        for kennung, typ in ALTSYSTEM_LASTEN.items():
+            self.assertIsNone(
+                T.kennung_pruefen(kennung, T.LASTTYPEN[typ], vorhanden), kennung)
+            vorhanden[kennung] = T.LASTTYPEN[typ]
+
+
+class NeueLast(unittest.TestCase):
+    """Neue Last = Subentry, auch eine zweite Wallbox."""
+
+    def test_zweite_wallbox_bekommt_eigenes_schema(self):
+        ids = T.entity_ids("wallbox_carport", T.LASTTYPEN["wallbox"])
+        self.assertEqual(ids["ev_budget"], "sensor.brain_wallbox_carport_ev_budget")
+        self.assertEqual(ids["vorschau_phasen"],
+                         "sensor.brain_wallbox_carport_vorschau_phasen")
+
+    def test_zweite_wallbox_neben_erster_erlaubt(self):
+        vorhanden = {"wallbox": T.LASTTYPEN["wallbox"]}
+        self.assertIsNone(T.kennung_pruefen(
+            "wallbox_carport", T.LASTTYPEN["wallbox"], vorhanden))
+
+    def test_nur_wallbox_liefert_ev_budget(self):
+        for typ in T.LASTTYPEN.values():
+            ids = T.entity_ids("x", typ)
+            self.assertEqual("ev_budget" in ids, typ.ev_budget, typ.schluessel)
+
+
+class KennungPruefen(unittest.TestCase):
+
+    def test_ungueltig(self):
+        for k in ("", "Wallbox", "1klima", "klima wohnzimmer", "küche"):
+            self.assertEqual(
+                T.kennung_pruefen(k, T.LASTTYPEN["generisch"], {}),
+                "kennung_ungueltig", k)
+
+    def test_vergeben(self):
+        vorhanden = {"poolpumpe": T.LASTTYPEN["pool_pumpe"]}
+        self.assertEqual(
+            T.kennung_pruefen("poolpumpe", T.LASTTYPEN["generisch"], vorhanden),
+            "kennung_vergeben")
+
+    def test_kollision_mit_grund_sensor_einer_anderen_last(self):
+        # "wallbox_grund" -> sensor.brain_wallbox_grund = Grund der Last "wallbox"
+        vorhanden = {"wallbox": T.LASTTYPEN["wallbox"]}
+        self.assertEqual(
+            T.kennung_pruefen("wallbox_grund", T.LASTTYPEN["generisch"], vorhanden),
+            "kennung_kollision")
+
+    def test_kollision_mit_hauptgeraet(self):
+        # "status" -> sensor.brain_status = Rest-Budget
+        self.assertEqual(
+            T.kennung_pruefen("status", T.LASTTYPEN["generisch"], {}),
+            "kennung_kollision")
+
+
+class LastPruefen(unittest.TestCase):
+
+    def _voll(self, typ):
+        return {f.schluessel: "x" for f in typ.felder if f.pflicht}
+
+    def test_vollstaendig(self):
+        for typ in T.LASTTYPEN.values():
+            self.assertEqual(T.last_pruefen(typ, self._voll(typ), "k"), {})
+
+    def test_pflichtfeld_fehlt(self):
+        typ = T.LASTTYPEN["klima"]
+        daten = self._voll(typ)
+        del daten["minsoc"]
+        self.assertEqual(T.last_pruefen(typ, daten, "k"), {"minsoc": "pflichtfeld"})
+
+    def test_last_nicht_eigene_voraussetzung(self):
+        typ = T.LASTTYPEN["pool_waermepumpe"]
+        daten = {**self._voll(typ), "voraussetzung": "poolheizung"}
+        self.assertEqual(T.last_pruefen(typ, daten, "poolheizung"),
+                         {"voraussetzung": "selbstbezug"})
+
+
+class TypenVollstaendig(unittest.TestCase):
+    """Sicherheitsnetz für "neuer Typ = ein Eintrag": fehlt etwas, schlägt
+    dieser Test fehl statt erst im Formular."""
+
+    def setUp(self):
+        self.texte = {
+            name: json.loads((PAKET / pfad).read_text(encoding="utf-8"))
+            for name, pfad in (("strings", "strings.json"),
+                               ("de", "translations/de.json"),
+                               ("en", "translations/en.json"))
+        }
+
+    def test_feldschluessel_eindeutig(self):
+        for typ in T.LASTTYPEN.values():
+            schluessel = [f.schluessel for f in typ.felder]
+            self.assertEqual(len(schluessel), len(set(schluessel)), typ.schluessel)
+
+    def test_jeder_typ_hat_die_gemeinsamen_felder(self):
+        gemeinsam = {f.schluessel for f in T.GEMEINSAM}
+        for typ in T.LASTTYPEN.values():
+            self.assertLessEqual(gemeinsam, {f.schluessel for f in typ.felder})
+
+    def test_jeder_typ_und_jedes_feld_ist_uebersetzt(self):
+        for sprache, texte in self.texte.items():
+            optionen = texte["selector"]["lasttyp"]["options"]
+            felder = texte["config_subentries"]["last"]["step"]["einstellungen"]["data"]
+            for typ in T.LASTTYPEN.values():
+                self.assertIn(typ.schluessel, optionen, f"{sprache}: {typ.schluessel}")
+                for f in typ.felder:
+                    self.assertIn(f.schluessel, felder, f"{sprache}: {f.schluessel}")
+
+    def test_aktor_bekannt(self):
+        # aktor.py importiert HA, daher nur gegen die bekannten Schlüssel.
+        for typ in T.LASTTYPEN.values():
+            self.assertIn(typ.aktor, {"freigabe"}, typ.schluessel)
+
+
+if __name__ == "__main__":
+    unittest.main()

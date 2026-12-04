@@ -1,0 +1,228 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "Already configured.",
+      "reconfigure_successful": "Saved."
+    },
+    "step": {
+      "user": {
+        "title": "Set up PV brain",
+        "description": "Sources and global controls. Add loads afterwards.",
+        "data": {
+          "ueberschuss": "PV surplus",
+          "soc": "Home battery SOC",
+          "bezug": "Draw (grid + battery discharge)",
+          "einspeisung": "Grid export",
+          "tagesmax": "Today's max temperature forecast",
+          "engage_delay": "Engage delay",
+          "disengage_delay": "Disengage delay",
+          "ev_headroom": "EV headroom",
+          "ev_laedt_ab": "EV charging from",
+          "ride_through_abwurf": "Shedding ride-through",
+          "engage_confirm": "Engage confirmation",
+          "einspeise_minsoc_frei": "Export min-SOC bypass from",
+          "greedy_verdraengung": "Greedy displacement"
+        },
+        "data_description": {
+          "ueberschuss": "(Export + battery charging) · 0.9.",
+          "bezug": "Signal for shedding.",
+          "einspeisung": "For the min-SOC bypass while exporting.",
+          "tagesmax": "If missing, nothing is blocked (fail-open)."
+        }
+      },
+      "reconfigure": {
+        "title": "Edit PV brain",
+        "description": "",
+        "data": {
+          "ueberschuss": "PV surplus",
+          "soc": "Home battery SOC",
+          "bezug": "Draw (grid + battery discharge)",
+          "einspeisung": "Grid export",
+          "tagesmax": "Today's max temperature forecast",
+          "engage_delay": "Engage delay",
+          "disengage_delay": "Disengage delay",
+          "ev_headroom": "EV headroom",
+          "ev_laedt_ab": "EV charging from",
+          "ride_through_abwurf": "Shedding ride-through",
+          "engage_confirm": "Engage confirmation",
+          "einspeise_minsoc_frei": "Export min-SOC bypass from",
+          "greedy_verdraengung": "Greedy displacement"
+        },
+        "data_description": {
+          "ueberschuss": "(Export + battery charging) · 0.9.",
+          "bezug": "Signal for shedding.",
+          "einspeisung": "For the min-SOC bypass while exporting.",
+          "tagesmax": "If missing, nothing is blocked (fail-open)."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "last": {
+      "entry_type": "Load",
+      "initiate_flow": {
+        "user": "Add load"
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      },
+      "error": {
+        "kennung_ungueltig": "Lowercase letters, digits and _ only.",
+        "kennung_vergeben": "Identifier already used.",
+        "kennung_kollision": "Entity IDs collide with an existing load.",
+        "pflichtfeld": "Required.",
+        "selbstbezug": "A load cannot require itself."
+      },
+      "step": {
+        "user": {
+          "title": "Add load",
+          "description": "",
+          "data": {
+            "name": "Name",
+            "kennung": "Identifier",
+            "typ": "Type"
+          },
+          "data_description": {
+            "kennung": "Determines the entity IDs. Cannot be changed later.",
+            "typ": "Determines the fields in the next step."
+          }
+        },
+        "einstellungen": {
+          "title": "Settings",
+          "description": "Kennung: {kennung}",
+          "data": {
+            "freigabe": "Release",
+            "prio": "Priority",
+            "modus": "Mode",
+            "modus_an": "Mode value for allocation",
+            "ein": "Switch on from",
+            "aus": "Shed from draw",
+            "minsoc": "Home battery min SOC",
+            "leistung": "Power sensor",
+            "nominal_w": "Nominal power",
+            "voraussetzung": "Prerequisite",
+            "abwurf_verzoegerung": "Own shedding ride-through",
+            "startzeit": "Start time lock",
+            "min_tagesmax": "Minimum daily max",
+            "steckt": "Car plugged in",
+            "gierig": "Greedy",
+            "lademerker": "Charge marker",
+            "lademerker_speicher": "Marker value 'with battery'",
+            "speicher_offset": "Battery offset"
+          },
+          "data_description": {
+            "freigabe": "Boolean set by the brain.",
+            "prio": "1 = shed last.",
+            "modus_an": "The brain only allocates at this value.",
+            "ein": "Surplus threshold.",
+            "leistung": "Empty = nominal power while released.",
+            "voraussetzung": "Only released if this load is released.",
+            "abwurf_verzoegerung": "Empty = global value.",
+            "startzeit": "No release before.",
+            "min_tagesmax": "No release below.",
+            "gierig": "Reserves EV headroom, displaces lower priorities.",
+            "lademerker": "For the late-shift offset.",
+            "speicher_offset": "Intended battery discharge for the car."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit load",
+          "description": "Identifier: {kennung} (fixed)",
+          "data": {
+            "name": "Name",
+            "freigabe": "Release",
+            "prio": "Priority",
+            "modus": "Mode",
+            "modus_an": "Mode value for allocation",
+            "ein": "Switch on from",
+            "aus": "Shed from draw",
+            "minsoc": "Home battery min SOC",
+            "leistung": "Power sensor",
+            "nominal_w": "Nominal power",
+            "voraussetzung": "Prerequisite",
+            "abwurf_verzoegerung": "Own shedding ride-through",
+            "startzeit": "Start time lock",
+            "min_tagesmax": "Minimum daily max",
+            "steckt": "Car plugged in",
+            "gierig": "Greedy",
+            "lademerker": "Charge marker",
+            "lademerker_speicher": "Marker value 'with battery'",
+            "speicher_offset": "Battery offset"
+          },
+          "data_description": {
+            "freigabe": "Boolean set by the brain.",
+            "prio": "1 = shed last.",
+            "modus_an": "The brain only allocates at this value.",
+            "ein": "Surplus threshold.",
+            "leistung": "Empty = nominal power while released.",
+            "voraussetzung": "Only released if this load is released.",
+            "abwurf_verzoegerung": "Empty = global value.",
+            "startzeit": "No release before.",
+            "min_tagesmax": "No release below.",
+            "gierig": "Reserves EV headroom, displaces lower priorities.",
+            "lademerker": "For the late-shift offset.",
+            "speicher_offset": "Intended battery discharge for the car."
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "lasttyp": {
+      "options": {
+        "generisch": "Generic",
+        "pool_pumpe": "Pool pump",
+        "pool_waermepumpe": "Pool heat pump",
+        "klima": "Air conditioner",
+        "entfeuchter": "Dehumidifier",
+        "wallbox": "Wallbox"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "rest_budget": {
+        "name": "Remaining budget"
+      },
+      "status": {
+        "name": "Decision",
+        "state": {
+          "frei": "released",
+          "gesperrt": "blocked"
+        }
+      },
+      "grund": {
+        "name": "Reason"
+      },
+      "ev_budget": {
+        "name": "EV budget"
+      },
+      "vorschau_phasen": {
+        "name": "Phase preview"
+      },
+      "vorschau_ampere": {
+        "name": "Current preview"
+      }
+    },
+    "switch": {
+      "aktiv": {
+        "name": "Brain active"
+      }
+    },
+    "binary_sensor": {
+      "eingaenge": {
+        "name": "Inputs missing"
+      }
+    }
+  },
+  "issues": {
+    "eingaenge_fehlen": {
+      "title": "PV brain: inputs missing",
+      "description": "These inputs have had no valid value for more than 60 s: {liste}. The brain falls back to the safe side."
+    },
+    "id_belegt": {
+      "title": "Entity ID {entity_id} is taken",
+      "description": "The integration does not create {entity_id} because the ID is taken. Disable the AppDaemon app and restart Home Assistant."
+    }
+  }
+}

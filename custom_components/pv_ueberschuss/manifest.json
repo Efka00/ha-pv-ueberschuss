@@ -1,0 +1,16 @@
+{
+  "domain": "pv_ueberschuss",
+  "name": "PV-Überschuss",
+  "codeowners": [
+    "@Efka00"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Efka00/ha-pv-ueberschuss",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Efka00/ha-pv-ueberschuss/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.2.0"
+}
