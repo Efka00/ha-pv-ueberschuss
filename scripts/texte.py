@@ -1,12 +1,13 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.3.0
+Version 0.3.1
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
     0.2.0  2026-12-04  Ins Repo übernommen. Felder des Schalter-Aktors,
                        Entities Priorität/Modus/Schwellen/MinSOC.
     0.3.0  2026-12-04  Pool-Pumpe, Pool-WP, Klima: Felder und Entities.
+    0.3.1  2026-12-04  Startzeit/Tagesmax als feste Werte.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -47,8 +48,8 @@ L = {
  "nominal_w": ("Nennleistung", "Nominal power", "", ""),
  "voraussetzung": ("Voraussetzung", "Prerequisite", "Nur frei, wenn diese Last frei ist (z. B. Poolheizung → Poolpumpe).", "Only released if this load is released."),
  "abwurf_verzoegerung": ("Eigener Ride-through Abwurf", "Own shedding ride-through", "Leer = globaler Wert.", "Empty = global value."),
- "startzeit": ("Startzeit-Sperre", "Start time lock", "Vorher keine Freigabe.", "No release before."),
- "min_tagesmax": ("Mindest-Tagesmax", "Minimum daily max", "Darunter keine Freigabe (Klimas).", "No release below."),
+ "startzeit": ("Startzeit-Sperre", "Start time lock", "Vorher keine Freigabe. Leer = keine Sperre.", "No release before. Empty = no lock."),
+ "min_tagesmax": ("Mindest-Tagesmax", "Minimum daily max", "Liegt die Tagesmax-Prognose darunter, keine Freigabe (Klimas). Leer = keine Sperre.", "No release if today's forecast is below. Empty = no lock."),
  "steckt": ("Auto gesteckt", "Car plugged in", "", ""),
  "gierig": ("Gierig", "Greedy", "Reserviert EV-Headroom und verdrängt niederpriore Lasten.", "Reserves EV headroom, displaces lower priorities."),
  "lademerker": ("Lademerker", "Charge marker", "Für den Spätschicht-Offset.", "For the late-shift offset."),

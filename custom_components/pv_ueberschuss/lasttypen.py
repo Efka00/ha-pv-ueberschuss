@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.3.1
+Version 0.3.2
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -19,6 +19,9 @@ Changelog:
                        Betriebsart) schalten selbst. Zusatz-Regler (Boost)
                        und Quota-Sensoren je Typ, ``geraet_feld``.
     0.3.1  2026-12-04  Vierter Modus "Deaktiviert": Last komplett raus.
+    0.3.2  2026-12-04  Startzeit-Sperre und Mindest-Tagesmax als feste Werte
+                       im Flow statt Helfer-Verweis (entschieden 04.12.2026:
+                       werden nie verändert). Klima: 08:00 / 23 °C vorbelegt.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -113,8 +116,11 @@ GEMEINSAM: tuple[Feld, ...] = (
          maximum=3600, schritt=30, einheit="s"),
     # Harte Gates vorne in der Kette, greifen auch auf laufende Lasten.
     # Im Altsystem nur bei den Klimas – hier für jede Last wählbar.
-    Feld("startzeit", ART_ENTITY, ("input_datetime",), pflicht=False),
-    Feld("min_tagesmax", ART_ENTITY, _ZAHL, pflicht=False),
+    # Feste Werte (seit 0.3.2). Alte Subentries tragen noch eine Helfer-ID;
+    # die liest der Brain weiter, bis die Last neu gespeichert wird.
+    Feld("startzeit", ART_ZEIT, pflicht=False),
+    Feld("min_tagesmax", ART_ZAHL, pflicht=False, minimum=-20, maximum=45,
+         schritt=0.5, einheit="°C"),
 )
 
 # Lasten, die die Integration selbst schaltet (Aktor "schalter"). Ersetzt
@@ -296,7 +302,8 @@ LASTTYPEN: dict[str, LastTyp] = {
             "klima",
             KLIMA + GEMEINSAM,
             {"nominal_w": 500, "min_laufzeit": 10, "einschalten_ab": 600,
-             "abwerfen_ab": 450, "minsoc": 60},
+             "abwerfen_ab": 450, "minsoc": 60, "startzeit": "08:00:00",
+             "min_tagesmax": 23},
             aktor="klima", eigene_regler=True, geraet_feld="klima",
         ),
         LastTyp(

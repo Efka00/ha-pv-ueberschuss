@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.4.0
+Version 0.4.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -18,6 +18,8 @@ Changelog:
                        Klima-Betriebsart, Zusatz-Regler (Boost), Aktoren
                        können einen Zyklus anstoßen. Geräteschutz der
                        Aktoren läuft auch bei "Brain aktiv" aus.
+    0.4.1  2026-12-04  Startzeit und Mindest-Tagesmax als feste Werte;
+                       alte Helfer-Verweise werden übergangsweise gelesen.
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -426,6 +428,14 @@ class Brain:
                 fehlend.append(f"{last.kennung}: {feld}")
             return lesung
 
+        def fest(feld: str, umwandeln: Callable) -> Any:
+            """Fester Wert aus dem Subentry. Übergang: steht dort noch eine
+            Helfer-ID (vor 0.4.1), deren Zustand lesen."""
+            wert = d.get(feld)
+            if isinstance(wert, str) and "." in wert and ":" not in wert:
+                return lies(feld, umwandeln).wert
+            return umwandeln(wert) if wert not in (None, "") else None
+
         leistung = lies("leistung")
         aktor = self.aktoren[last.kennung]
         if aktor.frei_ist is not None:
@@ -453,8 +463,8 @@ class Brain:
             minsoc=minsoc,
             leistung=leistung.wert,
             leistung_frisch=leistung.wert is not None and not leistung.ueberbrueckt,
-            startzeit=lies("startzeit", text).wert,
-            min_tagesmax=lies("min_tagesmax").wert,
+            startzeit=fest("startzeit", text),
+            min_tagesmax=fest("min_tagesmax", zahl),
             steckt=lies("steckt", schalter).wert,
             lademerker=lies("lademerker", text).wert,
             speicher_offset=lies("speicher_offset").wert,

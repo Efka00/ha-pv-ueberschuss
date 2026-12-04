@@ -302,3 +302,39 @@ async def test_deaktiviert_klima_bleibt_wie_sie_ist(hass, uhr, mittag):
     await _aktiv(hass)
     await _zyklus(hass)
     assert hass.states.get(KLIMA_WZ).state == "heat"
+
+
+# ---- Startzeit und Tagesmax als feste Werte (0.4.2) ---------------------------
+
+async def test_feste_startzeit_sperrt(hass, uhr, mittag):
+    _stellen(hass, KLIMA_WZ, "off")
+    await _einrichten(hass, _sub("Klima Wohnzimmer", {
+        **KLIMA, "kennung": "klima_wohnzimmer", "klima": KLIMA_WZ,
+        "startzeit": "13:00:00", "min_tagesmax": 23}))
+    await _zyklus(hass, "5000")                   # 12:00 Ortszeit
+    assert hass.states.get("sensor.brain_klima_wohnzimmer").attributes["grund"] == \
+        "Startzeit noch nicht erreicht (ab 13:00)"
+
+
+async def test_fester_tagesmax_sperrt(hass, uhr, mittag):
+    _stellen(hass, KLIMA_WZ, "off")
+    await _einrichten(hass, _sub("Klima Wohnzimmer", {
+        **KLIMA, "kennung": "klima_wohnzimmer", "klima": KLIMA_WZ,
+        "startzeit": "08:00:00", "min_tagesmax": 30}))
+    await _zyklus(hass, "5000")                   # Prognose 28 °C
+    assert hass.states.get("sensor.brain_klima_wohnzimmer").attributes["grund"] == \
+        "zu kuehl: Tagesmax 28.0 C < 30.0 C"
+
+
+async def test_alter_helfer_verweis_wird_noch_gelesen(hass, uhr, mittag):
+    """Übergang: Subentry vor 0.4.2 nennt noch die Helfer."""
+    _stellen(hass, KLIMA_WZ, "off")
+    hass.states.async_set("input_datetime.brain_klima_startzeit", "13:00:00")
+    hass.states.async_set("input_number.brain_klima_min_tagesmax", "23")
+    await _einrichten(hass, _sub("Klima Wohnzimmer", {
+        **KLIMA, "kennung": "klima_wohnzimmer", "klima": KLIMA_WZ,
+        "startzeit": "input_datetime.brain_klima_startzeit",
+        "min_tagesmax": "input_number.brain_klima_min_tagesmax"}))
+    await _zyklus(hass, "5000")
+    assert hass.states.get("sensor.brain_klima_wohnzimmer").attributes["grund"] == \
+        "Startzeit noch nicht erreicht (ab 13:00)"

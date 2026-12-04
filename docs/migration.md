@@ -110,8 +110,11 @@ gemeinsamer Helferstand); eine gemeinsame Betriebsart, Schlafzimmer per
 bei den Klimas (vorher unangetastet).
 
 Startwerte kommen beim ersten Start aus den alten Helfern (Modus,
-Schwellen, MinSOC, Betriebsart, Laufzeit heute). Startzeit-Sperre und
-Mindest-Tagesmax der Klimas bleiben vorerst die gemeinsamen Helfer.
+Schwellen, MinSOC, Betriebsart, Laufzeit heute).
+
+Seit 0.4.2 sind Startzeit-Sperre und Mindest-Tagesmax feste Werte im Flow
+(Klima: 08:00 / 23 °C). Alte Subentries mit Helfer-Verweis werden weiter
+gelesen, bis die Last neu gespeichert wird.
 
 ## Ablauf
 
@@ -131,5 +134,6 @@ Mindest-Tagesmax der Klimas bleiben vorerst die gemeinsamen Helfer.
    - Klimas: `climate.klimaanlage` (WZ), `climate.ankleide`,
      `climate.badezimmer`, `climate.in2135363` (SZ, nur kühlen), 10/5 min.
 5. Dashboard auf die neuen Entities umstellen.
-6. Nach ein paar Tagen: alte Helfer, Template-/History-Helfer und
-   Automationen löschen.
+6. Alte Helfer, Template-/History-Helfer und Automationen löschen –
+   erledigt am 04.12.2026 (ohne Backup, bewusst). Das Template „PV Reserve
+   Total Netto“ liest seitdem `select.brain_poolheizung_modus`.
