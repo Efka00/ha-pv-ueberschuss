@@ -83,7 +83,7 @@
             "typ": "Typ"
           },
           "data_description": {
-            "kennung": "Bestimmt die entity_ids: sensor.brain_<kennung>. Leer = aus dem Namen. Für den Umstieg die alten Namen verwenden (wallbox, poolpumpe, klima_wohnzimmer, …). Später nicht änderbar.",
+            "kennung": "Bestimmt die entity_ids: sensor.brain_ + Kennung. Leer = aus dem Namen. Für den Umstieg die alten Namen verwenden (wallbox, poolpumpe, klima_wohnzimmer, …). Später nicht änderbar.",
             "typ": "Bestimmt die Felder im nächsten Schritt."
           }
         },

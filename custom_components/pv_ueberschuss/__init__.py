@@ -1,12 +1,14 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.2.0
+Version 0.2.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
                        Brain-Laufzeit ohne Logik, Sensoren, Master-Schalter.
     0.2.0  2026-12-04  Allokator portiert (logik.py), Diagnose-Sensor
                        fehlende Eingänge.
+    0.2.1  2026-12-04  CI: Übersetzungstext ohne spitze Klammern (hassfest
+                       las "<kennung>" als HTML), pytest-Suchpfad.
 """
 
 from __future__ import annotations
