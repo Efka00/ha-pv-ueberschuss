@@ -81,6 +81,9 @@ class Phase2(unittest.TestCase):
         for typ in T.LASTTYPEN.values():
             self.assertNotIn("prio", {f.schluessel for f in typ.felder})
 
+    def test_vier_modi(self):
+        self.assertEqual(T.MODI, ("Automatik", "Manuell", "Aus", "Deaktiviert"))
+
     def test_entfeuchter_ids(self):
         ids = T.entity_ids("luftentfeuchter", T.LASTTYPEN["entfeuchter"])
         self.assertEqual(ids["modus"], "select.brain_luftentfeuchter_modus")

@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.3.0
+Version 0.3.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -18,6 +18,7 @@ Changelog:
                        Schutz, Turbo, Boost), Klima (climate, gemeinsame
                        Betriebsart) schalten selbst. Zusatz-Regler (Boost)
                        und Quota-Sensoren je Typ, ``geraet_feld``.
+    0.3.1  2026-12-04  Vierter Modus "Deaktiviert": Last komplett raus.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -181,7 +182,13 @@ REGLER_ZAHL = "zahl"
 REGLER_AUSWAHL = "auswahl"
 REGLER_SCHALTER = "schalter"
 
-MODI = ("Automatik", "Manuell", "Aus")
+# Automatik  = Integration steuert.
+# Manuell    = Handbetrieb, bis zum täglichen Reset (dann Automatik).
+# Aus        = Integration schaltet ab und hält aus.
+# Deaktiviert = Last komplett raus (Saison, Gerät abgebaut, Steckdose
+#              anders genutzt): keine Zuteilung, kein Schalten, kein
+#              Geräteschutz, kein Reset. Bleibt, bis man es ändert.
+MODI = ("Automatik", "Manuell", "Aus", "Deaktiviert")
 
 # Gemeinsame Betriebsart aller Klimas -> hvac_mode
 BETRIEBSARTEN: dict[str, str] = {

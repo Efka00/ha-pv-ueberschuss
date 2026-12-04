@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.3.0
+Version 0.3.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -15,6 +15,8 @@ Changelog:
                        Turbo, Boost), KlimaAktor (hvac_mode aus gemeinsamer
                        Betriebsart, Hand-Erkennung über Soll/Ist).
                        Schutzfunktionen laufen auch bei "Brain aktiv" aus.
+    0.3.1  2026-12-04  Modus "Deaktiviert": Aktor fasst das Gerät nicht an –
+                       auch kein Zwangslauf, Quota, Boost, Trockenlauf-Schutz.
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -72,7 +74,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _UNGUELTIG = (STATE_UNAVAILABLE, STATE_UNKNOWN)
-AUTOMATIK, MANUELL, AUS = "Automatik", "Manuell", "Aus"
+AUTOMATIK, MANUELL, AUS, DEAKTIVIERT = "Automatik", "Manuell", "Aus", "Deaktiviert"
 
 
 def _uhrzeit(text: Any, standard: str) -> dtime:
@@ -192,7 +194,7 @@ class GeraeteAktor(Aktor):
     # -- Was Unterklassen anpassen --------------------------------------------
 
     def _ziel(self) -> str | None:
-        """Zielzustand des Geräts, None = nicht anfassen (Manuell)."""
+        """Zielzustand des Geräts, None = nicht anfassen (Manuell, Deaktiviert)."""
         if self.modus == AUTOMATIK:
             return STATE_ON if self._freigabe else STATE_OFF
         if self.modus == AUS:
@@ -379,7 +381,7 @@ class PoolPumpeAktor(SchalterAktor):
 
     def quota_fallback(self) -> bool | None:
         soll = self.quota_soll_h()
-        if soll is None:
+        if soll is None or self.modus == DEAKTIVIERT:
             return None
         bis = (self._uhr("abschaltzeit", "22:00:00") - dt_util.now()).total_seconds() / 3600
         return fallback(soll, self.laufzeit_h(), bis)
@@ -432,6 +434,8 @@ class PoolPumpeAktor(SchalterAktor):
     # -- Ziel und Schutz ----------------------------------------------------------
 
     def _ziel(self) -> str | None:
+        if self.modus == DEAKTIVIERT:
+            return None
         if self._zwang:
             return STATE_ON
         if self.modus == AUTOMATIK:
@@ -451,7 +455,7 @@ class PoolPumpeAktor(SchalterAktor):
         return seit >= self._minuten("min_laufzeit")
 
     async def async_schuetzen(self) -> None:
-        if self._zwang and not self._an():
+        if self.modus != DEAKTIVIERT and self._zwang and not self._an():
             await self._abgleichen()
 
 
@@ -545,6 +549,8 @@ class WaermepumpeAktor(SchalterAktor):
         return pumpe_seit >= self.SCHUTZ_NACH and wp_seit >= self.SCHUTZ_NACH
 
     def _ziel(self) -> str | None:
+        if self.modus == DEAKTIVIERT:
+            return None
         if self._boost:
             return STATE_ON
         return super()._ziel()
@@ -578,7 +584,7 @@ class WaermepumpeAktor(SchalterAktor):
         await self._schutz_aus()
 
     async def _schutz_aus(self) -> bool:
-        if not (self._an() and self._trockenlauf()):
+        if self.modus == DEAKTIVIERT or not (self._an() and self._trockenlauf()):
             return False
         _LOGGER.warning("%s: Pumpe läuft nicht – WP aus (Trockenlauf-Schutz)",
                         self.last.kennung)

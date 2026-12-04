@@ -30,6 +30,9 @@ AppDaemon-App `pv_allocator.py` (v2.0).
   - **Klimas** (0.4.0): hvac_mode aus der gemeinsamen Betriebsart
     (`select.brain_klima_betriebsart`), Hand-Erkennung über Soll/Ist.
   - Geräteschutz (Zwangslauf, Trockenlauf) gilt auch bei „Brain aktiv“ aus.
+  - **Modi:** Automatik, Manuell (bis zum Reset 00:06), Aus (schaltet ab und
+    hält aus), Deaktiviert (Last komplett raus, auch ohne Geräteschutz –
+    z. B. Pool im Winter, wenn die Steckdose anders genutzt wird).
 - **Priorität**: `number.brain_<kennung>_prioritaet` je Last, eine
   gemeinsame Rangliste 1..N (ersetzt `priority_normalizer`).
 - **Eigene Regler** (Typen mit `eigene_regler`, zuerst Entfeuchter):

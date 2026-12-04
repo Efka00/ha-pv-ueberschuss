@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.4.0
+Version 0.4.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -14,6 +14,7 @@ Changelog:
                        vor den Plattformen.
     0.4.0  2026-12-04  Phase 2 Pool und Klimas (Aktoren, Entities). Hier
                        nur die Versionsnummer.
+    0.4.1  2026-12-04  Modus "Deaktiviert" (aktor.py, lasttypen.py).
 """
 
 from __future__ import annotations

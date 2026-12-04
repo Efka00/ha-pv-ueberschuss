@@ -247,3 +247,58 @@ async def test_klima_modus_aus_schaltet_ab(hass, uhr, mittag):
     await _aktiv(hass)
     await _zyklus(hass)
     assert hass.states.get(KLIMA_WZ).state == "off"
+
+
+# ---- Modus Deaktiviert ------------------------------------------------------
+
+async def test_deaktiviert_pumpe_wird_nicht_angefasst(hass, uhr, mittag):
+    """Winter: Pumpe abgebaut, Steckdose versorgt die Lichterkette."""
+    _stellen(hass, PUMPE, "on")
+    _stellen(hass, HEIZER, "off")
+    hass.states.async_set(TEMP, "-5.9")
+    entry = await _einrichten(hass, _sub("Poolpumpe", POOL))
+    await _modus(hass, "poolpumpe", "Deaktiviert")
+    await _aktiv(hass)
+    mittag.move_to("2026-12-04 21:05:00+00:00")   # nach 22 Uhr
+    uhr.t += 30
+    await _zyklus(hass, "0")
+    assert hass.states.get(PUMPE).state == "on"   # keine Abschaltung
+    assert hass.states.get("binary_sensor.brain_poolpumpe_quota_fallback").state == "unknown"
+    # Handschalten (Weihnachts-Automation) -> kein Wechsel auf Manuell
+    hass.states.async_set(PUMPE, "off", context=Context())
+    hass.states.async_set(HEIZER, "on")           # auch kein Zwangslauf
+    await hass.async_block_till_done()
+    assert hass.states.get(PUMPE).state == "off"
+    assert hass.states.get("select.brain_poolpumpe_modus").state == "Deaktiviert"
+    # Täglicher Reset lässt Deaktiviert stehen
+    aktor = entry.runtime_data.aktoren["poolpumpe"]
+    aktor._reset(None)
+    await hass.async_block_till_done()
+    assert hass.states.get("select.brain_poolpumpe_modus").state == "Deaktiviert"
+    assert hass.states.get("sensor.brain_poolpumpe").attributes["grund"] == \
+        "Modus = Deaktiviert (nicht Automatik)"
+
+
+async def test_deaktiviert_wp_ohne_trockenlauf_schutz_und_boost(hass, uhr, mittag):
+    _stellen(hass, HEIZER, "on", vor_min=5)
+    _stellen(hass, PUMPE, "off", vor_min=5)
+    entry = await _einrichten(hass, _sub("Poolheizung", WP))
+    await _modus(hass, "poolheizung", "Deaktiviert")
+    brain = entry.runtime_data
+    brain.regler_setzen(brain.last_von("poolheizung"), "boost_abend", True)
+    await _zyklus(hass)                           # Brain aus: nur Schutz
+    await _aktiv(hass)
+    uhr.t += 30
+    await _zyklus(hass)
+    assert hass.states.get(HEIZER).state == "on"
+
+
+async def test_deaktiviert_klima_bleibt_wie_sie_ist(hass, uhr, mittag):
+    _stellen(hass, KLIMA_WZ, "heat", vor_min=30)
+    _stellen(hass, KLIMA_SZ, "off")
+    await _einrichten(hass, *_klimas())
+    await _dienste(hass)
+    await _modus(hass, "klima_wohnzimmer", "Deaktiviert")
+    await _aktiv(hass)
+    await _zyklus(hass)
+    assert hass.states.get(KLIMA_WZ).state == "heat"
