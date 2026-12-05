@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -9,6 +9,8 @@ Changelog:
                        unavailable, wenn es nicht verlässlich ist.
     0.3.0  2026-12-04  Pool-Pumpe: Laufzeit heute und Quota-Soll (ersetzen
                        sensor.poolpumpe_laufzeit_heute / _quota_soll).
+    0.4.0  2026-12-05  Wallbox: Lademerker als Sensor (ersetzt
+                       input_select.ev1_lademerker, liest ev_ladekosten).
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -63,6 +65,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                          VorschauAmpereSensor(brain, last)]
         if last.typ.quota:
             entities += [LaufzeitSensor(brain, last), QuotaSollSensor(brain, last)]
+        if last.typ.aktor == "wallbox":
+            entities.append(LademerkerSensor(brain, last))
         async_add_entities(nur_freie(hass, entities),
                            config_subentry_id=last.subentry_id)
 
@@ -279,3 +283,23 @@ class QuotaSollSensor(_PoolSensor):
     def native_value(self) -> float | None:
         f = getattr(self._aktor, "quota_soll_h", None)
         return None if f is None else f()
+
+
+
+# ---- Wallbox: Lademerker --------------------------------------------------------
+
+class LademerkerSensor(LastEntity, SensorEntity):
+    """Zustand der Ladesteuerung: AutoAus, MinSOC, PVstart, PVmitSpeicher,
+    PVstop. Werte wie das frühere input_select.ev1_lademerker, damit
+    Auswertungen (Ladekosten) dieselben Texte sehen."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_icon = "mdi:ev-station"
+    _attr_options = ["PVstart", "PVmitSpeicher", "PVstop", "AutoAus", "MinSOC"]
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "lademerker")
+
+    @property
+    def native_value(self) -> str | None:
+        return getattr(self.brain.aktoren[self.last.kennung], "lademerker", None)

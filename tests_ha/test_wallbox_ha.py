@@ -1,0 +1,184 @@
+"""Wallbox gegen echtes Home Assistant: Übergang, Startwerte, Befehle an die
+go-e, Ampere und Phasen. Die Zweig-Logik selbst testet tests/test_wallbox.py.
+
+Lokal:  pip install pytest-homeassistant-custom-component && pytest
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
+from custom_components.pv_ueberschuss import aktor as aktor_modul
+from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
+
+from test_ablauf import Uhr
+from test_flow import WALLBOX
+
+HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
+FRC, PSM, AMP, ACS = ("select.go_echarger_208116_frc", "select.go_echarger_208116_psm",
+                      "number.go_echarger_208116_amp", "switch.go_echarger_208116_acs")
+STATUS, STECKT, SOC = ("sensor.go_echarger_208116_car", "binary_sensor.go_echarger_208116_car",
+                       "sensor.ev1_soc_effektiv")
+SPERRE = "number.plenticore_battery_min_home_consumption"
+
+GOE = {**WALLBOX, "kennung": "wallbox", "typ": "wallbox",
+       "leistung": "sensor.go_echarger_208116_nrg_12", "akku_sperre": SPERRE,
+       "vollladen": "input_boolean.ev1_vollladen",
+       "spaetschicht": "input_boolean.ev1_spatschichtmodus",
+       "restenergie": "sensor.verbleibende_energie"}
+# Subentry vor 0.5.0: Helfer statt go-e
+ALT = {"kennung": "wallbox", "typ": "wallbox", "freigabe": "input_boolean.freigabe_ev1",
+       "modus": "input_select.ev1_ladeeinstellung", "modus_an": "PV",
+       "ein": "input_number.ev1_poweron", "aus": "input_number.ev1_poweroff",
+       "minsoc": "input_number.ev1_minsoc_byd", "nominal_w": 11000,
+       "steckt": STECKT, "gierig": True}
+
+ZUSTAENDE = {
+    QUELLEN_STANDARD["ueberschuss"]: "3000", QUELLEN_STANDARD["soc"]: "90",
+    QUELLEN_STANDARD["bezug"]: "0", QUELLEN_STANDARD["einspeisung"]: "0",
+    QUELLEN_STANDARD["tagesmax"]: "5",
+    REGLER_STANDARD["engage_delay"]: "0", REGLER_STANDARD["disengage_delay"]: "0",
+    REGLER_STANDARD["ev_headroom"]: "11000", REGLER_STANDARD["ev_laedt_ab"]: "300",
+    REGLER_STANDARD["ride_through_abwurf"]: "60", REGLER_STANDARD["engage_confirm"]: "0",
+    REGLER_STANDARD["einspeise_minsoc_frei"]: "300", REGLER_STANDARD["greedy_verdraengung"]: "on",
+    "input_select.ev1_ladeeinstellung": "PV", "input_number.ev1_minsoc_byd": "70",
+    "input_number.ev1_minsoc_ev": "20", "input_number.ev1_maxsoc_ev": "90",
+    "input_number.ev1_poweron": "1200", "input_number.ev1_poweroff": "550",
+    "input_number.ev1_minsoc_byd_mit_speicher": "35",
+    "input_boolean.ev1_vollladen": "off", "input_boolean.ev1_spatschichtmodus": "off",
+    "sensor.verbleibende_energie": "20", "sensor.go_echarger_208116_nrg_12": "0",
+    STECKT: "on", STATUS: "Complete", SOC: "72",
+    FRC: "Don't charge", PSM: "Force three phases", AMP: "16", ACS: "on", SPERRE: "50",
+    "input_select.ev1_lademerker": "PVstop", "input_boolean.pv_vorhanden_ev1": "off",
+    "input_boolean.freigabe_ev1": "off",
+}
+
+
+@pytest.fixture
+def uhr(monkeypatch):
+    u = Uhr()
+    monkeypatch.setattr("custom_components.pv_ueberschuss.brain.time", u)
+    monkeypatch.setattr(aktor_modul.WallboxAktor, "PAUSE_S", 0)
+    return u
+
+
+async def _einrichten(hass, daten):
+    for eid, wert in ZUSTAENDE.items():
+        hass.states.async_set(eid, wert)
+    entry = MockConfigEntry(domain=DOMAIN, data=HAUPT, title="PV-Brain", subentries_data=[
+        {"data": daten, "subentry_type": "last", "title": "Wallbox", "unique_id": "wallbox"}])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Ersatz für go-e, Kostal und Helfer (nach dem Setup, s. test_phase2)
+    async def setzen(call):
+        eid = call.data["entity_id"]
+        if call.service == "select_option":
+            wert = call.data["option"]
+        elif call.service == "set_value":
+            wert = str(int(call.data["value"]))
+        else:
+            wert = "on" if call.service == "turn_on" else "off"
+        hass.states.async_set(eid, wert, context=call.context)
+
+    for domain, dienste in (("select", ("select_option",)), ("number", ("set_value",)),
+                            ("switch", ("turn_on", "turn_off")),
+                            ("input_boolean", ("turn_on", "turn_off"))):
+        for dienst in dienste:
+            hass.services.async_register(domain, dienst, setzen)
+    return entry
+
+
+async def _zyklus(hass, uhr, wert=None):
+    uhr.t += 30
+    eid = QUELLEN_STANDARD["ueberschuss"]
+    hass.states.async_set(eid, wert or hass.states.get(eid).state, force_update=True)
+    await hass.async_block_till_done()
+
+
+def _aktiv(entry):
+    entry.runtime_data.aktiv = True
+
+
+async def test_uebergang_ohne_goe_schreibt_freigabe(hass, uhr):
+    entry = await _einrichten(hass, ALT)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox").state == "frei"
+    assert hass.states.get("input_boolean.freigabe_ev1").state == "on"
+    assert hass.states.get(FRC).state == "Don't charge"          # go-e unberührt
+    assert "wallbox: frc" in hass.states.get(
+        "binary_sensor.brain_eingaenge_fehlen").attributes["fehlend"]
+    # Startwerte der neuen Entities aus den Helfern
+    assert float(hass.states.get("number.brain_wallbox_einschalten_ab").state) == 1200
+    assert float(hass.states.get("number.brain_wallbox_abwerfen_ab").state) == 550
+    assert float(hass.states.get("number.brain_wallbox_minsoc_speicher").state) == 35
+
+
+async def test_lademerker_startwert_aus_helfer(hass, uhr):
+    await _einrichten(hass, GOE)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "PVstop"
+
+
+async def test_pv_laden_startet(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox").state == "frei"
+    assert hass.states.get(PSM).state == "Force single phase"
+    assert hass.states.get(ACS).state == "off"
+    assert hass.states.get(AMP).state == "6"
+    assert hass.states.get(FRC).state == "Charge"
+    assert hass.states.get(SPERRE).state == "50"
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "PVstart"
+
+
+async def test_netz_pflichtladen_sperrt_hausakku(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "MinSOC"
+    assert hass.states.get(PSM).state == "Force three phases"
+    assert hass.states.get(FRC).state == "Charge"
+    assert hass.states.get(AMP).state == "16"
+    assert hass.states.get(SPERRE).state == "15000"
+
+
+async def test_nichts_ohne_brain_aktiv(hass, uhr):
+    await _einrichten(hass, GOE)
+    hass.states.async_set(SOC, "15")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "Don't charge"
+
+
+async def test_ampere_fuer_aktuelle_phase_und_phasenwechsel(hass, uhr, freezer):
+    entry = await _einrichten(hass, GOE)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)                                     # PV-Start
+    hass.states.async_set(STATUS, "Charging")
+    await _zyklus(hass, uhr, "3000")
+    freezer.tick(timedelta(seconds=21))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(AMP).state == "13"                    # 3000 W / 230 V, 1-phasig
+    # Budget für 3-phasig: Wechsel erst nach der Hysterese (120 s)
+    await _zyklus(hass, uhr, "5000")
+    for _ in range(3):
+        freezer.tick(timedelta(seconds=21))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert hass.states.get(PSM).state == "Force single phase"
+    assert hass.states.get(AMP).state == "16"                    # volle 1-Phasen-Leistung
+    for _ in range(5):
+        freezer.tick(timedelta(seconds=21))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert hass.states.get(PSM).state == "Force three phases"
+    assert hass.states.get(AMP).state == "7"                     # 5000 W / 690 V

@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.4.2
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -17,6 +17,7 @@ Changelog:
     0.4.1  2026-12-04  Modus "Deaktiviert" (aktor.py, lasttypen.py).
     0.4.2  2026-12-04  Startzeit/Tagesmax als feste Werte (lasttypen.py,
                        brain.py).
+    0.5.0  2026-12-05  Wallbox schaltet selbst (wallbox.py, aktor.py).
 """
 
 from __future__ import annotations

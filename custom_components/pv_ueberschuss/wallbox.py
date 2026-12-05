@@ -1,0 +1,185 @@
+"""Ladesteuerung der Wallbox (go-e) – rein, ohne Home Assistant.
+
+Version 0.1.0
+
+Changelog:
+    0.1.0  2026-12-05  Port von automation.ev1_charging (Zustandsautomat
+                       über den Lademerker), automation.ev1_pv_laden_1_
+                       phasig_dynamisch (Ampere) und automation.ev_phasen-
+                       umschaltung_1_3_timer (Phasen). Verhalten gleich, nur
+                       ohne Automationen.
+
+WARUM REIN
+    Die Wallbox-Logik ist die verzweigteste im Haus (Netz-Pflichtladen,
+    MaxSOC, Vollladen, PV, Spätschicht). Als reine Funktionen lässt sich
+    jeder Zweig ohne HA testen. aktor.WallboxAktor liest nur die Eingänge,
+    ruft ``entscheiden`` auf und führt die Befehle aus.
+
+LADEMERKER (Zustand, übernommen)
+    AutoAus       Auto ab, Laden fertig (MaxSOC/MinSOC erreicht) oder Standby
+    MinSOC        Netz-Pflichtladen bis MinSOC_EV (16 A, 3-phasig, Hausakku
+                  gesperrt, damit er nicht ins Auto entlädt)
+    PVstart       PV-Laden (1-phasig, Ampere folgt dem EV-Budget)
+    PVmitSpeicher PV-Laden mit gewollter Akku-Entladung (Spätschicht)
+    PVstop        PV-Laden gestoppt, Freigabe weg
+
+REIHENFOLGE = REIHENFOLGE DER AUTOMATION
+    ev1_charging war ein ``choose``: Der erste passende Zweig gewinnt. Genau
+    so hier (``entscheiden`` geht die Zweige der Reihe nach durch).
+    Einzige Änderung: Die PV-Freigabe (früher input_boolean.pv_vorhanden_
+    ev1, ein eigener Zweig) wird VOR den Zweigen nachgeführt
+    (``pv_freigabe``). Früher kam der PV-Start dadurch erst im nächsten
+    Lauf, hier im selben – gleiches Ergebnis, nur früher.
+
+FEHLWERTE (wie die numeric_state-Bedingungen der Automation)
+    Fehlt ein Wert (None), ist "liegt unter" UND "liegt über" falsch. Daraus
+    folgt dieselbe sichere Richtung wie bisher: SOC des Autos unbekannt ->
+    kein Laden, laufendes Netz-Pflichtladen stoppt (Zweig 1: "nicht unter
+    MinSOC" ist dann wahr).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+AUTOAUS, MINSOC, PVSTART, PVMITSPEICHER, PVSTOP = (
+    "AutoAus", "MinSOC", "PVstart", "PVmitSpeicher", "PVstop")
+MERKER = (PVSTART, PVMITSPEICHER, PVSTOP, AUTOAUS, MINSOC)
+PV_MERKER = (PVSTART, PVMITSPEICHER)
+
+# Optionswerte der go-e (MQTT-Integration, Stand 20.08.2026)
+LADEN, NICHT_LADEN = "Charge", "Don't charge"
+EINPHASIG, DREIPHASIG = "Force single phase", "Force three phases"
+STATUS_LAEDT = "Charging"
+
+AMPERE_MIN, AMPERE_MAX = 6, 16
+VOLT = 230
+
+
+def _unter(wert: float | None, grenze: float | None) -> bool:
+    return wert is not None and grenze is not None and wert < grenze
+
+
+def _ueber(wert: float | None, grenze: float | None) -> bool:
+    return wert is not None and grenze is not None and wert > grenze
+
+
+@dataclass(frozen=True)
+class Eingang:
+    """Alles, was ev1_charging gelesen hat. None = fehlt."""
+
+    merker: str
+    pv_frei: bool                   # gehaltene PV-Freigabe (pv_vorhanden_ev1)
+    brain_frei: bool                # Entscheidung des Brains
+    gesteckt: bool | None           # binary_sensor ..._car
+    laedt: bool                     # sensor ..._car == Charging
+    soc: float | None               # SOC des Autos (effektiv, mit Schätzung)
+    minsoc_ev: float | None
+    maxsoc_ev: float | None
+    vollladen: bool
+    pv_modus: bool                  # Ladeeinstellung == PV
+    akku_soc: float | None          # Hausakku
+    minsoc_akku: float | None       # MinSOC BYD (Gate fürs PV-Laden)
+    minsoc_akku_speicher: float | None   # MinSOC BYD mit Speicher
+    spaetschicht: bool
+    restenergie: float | None       # verbleibende Akku-Energie (kWh)
+    ueberschuss: float | None       # pv_reserve_total
+    einschalten_ab: float | None    # PowerOn
+
+
+@dataclass
+class Plan:
+    """Ergebnis: neuer Merker und Befehle in Reihenfolge.
+
+    Befehle: ("frc", wert) | ("psm", wert) | ("amp", A) | ("acs", bool) |
+    ("akku", "laden"/"normal")
+    """
+
+    zweig: str
+    merker: str
+    befehle: list[tuple[str, object]] = field(default_factory=list)
+
+
+def pv_freigabe(e: Eingang) -> bool:
+    """Zweige "Helfer setzen" / "Helfer zurücksetzen" von ev1_charging.
+
+    Die PV-Freigabe folgt dem Brain – bleibt aber in PVmitSpeicher stehen
+    (sonst bräche das gewollte Laden aus dem Akku ab, sobald der Brain
+    mangels Überschuss sperrt).
+    """
+    if e.brain_frei and not e.pv_frei:
+        return True
+    if e.pv_frei and e.merker != PVMITSPEICHER:
+        if not e.brain_frei:
+            return False
+        if _unter(e.ueberschuss, e.einschalten_ab) and e.gesteckt is False:
+            return False
+    return e.pv_frei
+
+
+def entscheiden(e: Eingang, ausgesteckt_jetzt: bool = False) -> Plan | None:
+    """Ein Durchlauf von ev1_charging. None = kein Zweig passt."""
+    stopp = [("frc", NICHT_LADEN), ("acs", True), ("amp", AMPERE_MAX), ("akku", "normal")]
+
+    # 1) Netz-Pflichtladen am MinSOC-Boden beenden (unabhängig vom Auslöser)
+    if (e.merker == MINSOC and e.laedt and not e.vollladen
+            and not _unter(e.soc, e.minsoc_ev)):
+        return Plan("MinSOC erreicht", AUTOAUS, stopp)
+
+    # 2) MaxSOC erreicht
+    if e.laedt and _ueber(e.soc, e.maxsoc_ev):
+        return Plan("MaxSOC erreicht", AUTOAUS, stopp)
+
+    # 3) Unter MinSOC (oder Vollladen): Netz-Pflichtladen
+    if (e.gesteckt and _unter(e.soc, e.maxsoc_ev)
+            and (_unter(e.soc, e.minsoc_ev) or e.vollladen)
+            and e.merker != MINSOC):
+        return Plan("MinSOC nicht erreicht", MINSOC, [
+            ("psm", DREIPHASIG), ("acs", False), ("frc", LADEN),
+            ("amp", AMPERE_MAX), ("akku", "laden")])
+
+    # 4) PV-Laden stoppen, Freigabe weg
+    if e.gesteckt and e.laedt and e.merker == PVSTART and not e.pv_frei:
+        return Plan("PV stoppen", PVSTOP, stopp + [("psm", DREIPHASIG)])
+
+    # 5) PV-Laden starten
+    if (e.gesteckt and e.pv_frei and _unter(e.soc, e.maxsoc_ev) and e.pv_modus
+            and not (e.merker in PV_MERKER or _unter(e.soc, e.minsoc_ev))
+            and (_ueber(e.akku_soc, e.minsoc_akku)
+                 or (_ueber(e.restenergie, 31) and e.spaetschicht))):
+        return Plan("PV laden", PVSTART, [
+            ("psm", EINPHASIG), ("acs", False), ("amp", AMPERE_MIN),
+            ("frc", LADEN), ("akku", "normal")])
+
+    # 6) Standby: Auto ab
+    if ausgesteckt_jetzt or (e.gesteckt is False and e.merker != AUTOAUS):
+        return Plan("Standby", AUTOAUS, [
+            ("acs", True), ("amp", AMPERE_MAX), ("akku", "normal")])
+
+    # 7) Spätschicht: PVmitSpeicher setzen / zurücknehmen
+    if e.laedt:
+        if (e.spaetschicht and e.merker == PVSTART and _ueber(e.restenergie, 35)
+                and e.akku_soc is not None and e.minsoc_akku_speicher is not None
+                and e.akku_soc > e.minsoc_akku_speicher + 10):
+            return Plan("PVmitSpeicher setzen", PVMITSPEICHER)
+        if e.merker == PVMITSPEICHER and (
+                not e.spaetschicht
+                or _unter(e.akku_soc, e.minsoc_akku_speicher)
+                or _unter(e.restenergie, 25)):
+            return Plan("PVmitSpeicher zurücknehmen", PVSTART)
+    return None
+
+
+# ---- Ampere und Phasen (PV-Laden) --------------------------------------------
+
+def ziel_ampere(budget: float | None, phasen: int | None) -> int:
+    """Ampere für die AKTUELLE Phase (Fallstrick "Ampere immer für die
+    aktuelle Phase"): volle 1-Phasen-Leistung bis zum Umschalten.
+    Fail-safe: Budget oder Phase unbekannt -> 6 A, nie den letzten Wert."""
+    if budget is None or budget < 0 or phasen not in (1, 3):
+        return AMPERE_MIN
+    return max(AMPERE_MIN, min(AMPERE_MAX, int(budget / (VOLT * phasen))))
+
+
+def begrenzt(ampere: int | None) -> int:
+    return max(AMPERE_MIN, min(AMPERE_MAX, ampere if ampere is not None else AMPERE_MIN))

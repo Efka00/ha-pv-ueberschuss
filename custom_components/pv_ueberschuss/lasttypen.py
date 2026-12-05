@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.3.2
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -22,6 +22,11 @@ Changelog:
     0.3.2  2026-12-04  Startzeit-Sperre und Mindest-Tagesmax als feste Werte
                        im Flow statt Helfer-Verweis (entschieden 04.12.2026:
                        werden nie verändert). Klima: 08:00 / 23 °C vorbelegt.
+    0.4.0  2026-12-05  Wallbox schaltet selbst (Aktor "wallbox", go-e).
+                       ``eigene_regler`` ist jetzt die Liste der Regler je
+                       Typ: Die Wallbox hat nur die Schwellen als Entities,
+                       Modus und MinSOC bleiben Helfer (die schreiben Regime-
+                       Automation und Schicht-Planer). Regler.alt_entity.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -215,6 +220,8 @@ class Regler:
     schritt: float = 10
     einheit: str | None = None
     optionen: tuple[str, ...] = ()
+    # Startwert aus einem festen alten Helfer, wenn der Subentry keinen nennt
+    alt_entity: str | None = None
 
 
 EIGENE_REGLER: tuple[Regler, ...] = (
@@ -223,6 +230,18 @@ EIGENE_REGLER: tuple[Regler, ...] = (
     Regler("abwerfen_ab", REGLER_ZAHL, "aus", 300, einheit="W"),
     Regler("minsoc", REGLER_ZAHL, "minsoc", 50, maximum=100, schritt=1,
            einheit="%"),
+)
+
+# Wallbox: nur die Schwellen als Entities. Modus (Ladeeinstellung) und MinSOC
+# (Gate Hausakku) schreiben Regime-Automation und Schicht-Planer – sie
+# bleiben Helfer (entschieden 05.12.2026), bis die Planung einzieht.
+WALLBOX_REGLER: tuple[Regler, ...] = tuple(
+    r for r in EIGENE_REGLER if r.schluessel in ("einschalten_ab", "abwerfen_ab"))
+
+# Bedienwert der Spätschicht (PVmitSpeicher): Hausakku-Grenze
+WALLBOX_ZUSATZ: tuple[Regler, ...] = (
+    Regler("minsoc_speicher", REGLER_ZAHL, "", 35, maximum=100, schritt=1,
+           einheit="%", alt_entity="input_number.ev1_minsoc_byd_mit_speicher"),
 )
 
 # Boost der Pool-Wärmepumpe: heizt unabhängig von Modus und Freigabe bis
@@ -244,8 +263,9 @@ class LastTyp:
     aktor: str = "freigabe"
     # Liefert ein EV-Budget samt Phasen-/Ampere-Vorschau (Wallbox)
     ev_budget: bool = False
-    # Modus, Schwellen und MinSOC als eigene Entities statt Helfer
-    eigene_regler: bool = False
+    # Welche Regler (Modus, Schwellen, MinSOC) eigene Entities sind statt
+    # Helfer. Leer = alle aus Helfern (Phase 1).
+    eigene_regler: tuple[Regler, ...] = ()
     # Feld mit dem Gerät, das der Aktor schaltet ("schalter", "klima").
     # Fehlt es in einem alten Subentry, schreibt der Brain übergangsweise
     # die Freigabe (siehe brain._aktor_waehlen).
@@ -263,12 +283,42 @@ WALLBOX: tuple[Feld, ...] = (
     Feld("steckt", ART_ENTITY, ("binary_sensor",)),
     # Gierig: reserviert ev_headroom, verdrängt niederpriore Lasten.
     Feld("gierig", ART_BOOL, standard=True),
-    # Spätschicht-Offset (PVmitSpeicher). Im Altsystem global verdrahtet,
-    # gehört aber zum Auto: eine zweite Wallbox hat ihren eigenen Merker.
-    Feld("lademerker", ART_ENTITY, ("input_select", "select"), pflicht=False),
-    Feld("lademerker_speicher", ART_TEXT, pflicht=False,
-         standard="PVmitSpeicher"),
+    # Gewollte Akku-Entladung fürs Auto in der Spätschicht (PVmitSpeicher).
     Feld("speicher_offset", ART_ENTITY, _ZAHL, pflicht=False),
+)
+
+# Wallbox-Helfer, die die Planung schreibt (bleiben Helfer, s. o.)
+WALLBOX_HELFER: tuple[Feld, ...] = (
+    # Ladeeinstellung (Off/PV/Min+PV/Manuell), Brain teilt nur bei "PV" zu
+    Feld("modus", ART_ENTITY, ("input_select", "select")),
+    Feld("modus_an", ART_TEXT, standard="PV"),
+    # Hausakku-Gate fürs PV-Laden (MinSOC BYD, vom Planer dynamisch)
+    Feld("minsoc", ART_ENTITY, _ZAHL),
+    Feld("minsoc_ev", ART_ENTITY, _ZAHL),        # Netz-Boden des Autos
+    Feld("maxsoc_ev", ART_ENTITY, _ZAHL),        # PV-Decke des Autos
+    Feld("vollladen", ART_ENTITY, ("input_boolean", "switch"), pflicht=False),
+    Feld("spaetschicht", ART_ENTITY, ("input_boolean", "switch"), pflicht=False),
+)
+
+# go-e Charger (MQTT-Integration): die Integration ist einziger Besitzer.
+# Ersetzt ev1_charging, Ampere- und Phasen-Automation (05.12.2026).
+GOE: tuple[Feld, ...] = (
+    Feld("frc", ART_ENTITY, ("select",)),        # Laden erzwingen/verhindern
+    Feld("psm", ART_ENTITY, ("select",)),        # 1-/3-phasig
+    Feld("amp", ART_ENTITY, ("number",)),        # Ladestrom
+    Feld("acs", ART_ENTITY, ("switch",)),        # Zugangskontrolle
+    Feld("auto_status", ART_ENTITY, ("sensor",)),  # "Charging", "Complete", ...
+    Feld("soc_auto", ART_ENTITY, ("sensor",)),   # SOC des Autos (effektiv)
+    Feld("restenergie", ART_ENTITY, ("sensor",), pflicht=False),  # Hausakku kWh
+    # Hausakku beim Netz-Pflichtladen sperren (Kostal "min home consumption")
+    Feld("akku_sperre", ART_ENTITY, ("number",), pflicht=False),
+    Feld("akku_sperre_laden", ART_ZAHL, standard=15000, minimum=0, maximum=40000,
+         schritt=50, einheit="W"),
+    Feld("akku_sperre_normal", ART_ZAHL, standard=50, minimum=0, maximum=40000,
+         schritt=50, einheit="W"),
+    # Hysterese der Phasenumschaltung: Vorschau muss so lange stehen
+    Feld("phasen_hysterese", ART_ZAHL, standard=120, minimum=0, maximum=1800,
+         schritt=10, einheit="s"),
 )
 
 # ---- Die Typen ------------------------------------------------------------
@@ -287,7 +337,7 @@ LASTTYPEN: dict[str, LastTyp] = {
             POOL_PUMPE + GEMEINSAM,
             {"nominal_w": 200, "min_laufzeit": 10, "einschalten_ab": 200,
              "abwerfen_ab": 200, "minsoc": 30},
-            aktor="pool_pumpe", eigene_regler=True, geraet_feld="schalter",
+            aktor="pool_pumpe", eigene_regler=EIGENE_REGLER, geraet_feld="schalter",
             quota=True,
         ),
         LastTyp(
@@ -295,7 +345,7 @@ LASTTYPEN: dict[str, LastTyp] = {
             POOL_WP + GEMEINSAM,
             {"nominal_w": 1400, "min_laufzeit": 30, "min_pause": 10,
              "einschalten_ab": 1400, "abwerfen_ab": 450, "minsoc": 48},
-            aktor="waermepumpe", eigene_regler=True, geraet_feld="schalter",
+            aktor="waermepumpe", eigene_regler=EIGENE_REGLER, geraet_feld="schalter",
             zusatz_regler=BOOST_REGLER,
         ),
         LastTyp(
@@ -304,20 +354,22 @@ LASTTYPEN: dict[str, LastTyp] = {
             {"nominal_w": 500, "min_laufzeit": 10, "einschalten_ab": 600,
              "abwerfen_ab": 450, "minsoc": 60, "startzeit": "08:00:00",
              "min_tagesmax": 23},
-            aktor="klima", eigene_regler=True, geraet_feld="klima",
+            aktor="klima", eigene_regler=EIGENE_REGLER, geraet_feld="klima",
         ),
         LastTyp(
             "entfeuchter",
             SCHALTER + GEMEINSAM,
             {"nominal_w": 300, "einschalten_ab": 350, "abwerfen_ab": 200,
              "minsoc": 80},
-            aktor="schalter", eigene_regler=True, geraet_feld="schalter",
+            aktor="schalter", eigene_regler=EIGENE_REGLER, geraet_feld="schalter",
         ),
         LastTyp(
             "wallbox",
-            HELFER_REGLER + GEMEINSAM + WALLBOX,
-            {"nominal_w": 11000, "modus_an": "PV", "abwurf_verzoegerung": 600},
-            ev_budget=True,
+            WALLBOX_HELFER + GOE + GEMEINSAM + WALLBOX,
+            {"nominal_w": 11000, "modus_an": "PV", "abwurf_verzoegerung": 600,
+             "einschalten_ab": 1200, "abwerfen_ab": 550},
+            aktor="wallbox", ev_budget=True, geraet_feld="frc",
+            eigene_regler=WALLBOX_REGLER, zusatz_regler=WALLBOX_ZUSATZ,
         ),
     )
 }
@@ -325,7 +377,7 @@ LASTTYPEN: dict[str, LastTyp] = {
 
 def alle_regler(typ: LastTyp) -> tuple[Regler, ...]:
     """Eigene Regler + Zusatz-Regler eines Typs."""
-    return (EIGENE_REGLER if typ.eigene_regler else ()) + typ.zusatz_regler
+    return typ.eigene_regler + typ.zusatz_regler
 
 
 def regler_standard(typ: LastTyp, regler: Regler) -> Any:
@@ -379,6 +431,8 @@ def entity_ids(kennung: str, typ: LastTyp) -> dict[str, str]:
     for r in alle_regler(typ):
         domain = {REGLER_AUSWAHL: "select", REGLER_SCHALTER: "switch"}.get(r.art, "number")
         ids[r.schluessel] = f"{domain}.brain_{kennung}_{r.schluessel}"
+    if typ.aktor == "wallbox":
+        ids["lademerker"] = f"sensor.brain_{kennung}_lademerker"
     if typ.quota:
         ids["laufzeit_heute"] = f"sensor.brain_{kennung}_laufzeit_heute"
         ids["quota_soll"] = f"sensor.brain_{kennung}_quota_soll"

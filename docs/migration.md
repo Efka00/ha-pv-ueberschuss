@@ -137,3 +137,45 @@ gelesen, bis die Last neu gespeichert wird.
 6. Alte Helfer, Template-/History-Helfer und Automationen löschen –
    erledigt am 04.12.2026 (ohne Backup, bewusst). Das Template „PV Reserve
    Total Netto“ liest seitdem `select.brain_poolheizung_modus`.
+
+
+---
+
+# Phase 2: Wallbox (0.5.0)
+
+Die Integration ist einziger Besitzer der go-e (entschieden 05.12.2026).
+
+| Bisher | Jetzt |
+|---|---|
+| `automation.ev1_charging` | Aktor `wallbox`, Zustandsautomat `wallbox.py` |
+| `automation.ev1_pv_laden_1_phasig_dynamisch` | Ampere im 20-s-Takt (für die aktuelle Phase) |
+| `automation.ev_phasenumschaltung_1_3_timer` | Phasenwechsel nach Hysterese (120 s) |
+| `input_select.ev1_lademerker` | `sensor.brain_wallbox_lademerker` (gleiche Werte) |
+| `input_boolean.pv_vorhanden_ev1`, `input_boolean.freigabe_ev1` | hält der Aktor |
+| `input_number.ev1_poweron` / `_poweroff` | `number.brain_wallbox_einschalten_ab` / `_abwerfen_ab` |
+| `input_number.ev1_minsoc_byd_mit_speicher` | `number.brain_wallbox_minsoc_speicher` |
+
+**Bleiben Helfer** (schreiben Regime-Automation `ev1_soc_einstellen` und
+AppDaemon `ev_minsoc_planer`): `input_select.ev1_ladeeinstellung`,
+`input_number.ev1_minsoc_ev`, `input_number.ev1_maxsoc_ev`,
+`input_number.ev1_minsoc_byd`, `input_boolean.ev1_spatschichtmodus`,
+`input_boolean.ev1_vollladen`. Ebenso außen: SOC-Schätzung
+(`sensor.ev1_soc_effektiv`), Ladekosten.
+
+## Ablauf
+
+1. Update installieren, HA neu starten. Übergang: Ohne eingetragene go-e
+   schreibt die Integration `input_boolean.freigabe_ev1`, die alten
+   Automationen laden weiter. Reparatur nennt `wallbox: frc`.
+2. Prüfen: Schwellen und MinSOC-Speicher zeigen die Helferwerte.
+3. Die drei Automationen oben **deaktivieren**.
+4. Last „Wallbox“ bearbeiten: go-e-Entities (`select.go_echarger_208116_frc`,
+   `_psm`, `number.…_amp`, `switch.…_acs`, `sensor.…_car`), SOC
+   `sensor.ev1_soc_effektiv`, MinSOC/MaxSOC-Helfer, Vollladen,
+   Spätschichtmodus, Restenergie `sensor.verbleibende_energie`,
+   Hausakku-Sperre `number.plenticore_battery_min_home_consumption`
+   (15000 / 50 W), Hysterese 120 s. Der Lademerker übernimmt beim ersten
+   Start den Stand von `input_select.ev1_lademerker`.
+5. `automation.ev_ladekosten` auf `sensor.brain_wallbox_lademerker`
+   umstellen, Dashboard nachziehen.
+6. Später: alte Helfer und Automationen löschen.

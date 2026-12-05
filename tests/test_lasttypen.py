@@ -150,6 +150,32 @@ class PoolUndKlima(unittest.TestCase):
                          None)  # sensor.brain_klima_betriebsart ≠ select.brain_klima_betriebsart
 
 
+class Wallbox(unittest.TestCase):
+    """Phase 2 Wallbox: go-e, Schwellen als Entities, Planung bleibt Helfer."""
+
+    def test_ids(self):
+        ids = T.entity_ids("wallbox", T.LASTTYPEN["wallbox"])
+        self.assertEqual(ids["ev_budget"], "sensor.brain_ev_budget")    # Altlast bleibt
+        self.assertEqual(ids["lademerker"], "sensor.brain_wallbox_lademerker")
+        self.assertEqual(ids["einschalten_ab"], "number.brain_wallbox_einschalten_ab")
+        self.assertEqual(ids["minsoc_speicher"], "number.brain_wallbox_minsoc_speicher")
+        self.assertNotIn("modus", ids)          # Ladeeinstellung bleibt Helfer
+        self.assertNotIn("minsoc", ids)         # MinSOC BYD schreibt der Planer
+
+    def test_planungswerte_bleiben_helfer(self):
+        felder = {f.schluessel for f in T.LASTTYPEN["wallbox"].felder}
+        for f in ("modus", "minsoc", "minsoc_ev", "maxsoc_ev", "spaetschicht", "vollladen"):
+            self.assertIn(f, felder)
+        for f in ("freigabe", "ein", "aus", "lademerker"):
+            self.assertNotIn(f, felder)
+
+    def test_standard_wie_helfer(self):
+        typ = T.LASTTYPEN["wallbox"]
+        werte = {r.schluessel: T.regler_standard(typ, r) for r in T.alle_regler(typ)}
+        self.assertEqual(werte, {"einschalten_ab": 1200, "abwerfen_ab": 550,
+                                 "minsoc_speicher": 35})
+
+
 class KennungPruefen(unittest.TestCase):
 
     def test_ungueltig(self):
@@ -235,7 +261,7 @@ class TypenVollstaendig(unittest.TestCase):
         # aktor.py importiert HA, daher nur gegen die bekannten Schlüssel.
         for typ in T.LASTTYPEN.values():
             self.assertIn(typ.aktor, {"freigabe", "schalter", "pool_pumpe",
-                                      "waermepumpe", "klima"}, typ.schluessel)
+                                      "waermepumpe", "klima", "wallbox"}, typ.schluessel)
 
     def test_selbst_schaltende_typen_nennen_ihr_geraet(self):
         for typ in T.LASTTYPEN.values():

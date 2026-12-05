@@ -19,7 +19,6 @@ POOL = {"freigabe": "input_boolean.freigabe_poolpumpe",
         "minsoc": "input_number.at_poolpumpe_minsoc", "leistung": "sensor.pump_power",
         "nominal_w": 200}
 WALLBOX_MIT_LEISTUNG = {**WALLBOX, "leistung": "sensor.go_echarger_208116_nrg_12",
-                        "lademerker": "input_select.ev1_lademerker",
                         "speicher_offset": "input_number.byd_speicherentladung_ev"}
 
 ZUSTAENDE = {
@@ -38,9 +37,12 @@ ZUSTAENDE = {
     "input_number.at_poolpumpe_poweroff": "200", "input_number.at_poolpumpe_minsoc": "30",
     "sensor.pump_power": "0",
     # Wallbox
-    "input_boolean.freigabe_ev1": "off", "input_number.prioritat_ev1": "2",
-    "input_select.ev1_ladeeinstellung": "PV", "input_number.ev1_poweron": "1200",
-    "input_number.ev1_poweroff": "550", "input_number.ev1_minsoc_byd": "70",
+    "input_select.ev1_ladeeinstellung": "PV", "input_number.ev1_minsoc_byd": "70",
+    "input_number.ev1_minsoc_ev": "20", "input_number.ev1_maxsoc_ev": "90",
+    "sensor.ev1_soc_effektiv": "72", "sensor.go_echarger_208116_car": "Complete",
+    "select.go_echarger_208116_frc": "Don't charge",
+    "select.go_echarger_208116_psm": "Force three phases",
+    "number.go_echarger_208116_amp": "16", "switch.go_echarger_208116_acs": "on",
     "binary_sensor.go_echarger_208116_car": "on", "sensor.go_echarger_208116_nrg_12": "0",
     "input_select.ev1_lademerker": "PVstart", "input_number.byd_speicherentladung_ev": "3000",
 }

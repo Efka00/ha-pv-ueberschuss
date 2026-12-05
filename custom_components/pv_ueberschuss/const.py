@@ -1,12 +1,13 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
                        Ersatzwerte, Takt, Karenz.
     0.2.0  2026-12-04  Alte Helfer, aus denen Phase 2 einmalig Startwerte
                        übernimmt (Pool-Laufzeit, Klima-Betriebsart).
+    0.3.0  2026-12-05  Wallbox: Lademerker, PV-Freigabe, Brain-Freigabe.
 """
 
 from __future__ import annotations
@@ -100,3 +101,6 @@ KARENZ_S = 60
 
 ALT_POOL_LAUFZEIT = "sensor.poolpumpe_laufzeit_heute"
 ALT_KLIMA_BETRIEBSART = "input_select.klimaanlagen_vorwahl"
+ALT_EV_LADEMERKER = "input_select.ev1_lademerker"
+ALT_EV_PV_FREI = "input_boolean.pv_vorhanden_ev1"
+ALT_EV_FREIGABE = "input_boolean.freigabe_ev1"

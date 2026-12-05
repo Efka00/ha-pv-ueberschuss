@@ -106,8 +106,21 @@
             "min_tagesmax": "Minimum daily max",
             "steckt": "Car plugged in",
             "gierig": "Greedy",
-            "lademerker": "Charge marker",
-            "lademerker_speicher": "Marker value 'with battery'",
+            "minsoc_ev": "Car min SOC (grid floor)",
+            "maxsoc_ev": "Car max SOC",
+            "vollladen": "Charge to full",
+            "spaetschicht": "Late-shift mode",
+            "frc": "go-e: force state (frc)",
+            "psm": "go-e: phase mode (psm)",
+            "amp": "go-e: current (amp)",
+            "acs": "go-e: access control (acs)",
+            "auto_status": "go-e: car state",
+            "soc_auto": "Car SOC",
+            "restenergie": "Remaining battery energy",
+            "akku_sperre": "Home battery lock",
+            "akku_sperre_laden": "Lock while grid charging",
+            "akku_sperre_normal": "Lock otherwise",
+            "phasen_hysterese": "Phase switch hysteresis",
             "speicher_offset": "Battery offset",
             "schalter": "Switch",
             "min_laufzeit": "Minimum runtime",
@@ -141,7 +154,9 @@
             "startzeit": "No release before. Empty = no lock.",
             "min_tagesmax": "No release if today's forecast is below. Empty = no lock.",
             "gierig": "Reserves EV headroom, displaces lower priorities.",
-            "lademerker": "For the late-shift offset.",
+            "minsoc_ev": "Below this, charge from grid.",
+            "maxsoc_ev": "No charging above this.",
+            "spaetschicht": "Allows charging with battery support.",
             "speicher_offset": "Intended battery discharge for the car.",
             "schalter": "The integration switches it itself.",
             "min_laufzeit": "Anti-cycling.",
@@ -176,8 +191,21 @@
             "min_tagesmax": "Minimum daily max",
             "steckt": "Car plugged in",
             "gierig": "Greedy",
-            "lademerker": "Charge marker",
-            "lademerker_speicher": "Marker value 'with battery'",
+            "minsoc_ev": "Car min SOC (grid floor)",
+            "maxsoc_ev": "Car max SOC",
+            "vollladen": "Charge to full",
+            "spaetschicht": "Late-shift mode",
+            "frc": "go-e: force state (frc)",
+            "psm": "go-e: phase mode (psm)",
+            "amp": "go-e: current (amp)",
+            "acs": "go-e: access control (acs)",
+            "auto_status": "go-e: car state",
+            "soc_auto": "Car SOC",
+            "restenergie": "Remaining battery energy",
+            "akku_sperre": "Home battery lock",
+            "akku_sperre_laden": "Lock while grid charging",
+            "akku_sperre_normal": "Lock otherwise",
+            "phasen_hysterese": "Phase switch hysteresis",
             "speicher_offset": "Battery offset",
             "schalter": "Switch",
             "min_laufzeit": "Minimum runtime",
@@ -211,7 +239,9 @@
             "startzeit": "No release before. Empty = no lock.",
             "min_tagesmax": "No release if today's forecast is below. Empty = no lock.",
             "gierig": "Reserves EV headroom, displaces lower priorities.",
-            "lademerker": "For the late-shift offset.",
+            "minsoc_ev": "Below this, charge from grid.",
+            "maxsoc_ev": "No charging above this.",
+            "spaetschicht": "Allows charging with battery support.",
             "speicher_offset": "Intended battery discharge for the car.",
             "schalter": "The integration switches it itself.",
             "min_laufzeit": "Anti-cycling.",
@@ -270,6 +300,16 @@
       },
       "quota_soll": {
         "name": "Quota target"
+      },
+      "lademerker": {
+        "name": "Charge state",
+        "state": {
+          "PVstart": "PVstart",
+          "PVmitSpeicher": "PVmitSpeicher",
+          "PVstop": "PVstop",
+          "AutoAus": "AutoAus",
+          "MinSOC": "MinSOC"
+        }
       }
     },
     "switch": {
@@ -295,6 +335,9 @@
       },
       "minsoc": {
         "name": "Home battery min SOC"
+      },
+      "minsoc_speicher": {
+        "name": "Home battery min SOC (late shift)"
       }
     },
     "select": {

@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.4.1
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -20,6 +20,9 @@ Changelog:
                        Aktoren läuft auch bei "Brain aktiv" aus.
     0.4.1  2026-12-04  Startzeit und Mindest-Tagesmax als feste Werte;
                        alte Helfer-Verweise werden übergangsweise gelesen.
+    0.5.0  2026-12-05  Wallbox: eigene Regler je Typ (nur einzelne Werte aus
+                       dem Speicher, Rest aus Helfern), Lademerker kommt vom
+                       Aktor, Startwert eines Reglers auch aus festem Helfer.
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -263,8 +266,8 @@ class Brain:
         return None if wert is None else int(round(wert))
 
     def _regler_startwert(self, last: Last, r: Any) -> Any:
-        alt = last.daten.get(r.alt_feld)
-        zustand = self.hass.states.get(alt) if alt else None
+        alt = last.daten.get(r.alt_feld) if r.alt_feld else None
+        zustand = self.hass.states.get(alt or r.alt_entity) if (alt or r.alt_entity) else None
         if zustand is not None:
             if r.art == REGLER_AUSWAHL:
                 if zustand.state in r.optionen:
@@ -312,6 +315,17 @@ class Brain:
         self.global_werte[schluessel] = wert
         self.speichern()
         self._zyklus()
+
+    def quelle_wert(self, schluessel: str) -> float | None:
+        """Aktueller Wert einer Quelle des Hauptentry (für Aktoren)."""
+        eid = self.entry.data.get(schluessel, QUELLEN_STANDARD[schluessel])
+        z = self.hass.states.get(eid)
+        return zahl(z.state if z else None)
+
+    @callback
+    def anstossen_spaeter(self) -> None:
+        """Zyklus nach dem laufenden Task (aus einem Aktor heraus)."""
+        self.hass.loop.call_soon(self._zyklus)
 
     @callback
     def anstossen(self) -> None:
@@ -447,13 +461,22 @@ class Brain:
         feld = last.typ.geraet_feld
         if feld and not d.get(feld):
             fehlend.append(f"{last.kennung}: {feld}")
-        if last.typ.eigene_regler:
-            r = self.regler[last.subentry_id]
-            modus, ein = r["modus"], r["einschalten_ab"]
-            aus, minsoc = r["abwerfen_ab"], r["minsoc"]
-        else:
-            modus, ein = lies("modus", text).wert, lies("ein").wert
-            aus, minsoc = lies("aus").wert, lies("minsoc").wert
+        # Je Wert: eigener Regler (Speicher) oder Helfer aus dem Subentry.
+        # Die Wallbox hat z. B. nur die Schwellen als eigene Regler.
+        r = self.regler.get(last.subentry_id, {})
+
+        def wert(regler: str, helfer: str, umwandeln: Callable = zahl) -> Any:
+            if regler in r:
+                return r[regler]
+            return lies(helfer, umwandeln).wert
+
+        modus = wert("modus", "modus", text)
+        ein, aus = wert("einschalten_ab", "ein"), wert("abwerfen_ab", "aus")
+        minsoc = wert("minsoc", "minsoc")
+        # Lademerker (Spätschicht-Offset im EV-Budget): hält der Wallbox-Aktor
+        lademerker = getattr(aktor, "lademerker", None)
+        if lademerker is None:
+            lademerker = lies("lademerker", text).wert
         return LastWerte(
             frei_ist=frei_ist,
             prio=self.raenge[last.subentry_id],
@@ -466,7 +489,7 @@ class Brain:
             startzeit=fest("startzeit", text),
             min_tagesmax=fest("min_tagesmax", zahl),
             steckt=lies("steckt", schalter).wert,
-            lademerker=lies("lademerker", text).wert,
+            lademerker=lademerker,
             speicher_offset=lies("speicher_offset").wert,
         )
 

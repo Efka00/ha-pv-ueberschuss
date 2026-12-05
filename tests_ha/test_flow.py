@@ -9,10 +9,19 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
 
 HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
-WALLBOX = {"freigabe": "input_boolean.freigabe_ev1",
-  "modus": "input_select.ev1_ladeeinstellung", "modus_an": "PV", "ein": "input_number.ev1_poweron",
-  "aus": "input_number.ev1_poweroff", "minsoc": "input_number.ev1_minsoc_byd",
+WALLBOX = {"modus": "input_select.ev1_ladeeinstellung", "modus_an": "PV",
+  "minsoc": "input_number.ev1_minsoc_byd", "minsoc_ev": "input_number.ev1_minsoc_ev",
+  "maxsoc_ev": "input_number.ev1_maxsoc_ev",
+  "frc": "select.go_echarger_208116_frc", "psm": "select.go_echarger_208116_psm",
+  "amp": "number.go_echarger_208116_amp", "acs": "switch.go_echarger_208116_acs",
+  "auto_status": "sensor.go_echarger_208116_car", "soc_auto": "sensor.ev1_soc_effektiv",
+  "akku_sperre_laden": 15000, "akku_sperre_normal": 50, "phasen_hysterese": 120,
   "nominal_w": 11000, "steckt": "binary_sensor.go_echarger_208116_car", "gierig": True}
+# Generische Last mit Helfern (Phase-1-Form)
+GENERISCH = {"freigabe": "input_boolean.freigabe_poolpumpe",
+  "modus": "input_select.poolpumpe_dropdown", "modus_an": "Automatik",
+  "ein": "input_number.at_poolpumpe_poweron", "aus": "input_number.at_poolpumpe_poweroff",
+  "minsoc": "input_number.at_poolpumpe_minsoc", "nominal_w": 200}
 
 async def _haupt(hass):
     r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
@@ -55,8 +64,7 @@ async def test_id_schutz(hass):
     # AppDaemon-Zustand ohne Registry-Eintrag
     hass.states.async_set("sensor.brain_poolpumpe", "gesperrt")
     entry = await _haupt(hass)
-    d = {k: v for k, v in WALLBOX.items() if k not in ("steckt", "gierig")}
-    r = await _last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", d)
+    r = await _last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", GENERISCH)
     assert r["type"] == FlowResultType.CREATE_ENTRY, r
     await hass.async_block_till_done()
     reg = er.async_get(hass)

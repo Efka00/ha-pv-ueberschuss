@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.3.1
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -8,6 +8,7 @@ Changelog:
                        Entities Priorität/Modus/Schwellen/MinSOC.
     0.3.0  2026-12-04  Pool-Pumpe, Pool-WP, Klima: Felder und Entities.
     0.3.1  2026-12-04  Startzeit/Tagesmax als feste Werte.
+    0.4.0  2026-12-05  Wallbox (go-e): Felder, Lademerker, MinSOC Speicher.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -52,8 +53,21 @@ L = {
  "min_tagesmax": ("Mindest-Tagesmax", "Minimum daily max", "Liegt die Tagesmax-Prognose darunter, keine Freigabe (Klimas). Leer = keine Sperre.", "No release if today's forecast is below. Empty = no lock."),
  "steckt": ("Auto gesteckt", "Car plugged in", "", ""),
  "gierig": ("Gierig", "Greedy", "Reserviert EV-Headroom und verdrängt niederpriore Lasten.", "Reserves EV headroom, displaces lower priorities."),
- "lademerker": ("Lademerker", "Charge marker", "Für den Spätschicht-Offset.", "For the late-shift offset."),
- "lademerker_speicher": ("Lademerker-Wert „mit Speicher“", "Marker value 'with battery'", "", ""),
+ "minsoc_ev": ("MinSOC Auto (Netz-Boden)", "Car min SOC (grid floor)", "Darunter lädt die Wallbox aus dem Netz (3-phasig, 16 A).", "Below this, charge from grid."),
+ "maxsoc_ev": ("MaxSOC Auto", "Car max SOC", "Darüber wird nicht geladen.", "No charging above this."),
+ "vollladen": ("Vollladen", "Charge to full", "", ""),
+ "spaetschicht": ("Spätschichtmodus", "Late-shift mode", "Erlaubt PV-Laden mit Akku-Unterstützung (PVmitSpeicher).", "Allows charging with battery support."),
+ "frc": ("go-e: Laden erzwingen (frc)", "go-e: force state (frc)", "", ""),
+ "psm": ("go-e: Phasen (psm)", "go-e: phase mode (psm)", "", ""),
+ "amp": ("go-e: Ladestrom (amp)", "go-e: current (amp)", "", ""),
+ "acs": ("go-e: Zugangskontrolle (acs)", "go-e: access control (acs)", "", ""),
+ "auto_status": ("go-e: Ladestatus", "go-e: car state", "Text „Charging“ = lädt.", ""),
+ "soc_auto": ("SOC des Autos", "Car SOC", "Am besten der effektive SOC mit Schätzung (sensor.ev1_soc_effektiv).", ""),
+ "restenergie": ("Restenergie Hausakku", "Remaining battery energy", "kWh, für die Spätschicht.", ""),
+ "akku_sperre": ("Hausakku-Sperre", "Home battery lock", "Kostal „min home consumption“. Beim Netz-Pflichtladen hoch, damit der Akku nicht ins Auto entlädt.", ""),
+ "akku_sperre_laden": ("Sperre beim Netzladen", "Lock while grid charging", "", ""),
+ "akku_sperre_normal": ("Sperre sonst", "Lock otherwise", "", ""),
+ "phasen_hysterese": ("Hysterese Phasenwechsel", "Phase switch hysteresis", "So lange muss die Vorschau 1- bzw. 3-phasig stehen.", ""),
  "speicher_offset": ("Speicher-Offset", "Battery offset", "Gewollte Akku-Entladung fürs Auto (W).", "Intended battery discharge for the car."),
  "schalter": ("Schalter", "Switch", "Den schaltet die Integration selbst (z. B. switch.gosund_s13).", "The integration switches it itself."),
  "min_laufzeit": ("Mindestlaufzeit", "Minimum runtime", "Gegen Takten: so lange bleibt das Gerät mindestens an.", "Anti-cycling."),
@@ -123,14 +137,17 @@ def bau(i):
                  "vorschau_phasen": {"name": "Vorschau Phasen" if de else "Phase preview"},
                  "vorschau_ampere": {"name": "Vorschau Ampere" if de else "Current preview"},
                  "laufzeit_heute": {"name": "Laufzeit heute" if de else "Runtime today"},
-                 "quota_soll": {"name": "Quota Soll" if de else "Quota target"}},
+                 "quota_soll": {"name": "Quota Soll" if de else "Quota target"},
+                 "lademerker": {"name": "Lademerker" if de else "Charge state",
+                                "state": {k: k for k in ("PVstart", "PVmitSpeicher", "PVstop", "AutoAus", "MinSOC")}}},
       "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
                  "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
                  "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"}},
       "number": {"prioritaet": {"name": "Priorität" if de else "Priority"},
                  "einschalten_ab": {"name": "Einschalten ab" if de else "Switch on from"},
                  "abwerfen_ab": {"name": "Abwerfen ab Bezug" if de else "Shed from draw"},
-                 "minsoc": {"name": "MinSOC Hausakku" if de else "Home battery min SOC"}},
+                 "minsoc": {"name": "MinSOC Hausakku" if de else "Home battery min SOC"},
+                 "minsoc_speicher": {"name": "MinSOC Hausakku mit Speicher" if de else "Home battery min SOC (late shift)"}},
       "select": {"modus": {"name": "Modus" if de else "Mode"},
                  "klima_betriebsart": {"name": "Klima-Betriebsart" if de else "Air conditioning mode"}},
       "binary_sensor": {"eingaenge": {"name": "Eingänge fehlen" if de else "Inputs missing"},

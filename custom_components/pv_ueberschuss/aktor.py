@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.3.1
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -17,6 +17,9 @@ Changelog:
                        Schutzfunktionen laufen auch bei "Brain aktiv" aus.
     0.3.1  2026-12-04  Modus "Deaktiviert": Aktor fasst das Gerät nicht an –
                        auch kein Zwangslauf, Quota, Boost, Trockenlauf-Schutz.
+    0.4.0  2026-12-05  WallboxAktor (go-e): einziger Besitzer der Wallbox,
+                       Zustandsautomat aus wallbox.py, Ampere und Phasen im
+                       20-s-Takt, Hausakku-Sperre beim Netz-Pflichtladen.
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -42,7 +45,9 @@ HAND-ERKENNUNG
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
+from dataclasses import replace
 from datetime import datetime, time as dtime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
@@ -61,10 +66,12 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
     async_track_time_change,
+    async_track_time_interval,
 )
 from homeassistant.util import dt as dt_util
 
-from .eingaben import zahl
+from . import wallbox as wb
+from .eingaben import schalter, text, zahl
 from .lasttypen import BETRIEBSARTEN
 from .pool import fallback, soll_stunden
 
@@ -622,6 +629,211 @@ class KlimaAktor(GeraeteAktor):
             {"entity_id": self.geraet, "hvac_mode": ziel}, blocking=True, context=ctx)
 
 
+class WallboxAktor(Aktor):
+    """go-e Wallbox – Ersatz von automation.ev1_charging,
+    ev1_pv_laden_1_phasig_dynamisch und ev_phasenumschaltung_1_3_timer.
+
+    Die Integration ist EINZIGER Besitzer der go-e (frc, psm, amp, acs) und
+    der Hausakku-Sperre (entschieden 05.12.2026). Zwei Stellen, die dieselbe
+    Wallbox schalten, hätten sich über den Lademerker abstimmen müssen.
+
+    Was entschieden wird, steht in wallbox.py (rein, getestet). Hier nur:
+    Eingänge lesen, Befehle ausführen, Zustand halten.
+
+    ZUSTAND (über Neustarts im Speicher des Brains)
+        merker  – Lademerker, veröffentlicht als sensor.brain_<kennung>_
+                  lademerker (liest automation.ev_ladekosten)
+        pv_frei – gehaltene PV-Freigabe (früher input_boolean.pv_vorhanden_ev1)
+        Startwerte beim ersten Mal aus den alten Helfern.
+
+    TAKT
+        Zustandsautomat in jedem Brain-Zyklus (30 s + bei Änderung von
+        Steckdose, Ladestatus, Vollladen, Spätschicht).
+        Ampere und Phasen im eigenen 20-s-Takt, wie die Automation.
+        Beides nur bei "Brain aktiv".
+
+    BEFEHLE
+        Je 1 s Abstand, wie in der Automation (go-e über MQTT verschluckt
+        sonst Befehle). Ein Lock verhindert, dass sich zwei Läufe mischen.
+    """
+
+    immer_abgleichen = True
+    TAKT = timedelta(seconds=20)
+    PAUSE_S = 1.0
+
+    def __init__(self, hass: HomeAssistant, brain: Brain, last: Last) -> None:
+        super().__init__(hass, brain, last)
+        self._freigabe = False
+        self._lock = asyncio.Lock()
+        self._abmelden: list[CALLBACK_TYPE] = []
+        self._phase_seit: dict[int, datetime | None] = {1: None, 3: None}
+
+    # -- Zustand ----------------------------------------------------------------
+
+    @property
+    def _daten(self) -> dict[str, Any]:
+        return self.brain.aktordaten.setdefault(self.last.subentry_id, {})
+
+    @property
+    def frei_ist(self) -> bool | None:
+        return self._freigabe
+
+    @property
+    def lademerker(self) -> str:
+        return self._daten.get("merker", wb.AUTOAUS)
+
+    def _wert(self, feld: str, umwandeln: Any = zahl) -> Any:
+        eid = self.last.daten.get(feld)
+        z = self.hass.states.get(eid) if eid else None
+        return umwandeln(z.state if z else None)
+
+    # -- Start/Stopp ------------------------------------------------------------
+
+    @callback
+    def async_start(self) -> None:
+        from .const import ALT_EV_FREIGABE, ALT_EV_LADEMERKER, ALT_EV_PV_FREI
+        d = self._daten
+        if not d.get("initialisiert"):
+            d["initialisiert"] = True
+            alt = self.hass.states.get(ALT_EV_LADEMERKER)
+            d["merker"] = alt.state if alt and alt.state in wb.MERKER else wb.AUTOAUS
+            alt = self.hass.states.get(ALT_EV_PV_FREI)
+            d["pv_frei"] = bool(alt and alt.state == STATE_ON)
+            self.brain.speichern()
+        alt = self.hass.states.get(ALT_EV_FREIGABE)
+        self._freigabe = bool(alt and alt.state == STATE_ON) or bool(d.get("pv_frei"))
+        ausloeser = [self.last.daten.get(f) for f in
+                     ("steckt", "auto_status", "vollladen", "spaetschicht")]
+        ausloeser = [e for e in ausloeser if e]
+        if ausloeser:
+            self._abmelden.append(async_track_state_change_event(
+                self.hass, ausloeser, self._anstossen))
+        self._abmelden.append(async_track_time_interval(
+            self.hass, self._takt, self.TAKT))
+
+    @callback
+    def async_stop(self) -> None:
+        while self._abmelden:
+            self._abmelden.pop()()
+
+    @callback
+    def _anstossen(self, _event: Any) -> None:
+        self.brain.anstossen()
+
+    # -- Eingänge ---------------------------------------------------------------
+
+    def _eingang(self) -> wb.Eingang:
+        d = self._daten
+        r = self.brain.regler.get(self.last.subentry_id, {})
+        return wb.Eingang(
+            merker=d.get("merker", wb.AUTOAUS),
+            pv_frei=bool(d.get("pv_frei")),
+            brain_frei=self._freigabe,
+            gesteckt=self._wert("steckt", schalter),
+            laedt=self._wert("auto_status", text) == wb.STATUS_LAEDT,
+            soc=self._wert("soc_auto"),
+            minsoc_ev=self._wert("minsoc_ev"),
+            maxsoc_ev=self._wert("maxsoc_ev"),
+            vollladen=bool(self._wert("vollladen", schalter)),
+            pv_modus=self._wert("modus", text) == self.last.daten.get("modus_an", "PV"),
+            akku_soc=self.brain.quelle_wert("soc"),
+            minsoc_akku=self._wert("minsoc"),
+            minsoc_akku_speicher=r.get("minsoc_speicher"),
+            spaetschicht=bool(self._wert("spaetschicht", schalter)),
+            restenergie=self._wert("restenergie"),
+            ueberschuss=self.brain.quelle_wert("ueberschuss"),
+            einschalten_ab=r.get("einschalten_ab"),
+        )
+
+    # -- Zustandsautomat --------------------------------------------------------
+
+    async def async_umsetzen(self, frei: bool) -> None:
+        self._freigabe = frei
+        if self._lock.locked():
+            return      # läuft noch (Befehle mit Pausen), nächster Zyklus
+        async with self._lock:
+            e = self._eingang()
+            pv = wb.pv_freigabe(e)
+            if pv != e.pv_frei:
+                self._daten["pv_frei"] = pv
+                self.brain.speichern()
+            plan = wb.entscheiden(replace(e, pv_frei=pv))
+            if plan is None:
+                return
+            _LOGGER.info("%s: %s (%s -> %s)", self.last.kennung, plan.zweig,
+                         e.merker, plan.merker)
+            if plan.merker != e.merker:
+                self._daten["merker"] = plan.merker
+                self.brain.speichern()
+                self.brain.anstossen_spaeter()
+            await self._ausfuehren(plan.befehle)
+
+    async def _ausfuehren(self, befehle: list[tuple[str, object]]) -> None:
+        d = self.last.daten
+        for i, (was, wert) in enumerate(befehle):
+            if i:
+                await asyncio.sleep(self.PAUSE_S)
+            if was in ("frc", "psm"):
+                await self._dienst("select", "select_option", d[was], option=wert)
+            elif was == "amp":
+                await self._dienst("number", "set_value", d["amp"], value=wert)
+            elif was == "acs":
+                await self._dienst("switch", "turn_on" if wert else "turn_off", d["acs"])
+            elif was == "akku" and d.get("akku_sperre"):
+                watt = d.get("akku_sperre_laden" if wert == "laden" else "akku_sperre_normal")
+                await self._dienst("number", "set_value", d["akku_sperre"],
+                                   value=float(watt if watt is not None else 50))
+
+    async def _dienst(self, domain: str, dienst: str, entity_id: str, **daten: Any) -> None:
+        try:
+            await self.hass.services.async_call(
+                domain, dienst, {"entity_id": entity_id, **daten}, blocking=True)
+        except Exception:  # noqa: BLE001 – ein Befehl darf die Kette nicht abbrechen
+            _LOGGER.exception("%s: %s.%s für %s fehlgeschlagen",
+                              self.last.kennung, domain, dienst, entity_id)
+
+    # -- Ampere und Phasen (20-s-Takt) --------------------------------------------
+
+    async def _takt(self, _jetzt: Any) -> None:
+        if not self.brain.aktiv or self._lock.locked():
+            return
+        e = self._eingang()
+        if not (e.laedt and e.merker in wb.PV_MERKER):
+            self._phase_seit = {1: None, 3: None}
+            return
+        ev = (self.brain.ergebnis.ev.get(self.last.kennung)
+              if self.brain.ergebnis else None)
+        psm = self._wert("psm", text)
+        ist = 1 if psm == wb.EINPHASIG else (3 if psm == wb.DREIPHASIG else None)
+        async with self._lock:
+            if await self._phasen(ev, ist):
+                return
+            ziel = wb.ziel_ampere(ev.budget if ev else None, ist)
+            if ziel != self._wert("amp"):
+                await self._dienst("number", "set_value", self.last.daten["amp"], value=ziel)
+
+    async def _phasen(self, ev: Any, ist: int | None) -> bool:
+        """Umschalten, wenn die Vorschau die Hysterese lang steht. True =
+        umgeschaltet (Ampere sind dann schon gesetzt)."""
+        jetzt = dt_util.utcnow()
+        hysterese = timedelta(seconds=float(self.last.daten.get("phasen_hysterese", 120)))
+        for ziel, von in ((3, 1), (1, 3)):
+            if ev is not None and ev.phasen == ziel and ist == von:
+                seit = self._phase_seit[ziel] = self._phase_seit[ziel] or jetzt
+                if jetzt - seit >= hysterese:
+                    self._phase_seit = {1: None, 3: None}
+                    _LOGGER.info("%s: %d- -> %d-phasig", self.last.kennung, von, ziel)
+                    await self._dienst("select", "select_option", self.last.daten["psm"],
+                                       option=wb.DREIPHASIG if ziel == 3 else wb.EINPHASIG)
+                    await asyncio.sleep(self.PAUSE_S)
+                    await self._dienst("number", "set_value", self.last.daten["amp"],
+                                       value=wb.begrenzt(ev.ampere))
+                    return True
+            else:
+                self._phase_seit[ziel] = None
+        return False
+
+
 # Schlüssel aus lasttypen.LastTyp.aktor -> Klasse
 AKTOREN: dict[str, type[Aktor]] = {
     "freigabe": FreigabeAktor,
@@ -629,4 +841,5 @@ AKTOREN: dict[str, type[Aktor]] = {
     "pool_pumpe": PoolPumpeAktor,
     "waermepumpe": WaermepumpeAktor,
     "klima": KlimaAktor,
+    "wallbox": WallboxAktor,
 }

@@ -264,10 +264,14 @@ class Wallbox(unittest.TestCase):
         self.assertEqual(h.zyklus(ueberschuss=9000).lasten["wallbox"].grund,
                          "Auto abgesteckt")
 
-    @unittest.skip("kommt mit der Übernahme der Wallbox-Hands (Phasenumschaltung)")
     def test_ampere_fuer_aktuelle_phase(self):
         """budget / (230 × AKTUELLE Phasen), nicht Ziel-Phase – sonst 6-A-Loch
-        während der 2-min-Phasen-Hysterese."""
+        während der 2-min-Phasen-Hysterese. Seit 0.5.0 in wallbox.py."""
+        W = modul("wallbox")
+        budget = 3000                       # Vorschau: Ziel 1-phasig 13 A
+        self.assertEqual(W.ziel_ampere(budget, 1), 13)
+        budget = 4500                       # Vorschau schon 3-phasig, Wallbox noch 1-phasig
+        self.assertEqual(W.ziel_ampere(budget, 1), 16)   # nicht 6 A der Ziel-Phase
 
 
 class Speicher(unittest.TestCase):

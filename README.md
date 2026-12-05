@@ -4,12 +4,12 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.4.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 0.5.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
-> Phase 2: Priorität als Entity mit eigener Rangliste für alle Lasten.
-> Entfeuchter, Pool-Pumpe, Pool-Wärmepumpe und Klimas schalten selbst;
-> nur die Wallbox schreibt noch die Freigabe. Umstieg nach
-> [docs/migration.md](docs/migration.md).
+> Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
+> Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
+> Planung (Lade-Regime, Schicht-Planer, SOC-Schätzung) liegt noch in HA.
+> Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau
 
@@ -29,6 +29,11 @@ AppDaemon-App `pv_allocator.py` (v2.0).
     Trockenlauf-Schutz (nur mit laufender Pumpe).
   - **Klimas** (0.4.0): hvac_mode aus der gemeinsamen Betriebsart
     (`select.brain_klima_betriebsart`), Hand-Erkennung über Soll/Ist.
+  - **Wallbox** (0.5.0): einziger Besitzer der go-e. Zustandsautomat aus
+    `ev1_charging` (`wallbox.py`: PV-Laden, Netz-Pflichtladen bis MinSOC mit
+    Hausakku-Sperre, MaxSOC, Vollladen, Spätschicht), Ampere für die
+    aktuelle Phase und Phasenwechsel mit Hysterese im 20-s-Takt.
+    Lademerker als `sensor.brain_wallbox_lademerker`.
   - Geräteschutz (Zwangslauf, Trockenlauf) gilt auch bei „Brain aktiv“ aus.
   - **Modi:** Automatik, Manuell (bis zum Reset 00:06), Aus (schaltet ab und
     hält aus), Deaktiviert (Last komplett raus, auch ohne Geräteschutz –
@@ -45,7 +50,7 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 2. Pro Gerät: Helfer → eigene Entities, Hands-Automation in die Integration
    (inkl. Phasenumschaltung der Wallbox), Dashboard nachziehen.
    Reihenfolge: Entfeuchter (0.3.0), Pool-Pumpe, Pool-WP, Klimas (0.4.0),
-   Wallbox.
+   Wallbox (0.5.0). Abgeschlossen.
 3. Speicher-Nachladung (zuletzt), dazu PV-Prognose.
 
 ## Vorgemerkt (Endausbau)
