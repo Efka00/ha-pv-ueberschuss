@@ -89,171 +89,320 @@
         },
         "einstellungen": {
           "title": "Settings",
-          "description": "Kennung: {kennung}",
-          "data": {
-            "freigabe": "Release",
-            "prio": "Priority",
-            "modus": "Mode",
-            "modus_an": "Mode value for allocation",
-            "ein": "Switch on from",
-            "aus": "Shed from draw",
-            "minsoc": "Home battery min SOC",
-            "leistung": "Power sensor",
-            "nominal_w": "Nominal power",
-            "voraussetzung": "Prerequisite",
-            "abwurf_verzoegerung": "Own shedding ride-through",
-            "startzeit": "Start time lock",
-            "min_tagesmax": "Minimum daily max",
-            "steckt": "Car plugged in",
-            "gierig": "Greedy",
-            "minsoc_ev": "Car min SOC (grid floor)",
-            "maxsoc_ev": "Car max SOC",
-            "vollladen": "Charge to full",
-            "spaetschicht": "Late-shift mode",
-            "frc": "go-e: force state (frc)",
-            "psm": "go-e: phase mode (psm)",
-            "amp": "go-e: current (amp)",
-            "acs": "go-e: access control (acs)",
-            "auto_status": "go-e: car state",
-            "soc_auto": "Car SOC",
-            "restenergie": "Remaining battery energy",
-            "akku_sperre": "Home battery lock",
-            "akku_sperre_laden": "Lock while grid charging",
-            "akku_sperre_normal": "Lock otherwise",
-            "phasen_hysterese": "Phase switch hysteresis",
-            "speicher_offset": "Battery offset",
-            "schalter": "Switch",
-            "min_laufzeit": "Minimum runtime",
-            "min_pause": "Minimum pause",
-            "abschaltzeit": "Switch-off time",
-            "zwangslauf": "Forced run by",
-            "temperatur": "Water temperature",
-            "volumen_l": "Pool volume",
-            "foerderleistung_lh": "Flow rate",
-            "grad_je_umwaelzung": "°C per turnover",
-            "umwaelz_min": "Turnovers minimum",
-            "umwaelz_max": "Turnovers maximum",
-            "pumpe": "Pool pump",
-            "turbo_geraet": "Turbo: Tuya device",
-            "turbo_dp": "Turbo: dp",
-            "turbo_wert": "Turbo: value",
-            "boost_abend_ende": "End of evening boost",
-            "boost_morgen_ende": "End of morning boost",
-            "klima": "Air conditioner",
-            "nur_kuehlen": "Cool only",
-            "reset_zeit": "Reset manual → automatic"
-          },
-          "data_description": {
-            "freigabe": "Boolean set by the brain.",
-            "prio": "1 = shed last.",
-            "modus_an": "The brain only allocates at this value.",
-            "ein": "Surplus threshold.",
-            "leistung": "Empty = nominal power while released.",
-            "voraussetzung": "Only released if this load is released.",
-            "abwurf_verzoegerung": "Empty = global value.",
-            "startzeit": "No release before. Empty = no lock.",
-            "min_tagesmax": "No release if today's forecast is below. Empty = no lock.",
-            "gierig": "Reserves EV headroom, displaces lower priorities.",
-            "minsoc_ev": "Below this, charge from grid.",
-            "maxsoc_ev": "No charging above this.",
-            "spaetschicht": "Allows charging with battery support.",
-            "speicher_offset": "Intended battery discharge for the car.",
-            "schalter": "The integration switches it itself.",
-            "min_laufzeit": "Anti-cycling.",
-            "min_pause": "Anti-cycling.",
-            "abschaltzeit": "After this the pump stays off in automatic mode.",
-            "zwangslauf": "If this switch is on, the pump must run.",
-            "temperatur": "For the filtration quota. Empty = no quota.",
-            "grad_je_umwaelzung": "Turnovers per day = water temperature / this value.",
-            "pumpe": "Dry-run protection.",
-            "turbo_geraet": "localtuya device ID. Empty = no turbo.",
-            "nur_kuehlen": "Ignores the shared operating mode.",
-            "reset_zeit": "Daily at this time."
+          "description": "Identifier **{kennung}**.",
+          "data": {},
+          "data_description": {},
+          "sections": {
+            "geraet": {
+              "name": "Device",
+              "description": "What the integration switches and measures.",
+              "data": {
+                "schalter": "Switch",
+                "klima": "Air conditioner",
+                "nur_kuehlen": "Cool only",
+                "frc": "go-e: force state",
+                "psm": "go-e: phase mode",
+                "amp": "go-e: charging current",
+                "acs": "go-e: access control",
+                "auto_status": "go-e: car state",
+                "steckt": "Car plugged in",
+                "soc_auto": "Car state of charge",
+                "freigabe": "Release boolean",
+                "leistung": "Power sensor",
+                "nominal_w": "Nominal power"
+              },
+              "data_description": {
+                "schalter": "The integration switches this on and off.",
+                "klima": "The integration sets the HVAC mode, not the target temperature.",
+                "nur_kuehlen": "Always cools, ignores the shared operating mode.",
+                "frc": "go-e select 'Charge' / 'Don't charge'.",
+                "psm": "go-e single/three phase select.",
+                "amp": "go-e current (6–16 A).",
+                "acs": "On = charging locked.",
+                "auto_status": "Shows 'Charging' while charging.",
+                "steckt": "Off = load blocked.",
+                "soc_auto": "In %. Preferably the estimated value when the car is offline.",
+                "freigabe": "Only for loads still switched by an automation.",
+                "leistung": "Actual draw (W). Empty = nominal power while released.",
+                "nominal_w": "Typical draw; reserved when switching on."
+              }
+            },
+            "zuteilung": {
+              "name": "Allocation",
+              "description": "When the load gets surplus.",
+              "data": {
+                "modus": "Mode helper",
+                "modus_an": "Allocate at mode",
+                "ein": "Switch on from (helper)",
+                "aus": "Shed from draw (helper)",
+                "minsoc": "Home battery min SOC (helper)",
+                "voraussetzung": "Only together with",
+                "gierig": "Greedy (car)",
+                "abwurf_verzoegerung": "Own shedding delay",
+                "startzeit": "Not before",
+                "min_tagesmax": "Only from daily max"
+              },
+              "data_description": {
+                "modus": "Select helper that decides whether the integration may allocate.",
+                "modus_an": "Only allocate when the mode helper has this value.",
+                "ein": "Helper with the surplus threshold.",
+                "aus": "Helper: shed at this grid/battery draw.",
+                "minsoc": "Helper in %: no switching on below, unless exporting.",
+                "voraussetzung": "Only released while the chosen load is released.",
+                "gierig": "Reserves EV headroom, displaces lower priorities.",
+                "abwurf_verzoegerung": "Seconds of draw before shedding. Empty = global value.",
+                "startzeit": "No release before this time. Empty = no lock.",
+                "min_tagesmax": "No release if today's forecast max is below. Empty = no lock."
+              }
+            },
+            "schutz": {
+              "name": "Device protection",
+              "description": "Anti-cycling, manual mode, protection.",
+              "data": {
+                "min_laufzeit": "Minimum runtime",
+                "min_pause": "Minimum pause",
+                "reset_zeit": "Back to automatic at",
+                "abschaltzeit": "Quiet from",
+                "zwangslauf": "Must run while",
+                "pumpe": "Pool pump",
+                "phasen_hysterese": "Phase switch delay"
+              },
+              "data_description": {
+                "min_laufzeit": "Anti-cycling: minutes on at least.",
+                "min_pause": "Anti-cycling: minutes off at least.",
+                "reset_zeit": "Manual switching sets mode Manual; reset to Automatic at this time.",
+                "abschaltzeit": "After this time the pump stays off in automatic mode.",
+                "zwangslauf": "If this switch is on, the pump must run.",
+                "pumpe": "Dry-run protection.",
+                "phasen_hysterese": "Seconds the budget must hold before switching phases."
+              }
+            },
+            "auto": {
+              "name": "Car and charging plan",
+              "description": "SOC limits and late shift.",
+              "data": {
+                "minsoc_ev": "Car minimum SOC",
+                "maxsoc_ev": "Car maximum SOC",
+                "vollladen": "Charge to full",
+                "spaetschicht": "Late shift",
+                "restenergie": "Remaining battery energy",
+                "speicher_offset": "Battery share for the car"
+              },
+              "data_description": {
+                "minsoc_ev": "Helper in %. Below this, charge from grid.",
+                "maxsoc_ev": "Helper in %. No charging above this.",
+                "vollladen": "On = charge to maximum from grid.",
+                "spaetschicht": "On = PV charging may use the home battery.",
+                "restenergie": "kWh in the home battery, for the late shift.",
+                "speicher_offset": "Helper in W: battery discharge added to the EV budget in late shift."
+              }
+            },
+            "hausakku": {
+              "name": "Home battery",
+              "description": "Protect the home battery while grid charging.",
+              "data": {
+                "akku_sperre": "Battery lock (Kostal)",
+                "akku_sperre_laden": "Value while grid charging",
+                "akku_sperre_normal": "Value otherwise"
+              },
+              "data_description": {
+                "akku_sperre": "Raised while grid charging so the battery does not discharge into the car.",
+                "akku_sperre_laden": "In W.",
+                "akku_sperre_normal": "In W."
+              }
+            },
+            "quota": {
+              "name": "Filtration quota",
+              "description": "Grid guarantee for daily filtration.",
+              "data": {
+                "temperatur": "Water temperature",
+                "volumen_l": "Pool volume",
+                "foerderleistung_lh": "Pump flow rate",
+                "grad_je_umwaelzung": "°C per turnover",
+                "umwaelz_min": "Turnovers minimum",
+                "umwaelz_max": "Turnovers maximum"
+              },
+              "data_description": {
+                "temperatur": "Used for the daily target runtime. Empty = no quota.",
+                "volumen_l": "In litres.",
+                "foerderleistung_lh": "Litres per hour.",
+                "grad_je_umwaelzung": "Turnovers per day = water temperature / this value."
+              }
+            },
+            "extras": {
+              "name": "Turbo and boost",
+              "description": "Extra functions of the pool heat pump.",
+              "data": {
+                "turbo_geraet": "Turbo: Tuya device",
+                "turbo_dp": "Turbo: data point",
+                "turbo_wert": "Turbo: value",
+                "boost_abend_ende": "Evening boost ends at",
+                "boost_morgen_ende": "Morning boost ends at"
+              },
+              "data_description": {
+                "turbo_geraet": "localtuya device ID. Empty = no turbo."
+              }
+            }
           }
         },
         "reconfigure": {
           "title": "Edit load",
-          "description": "Identifier: {kennung} (fixed)",
+          "description": "Identifier **{kennung}** (fixed).",
           "data": {
-            "name": "Name",
-            "freigabe": "Release",
-            "prio": "Priority",
-            "modus": "Mode",
-            "modus_an": "Mode value for allocation",
-            "ein": "Switch on from",
-            "aus": "Shed from draw",
-            "minsoc": "Home battery min SOC",
-            "leistung": "Power sensor",
-            "nominal_w": "Nominal power",
-            "voraussetzung": "Prerequisite",
-            "abwurf_verzoegerung": "Own shedding ride-through",
-            "startzeit": "Start time lock",
-            "min_tagesmax": "Minimum daily max",
-            "steckt": "Car plugged in",
-            "gierig": "Greedy",
-            "minsoc_ev": "Car min SOC (grid floor)",
-            "maxsoc_ev": "Car max SOC",
-            "vollladen": "Charge to full",
-            "spaetschicht": "Late-shift mode",
-            "frc": "go-e: force state (frc)",
-            "psm": "go-e: phase mode (psm)",
-            "amp": "go-e: current (amp)",
-            "acs": "go-e: access control (acs)",
-            "auto_status": "go-e: car state",
-            "soc_auto": "Car SOC",
-            "restenergie": "Remaining battery energy",
-            "akku_sperre": "Home battery lock",
-            "akku_sperre_laden": "Lock while grid charging",
-            "akku_sperre_normal": "Lock otherwise",
-            "phasen_hysterese": "Phase switch hysteresis",
-            "speicher_offset": "Battery offset",
-            "schalter": "Switch",
-            "min_laufzeit": "Minimum runtime",
-            "min_pause": "Minimum pause",
-            "abschaltzeit": "Switch-off time",
-            "zwangslauf": "Forced run by",
-            "temperatur": "Water temperature",
-            "volumen_l": "Pool volume",
-            "foerderleistung_lh": "Flow rate",
-            "grad_je_umwaelzung": "°C per turnover",
-            "umwaelz_min": "Turnovers minimum",
-            "umwaelz_max": "Turnovers maximum",
-            "pumpe": "Pool pump",
-            "turbo_geraet": "Turbo: Tuya device",
-            "turbo_dp": "Turbo: dp",
-            "turbo_wert": "Turbo: value",
-            "boost_abend_ende": "End of evening boost",
-            "boost_morgen_ende": "End of morning boost",
-            "klima": "Air conditioner",
-            "nur_kuehlen": "Cool only",
-            "reset_zeit": "Reset manual → automatic"
+            "name": "Name"
           },
-          "data_description": {
-            "freigabe": "Boolean set by the brain.",
-            "prio": "1 = shed last.",
-            "modus_an": "The brain only allocates at this value.",
-            "ein": "Surplus threshold.",
-            "leistung": "Empty = nominal power while released.",
-            "voraussetzung": "Only released if this load is released.",
-            "abwurf_verzoegerung": "Empty = global value.",
-            "startzeit": "No release before. Empty = no lock.",
-            "min_tagesmax": "No release if today's forecast is below. Empty = no lock.",
-            "gierig": "Reserves EV headroom, displaces lower priorities.",
-            "minsoc_ev": "Below this, charge from grid.",
-            "maxsoc_ev": "No charging above this.",
-            "spaetschicht": "Allows charging with battery support.",
-            "speicher_offset": "Intended battery discharge for the car.",
-            "schalter": "The integration switches it itself.",
-            "min_laufzeit": "Anti-cycling.",
-            "min_pause": "Anti-cycling.",
-            "abschaltzeit": "After this the pump stays off in automatic mode.",
-            "zwangslauf": "If this switch is on, the pump must run.",
-            "temperatur": "For the filtration quota. Empty = no quota.",
-            "grad_je_umwaelzung": "Turnovers per day = water temperature / this value.",
-            "pumpe": "Dry-run protection.",
-            "turbo_geraet": "localtuya device ID. Empty = no turbo.",
-            "nur_kuehlen": "Ignores the shared operating mode.",
-            "reset_zeit": "Daily at this time."
+          "data_description": {},
+          "sections": {
+            "geraet": {
+              "name": "Device",
+              "description": "What the integration switches and measures.",
+              "data": {
+                "schalter": "Switch",
+                "klima": "Air conditioner",
+                "nur_kuehlen": "Cool only",
+                "frc": "go-e: force state",
+                "psm": "go-e: phase mode",
+                "amp": "go-e: charging current",
+                "acs": "go-e: access control",
+                "auto_status": "go-e: car state",
+                "steckt": "Car plugged in",
+                "soc_auto": "Car state of charge",
+                "freigabe": "Release boolean",
+                "leistung": "Power sensor",
+                "nominal_w": "Nominal power"
+              },
+              "data_description": {
+                "schalter": "The integration switches this on and off.",
+                "klima": "The integration sets the HVAC mode, not the target temperature.",
+                "nur_kuehlen": "Always cools, ignores the shared operating mode.",
+                "frc": "go-e select 'Charge' / 'Don't charge'.",
+                "psm": "go-e single/three phase select.",
+                "amp": "go-e current (6–16 A).",
+                "acs": "On = charging locked.",
+                "auto_status": "Shows 'Charging' while charging.",
+                "steckt": "Off = load blocked.",
+                "soc_auto": "In %. Preferably the estimated value when the car is offline.",
+                "freigabe": "Only for loads still switched by an automation.",
+                "leistung": "Actual draw (W). Empty = nominal power while released.",
+                "nominal_w": "Typical draw; reserved when switching on."
+              }
+            },
+            "zuteilung": {
+              "name": "Allocation",
+              "description": "When the load gets surplus.",
+              "data": {
+                "modus": "Mode helper",
+                "modus_an": "Allocate at mode",
+                "ein": "Switch on from (helper)",
+                "aus": "Shed from draw (helper)",
+                "minsoc": "Home battery min SOC (helper)",
+                "voraussetzung": "Only together with",
+                "gierig": "Greedy (car)",
+                "abwurf_verzoegerung": "Own shedding delay",
+                "startzeit": "Not before",
+                "min_tagesmax": "Only from daily max"
+              },
+              "data_description": {
+                "modus": "Select helper that decides whether the integration may allocate.",
+                "modus_an": "Only allocate when the mode helper has this value.",
+                "ein": "Helper with the surplus threshold.",
+                "aus": "Helper: shed at this grid/battery draw.",
+                "minsoc": "Helper in %: no switching on below, unless exporting.",
+                "voraussetzung": "Only released while the chosen load is released.",
+                "gierig": "Reserves EV headroom, displaces lower priorities.",
+                "abwurf_verzoegerung": "Seconds of draw before shedding. Empty = global value.",
+                "startzeit": "No release before this time. Empty = no lock.",
+                "min_tagesmax": "No release if today's forecast max is below. Empty = no lock."
+              }
+            },
+            "schutz": {
+              "name": "Device protection",
+              "description": "Anti-cycling, manual mode, protection.",
+              "data": {
+                "min_laufzeit": "Minimum runtime",
+                "min_pause": "Minimum pause",
+                "reset_zeit": "Back to automatic at",
+                "abschaltzeit": "Quiet from",
+                "zwangslauf": "Must run while",
+                "pumpe": "Pool pump",
+                "phasen_hysterese": "Phase switch delay"
+              },
+              "data_description": {
+                "min_laufzeit": "Anti-cycling: minutes on at least.",
+                "min_pause": "Anti-cycling: minutes off at least.",
+                "reset_zeit": "Manual switching sets mode Manual; reset to Automatic at this time.",
+                "abschaltzeit": "After this time the pump stays off in automatic mode.",
+                "zwangslauf": "If this switch is on, the pump must run.",
+                "pumpe": "Dry-run protection.",
+                "phasen_hysterese": "Seconds the budget must hold before switching phases."
+              }
+            },
+            "auto": {
+              "name": "Car and charging plan",
+              "description": "SOC limits and late shift.",
+              "data": {
+                "minsoc_ev": "Car minimum SOC",
+                "maxsoc_ev": "Car maximum SOC",
+                "vollladen": "Charge to full",
+                "spaetschicht": "Late shift",
+                "restenergie": "Remaining battery energy",
+                "speicher_offset": "Battery share for the car"
+              },
+              "data_description": {
+                "minsoc_ev": "Helper in %. Below this, charge from grid.",
+                "maxsoc_ev": "Helper in %. No charging above this.",
+                "vollladen": "On = charge to maximum from grid.",
+                "spaetschicht": "On = PV charging may use the home battery.",
+                "restenergie": "kWh in the home battery, for the late shift.",
+                "speicher_offset": "Helper in W: battery discharge added to the EV budget in late shift."
+              }
+            },
+            "hausakku": {
+              "name": "Home battery",
+              "description": "Protect the home battery while grid charging.",
+              "data": {
+                "akku_sperre": "Battery lock (Kostal)",
+                "akku_sperre_laden": "Value while grid charging",
+                "akku_sperre_normal": "Value otherwise"
+              },
+              "data_description": {
+                "akku_sperre": "Raised while grid charging so the battery does not discharge into the car.",
+                "akku_sperre_laden": "In W.",
+                "akku_sperre_normal": "In W."
+              }
+            },
+            "quota": {
+              "name": "Filtration quota",
+              "description": "Grid guarantee for daily filtration.",
+              "data": {
+                "temperatur": "Water temperature",
+                "volumen_l": "Pool volume",
+                "foerderleistung_lh": "Pump flow rate",
+                "grad_je_umwaelzung": "°C per turnover",
+                "umwaelz_min": "Turnovers minimum",
+                "umwaelz_max": "Turnovers maximum"
+              },
+              "data_description": {
+                "temperatur": "Used for the daily target runtime. Empty = no quota.",
+                "volumen_l": "In litres.",
+                "foerderleistung_lh": "Litres per hour.",
+                "grad_je_umwaelzung": "Turnovers per day = water temperature / this value."
+              }
+            },
+            "extras": {
+              "name": "Turbo and boost",
+              "description": "Extra functions of the pool heat pump.",
+              "data": {
+                "turbo_geraet": "Turbo: Tuya device",
+                "turbo_dp": "Turbo: data point",
+                "turbo_wert": "Turbo: value",
+                "boost_abend_ende": "Evening boost ends at",
+                "boost_morgen_ende": "Morning boost ends at"
+              },
+              "data_description": {
+                "turbo_geraet": "localtuya device ID. Empty = no turbo."
+              }
+            }
           }
         }
       }
@@ -302,14 +451,7 @@
         "name": "Quota target"
       },
       "lademerker": {
-        "name": "Charge state",
-        "state": {
-          "PVstart": "PVstart",
-          "PVmitSpeicher": "PVmitSpeicher",
-          "PVstop": "PVstop",
-          "AutoAus": "AutoAus",
-          "MinSOC": "MinSOC"
-        }
+        "name": "Charge state"
       }
     },
     "switch": {

@@ -7,6 +7,7 @@ from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
+from custom_components.pv_ueberschuss.lasttypen import LASTTYPEN, verschachteln
 
 HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
 WALLBOX = {"modus": "input_select.ev1_ladeeinstellung", "modus_an": "PV",
@@ -38,7 +39,9 @@ async def _last(hass, entry, name, kennung, typ, daten):
     if r["type"] == FlowResultType.FORM and r["step_id"] == "user":
         return r
     assert r["step_id"] == "einstellungen", r
-    r = await hass.config_entries.subentries.async_configure(r["flow_id"], daten)
+    # Das Formular hat Abschnitte: Felder verschachtelt abschicken
+    r = await hass.config_entries.subentries.async_configure(
+        r["flow_id"], verschachteln(LASTTYPEN[typ], daten))
     await hass.async_block_till_done()
     return r
 
@@ -79,7 +82,8 @@ async def test_reconfigure_last(hass):
     sub_id = next(iter(entry.subentries))
     r = await hass.config_entries.subentries.async_init((entry.entry_id, "last"), context={"source": "reconfigure", "subentry_id": sub_id})
     assert r["step_id"] == "reconfigure"
-    r = await hass.config_entries.subentries.async_configure(r["flow_id"], {"name": "Wallbox Garage", **WALLBOX, "nominal_w": 7000})
+    r = await hass.config_entries.subentries.async_configure(r["flow_id"], verschachteln(
+        LASTTYPEN["wallbox"], {"name": "Wallbox Garage", **WALLBOX, "nominal_w": 7000}))
     assert r["type"] == FlowResultType.ABORT and r["reason"] == "reconfigure_successful", r
     await hass.async_block_till_done()
     sub = entry.subentries[sub_id]

@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -9,6 +9,8 @@ Changelog:
     0.3.0  2026-12-04  Pool-Pumpe, Pool-WP, Klima: Felder und Entities.
     0.3.1  2026-12-04  Startzeit/Tagesmax als feste Werte.
     0.4.0  2026-12-05  Wallbox (go-e): Felder, Lademerker, MinSOC Speicher.
+    0.5.0  2026-12-05  Last-Formular in Abschnitten; jedes Feld mit
+                       ausführlicher Beschreibung (Wunsch 05.12.2026).
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -18,9 +20,18 @@ WARUM
 Aufruf (im Repo-Hauptordner):
     python3 scripts/texte.py
 """
+import importlib.util
 import json
+import sys
 from pathlib import Path
 ziel = Path(__file__).resolve().parents[1] / "custom_components" / "pv_ueberschuss"
+
+# Abschnitte und ihre Felder kommen aus lasttypen.py (eine Quelle).
+_spec = importlib.util.spec_from_file_location("lasttypen", ziel / "lasttypen.py")
+_lt = importlib.util.module_from_spec(_spec)
+sys.modules["lasttypen"] = _lt          # dataclasses braucht das Modul dort
+_spec.loader.exec_module(_lt)
+GRUPPEN = _lt.GRUPPEN
 
 T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
  "ueberschuss": ("PV-Überschuss", "PV surplus", "(Einspeisung + Batterieladung) · 0,9, z. B. sensor.pv_reserve_total.", "(Export + battery charging) · 0.9."),
@@ -37,59 +48,153 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
  "einspeise_minsoc_frei": ("Einspeisung MinSOC frei ab", "Export min-SOC bypass from", "", ""),
  "greedy_verdraengung": ("Greedy-Verdrängung", "Greedy displacement", "", ""),
 }
+# Felder einer Last: (Name de, Name en, Beschreibung de, Beschreibung en).
+# Beschreibung: was das Feld bewirkt, Einheit, was "leer" heißt, Beispiel.
 L = {
- "freigabe": ("Freigabe", "Release", "Boolean, das der Brain setzt (z. B. input_boolean.freigabe_poolpumpe).", "Boolean set by the brain."),
- "prio": ("Priorität", "Priority", "1 = wird zuletzt abgeworfen.", "1 = shed last."),
- "modus": ("Modus", "Mode", "", ""),
- "modus_an": ("Modus-Wert für Zuteilung", "Mode value for allocation", "Nur bei diesem Wert teilt der Brain zu (meist „Automatik“, Wallbox „PV“).", "The brain only allocates at this value."),
- "ein": ("Einschalten ab", "Switch on from", "Überschuss-Schwelle.", "Surplus threshold."),
- "aus": ("Abwerfen ab Bezug", "Shed from draw", "", ""),
- "minsoc": ("MinSOC Hausakku", "Home battery min SOC", "", ""),
- "leistung": ("Leistungssensor", "Power sensor", "Leer = Nennleistung, solange freigegeben.", "Empty = nominal power while released."),
- "nominal_w": ("Nennleistung", "Nominal power", "", ""),
- "voraussetzung": ("Voraussetzung", "Prerequisite", "Nur frei, wenn diese Last frei ist (z. B. Poolheizung → Poolpumpe).", "Only released if this load is released."),
- "abwurf_verzoegerung": ("Eigener Ride-through Abwurf", "Own shedding ride-through", "Leer = globaler Wert.", "Empty = global value."),
- "startzeit": ("Startzeit-Sperre", "Start time lock", "Vorher keine Freigabe. Leer = keine Sperre.", "No release before. Empty = no lock."),
- "min_tagesmax": ("Mindest-Tagesmax", "Minimum daily max", "Liegt die Tagesmax-Prognose darunter, keine Freigabe (Klimas). Leer = keine Sperre.", "No release if today's forecast is below. Empty = no lock."),
- "steckt": ("Auto gesteckt", "Car plugged in", "", ""),
- "gierig": ("Gierig", "Greedy", "Reserviert EV-Headroom und verdrängt niederpriore Lasten.", "Reserves EV headroom, displaces lower priorities."),
- "minsoc_ev": ("MinSOC Auto (Netz-Boden)", "Car min SOC (grid floor)", "Darunter lädt die Wallbox aus dem Netz (3-phasig, 16 A).", "Below this, charge from grid."),
- "maxsoc_ev": ("MaxSOC Auto", "Car max SOC", "Darüber wird nicht geladen.", "No charging above this."),
- "vollladen": ("Vollladen", "Charge to full", "", ""),
- "spaetschicht": ("Spätschichtmodus", "Late-shift mode", "Erlaubt PV-Laden mit Akku-Unterstützung (PVmitSpeicher).", "Allows charging with battery support."),
- "frc": ("go-e: Laden erzwingen (frc)", "go-e: force state (frc)", "", ""),
- "psm": ("go-e: Phasen (psm)", "go-e: phase mode (psm)", "", ""),
- "amp": ("go-e: Ladestrom (amp)", "go-e: current (amp)", "", ""),
- "acs": ("go-e: Zugangskontrolle (acs)", "go-e: access control (acs)", "", ""),
- "auto_status": ("go-e: Ladestatus", "go-e: car state", "Text „Charging“ = lädt.", ""),
- "soc_auto": ("SOC des Autos", "Car SOC", "Am besten der effektive SOC mit Schätzung (sensor.ev1_soc_effektiv).", ""),
- "restenergie": ("Restenergie Hausakku", "Remaining battery energy", "kWh, für die Spätschicht.", ""),
- "akku_sperre": ("Hausakku-Sperre", "Home battery lock", "Kostal „min home consumption“. Beim Netz-Pflichtladen hoch, damit der Akku nicht ins Auto entlädt.", ""),
- "akku_sperre_laden": ("Sperre beim Netzladen", "Lock while grid charging", "", ""),
- "akku_sperre_normal": ("Sperre sonst", "Lock otherwise", "", ""),
- "phasen_hysterese": ("Hysterese Phasenwechsel", "Phase switch hysteresis", "So lange muss die Vorschau 1- bzw. 3-phasig stehen.", ""),
- "speicher_offset": ("Speicher-Offset", "Battery offset", "Gewollte Akku-Entladung fürs Auto (W).", "Intended battery discharge for the car."),
- "schalter": ("Schalter", "Switch", "Den schaltet die Integration selbst (z. B. switch.gosund_s13).", "The integration switches it itself."),
- "min_laufzeit": ("Mindestlaufzeit", "Minimum runtime", "Gegen Takten: so lange bleibt das Gerät mindestens an.", "Anti-cycling."),
- "min_pause": ("Mindestpause", "Minimum pause", "Gegen Takten: so lange bleibt das Gerät mindestens aus.", "Anti-cycling."),
- "abschaltzeit": ("Abschaltzeit", "Switch-off time", "Danach bleibt die Pumpe in Automatik aus (außer Zwangslauf).", "After this the pump stays off in automatic mode."),
- "zwangslauf": ("Zwangslauf durch", "Forced run by", "Läuft dieser Schalter (Pool-Wärmepumpe), muss die Pumpe laufen – in jedem Modus.", "If this switch is on, the pump must run."),
- "temperatur": ("Wassertemperatur", "Water temperature", "Für die Filtrations-Quota. Leer = keine Quota.", "For the filtration quota. Empty = no quota."),
- "volumen_l": ("Poolvolumen", "Pool volume", "", ""),
- "foerderleistung_lh": ("Förderleistung", "Flow rate", "", ""),
- "grad_je_umwaelzung": ("°C je Umwälzung", "°C per turnover", "Umwälzungen am Tag = Wassertemperatur / dieser Wert.", "Turnovers per day = water temperature / this value."),
- "umwaelz_min": ("Umwälzungen mindestens", "Turnovers minimum", "", ""),
- "umwaelz_max": ("Umwälzungen höchstens", "Turnovers maximum", "", ""),
- "pumpe": ("Pool-Pumpe", "Pool pump", "Trockenlauf-Schutz: Die Wärmepumpe läuft nur mit laufender Pumpe.", "Dry-run protection."),
- "turbo_geraet": ("Turbo: Tuya-Gerät", "Turbo: Tuya device", "localtuya-Geräte-ID. Leer = kein Turbo.", "localtuya device ID. Empty = no turbo."),
- "turbo_dp": ("Turbo: dp", "Turbo: dp", "", ""),
- "turbo_wert": ("Turbo: Wert", "Turbo: value", "z. B. turbo", ""),
- "boost_abend_ende": ("Ende Boost Abend", "End of evening boost", "", ""),
- "boost_morgen_ende": ("Ende Boost Morgen", "End of morning boost", "Am Folgetag, wenn die Zeit schon vorbei ist.", ""),
- "klima": ("Klimaanlage", "Air conditioner", "", ""),
- "nur_kuehlen": ("Nur kühlen", "Cool only", "Folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).", "Ignores the shared operating mode."),
- "reset_zeit": ("Reset Manuell → Automatik", "Reset manual → automatic", "Täglich zu dieser Zeit. Manuell setzt die Integration, wenn das Gerät von Hand geschaltet wird.", "Daily at this time."),
+ # -- Gerät --------------------------------------------------------------
+ "schalter": ("Schalter", "Switch",
+   "Den schaltet die Integration ein und aus, z. B. switch.gosund_s13.",
+   "The integration switches this on and off."),
+ "klima": ("Klimaanlage", "Air conditioner",
+   "Die Integration setzt den Betriebsmodus (Kühlen, Heizen, Aus). Die Solltemperatur bleibt, wie sie ist.",
+   "The integration sets the HVAC mode, not the target temperature."),
+ "nur_kuehlen": ("Nur kühlen", "Cool only",
+   "An: Diese Klima kühlt immer und folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
+   "Always cools, ignores the shared operating mode."),
+ "frc": ("go-e: Laden erlauben/verhindern", "go-e: force state",
+   "Auswahl „Charge“ / „Don't charge“ der go-e (frc).", "go-e select 'Charge' / 'Don't charge'."),
+ "psm": ("go-e: Phasen", "go-e: phase mode",
+   "Auswahl 1- oder 3-phasig der go-e (psm).", "go-e single/three phase select."),
+ "amp": ("go-e: Ladestrom", "go-e: charging current",
+   "Ampere der go-e (6–16 A).", "go-e current (6–16 A)."),
+ "acs": ("go-e: Zugangskontrolle", "go-e: access control",
+   "An = Laden gesperrt, bis die Integration freigibt.", "On = charging locked."),
+ "auto_status": ("go-e: Ladestatus", "go-e: car state",
+   "Zeigt „Charging“, solange das Auto Strom zieht.", "Shows 'Charging' while charging."),
+ "steckt": ("Auto angesteckt", "Car plugged in",
+   "Binärsensor der Wallbox. Aus = Last gesperrt („Auto abgesteckt“).", "Off = load blocked."),
+ "soc_auto": ("Ladestand des Autos", "Car state of charge",
+   "In %. Am besten der effektive Wert mit Schätzung, falls das Auto offline ist (sensor.ev1_soc_effektiv).",
+   "In %. Preferably the estimated value when the car is offline."),
+ "freigabe": ("Freigabe-Schalter", "Release boolean",
+   "Nur für Lasten, die noch eine Automation schaltet: Hier schreibt die Integration „frei“ (an) oder „gesperrt“ (aus).",
+   "Only for loads still switched by an automation."),
+ "leistung": ("Leistungssensor", "Power sensor",
+   "Was das Gerät gerade zieht (W). Leer = die Integration rechnet mit der Nennleistung, solange freigegeben.",
+   "Actual draw (W). Empty = nominal power while released."),
+ "nominal_w": ("Nennleistung", "Nominal power",
+   "Typischer Verbrauch im Betrieb. So viel Überschuss reserviert die Integration beim Einschalten.",
+   "Typical draw; reserved when switching on."),
+ # -- Zuteilung ---------------------------------------------------------------
+ "modus": ("Modus-Helfer", "Mode helper",
+   "Auswahl-Helfer, der festlegt, ob die Integration zuteilen darf (z. B. die Ladeeinstellung der Wallbox).",
+   "Select helper that decides whether the integration may allocate."),
+ "modus_an": ("Zuteilen bei Modus", "Allocate at mode",
+   "Nur wenn der Modus-Helfer genau diesen Wert hat, gibt die Integration frei (meist „Automatik“, Wallbox „PV“).",
+   "Only allocate when the mode helper has this value."),
+ "ein": ("Einschalten ab (Helfer)", "Switch on from (helper)",
+   "Helfer mit der Überschuss-Schwelle in W.", "Helper with the surplus threshold."),
+ "aus": ("Abwerfen ab Bezug (Helfer)", "Shed from draw (helper)",
+   "Helfer: Ab diesem Netz- und Akkubezug in W wird die Last abgeworfen.", "Helper: shed at this grid/battery draw."),
+ "minsoc": ("MinSOC Hausakku (Helfer)", "Home battery min SOC (helper)",
+   "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist. Bei der Wallbox schreibt ihn der Schicht-Planer.",
+   "Helper in %: no switching on below, unless exporting."),
+ "voraussetzung": ("Nur zusammen mit", "Only together with",
+   "Diese Last ist nur frei, wenn die gewählte Last auch frei ist (z. B. Poolheizung nur mit Poolpumpe).",
+   "Only released while the chosen load is released."),
+ "gierig": ("Gierig (Auto)", "Greedy (car)",
+   "Reserviert beim Einschalten den ganzen EV-Headroom und wirft beim Laden niedriger priorisierte Lasten ab.",
+   "Reserves EV headroom, displaces lower priorities."),
+ "abwurf_verzoegerung": ("Eigene Abwurf-Verzögerung", "Own shedding delay",
+   "So lange in Sekunden muss der Bezug anstehen, bevor abgeworfen wird. Leer = globaler Ride-through.",
+   "Seconds of draw before shedding. Empty = global value."),
+ "startzeit": ("Frühestens ab", "Not before",
+   "Vor dieser Uhrzeit keine Freigabe, auch für eine laufende Last. Leer = keine Sperre.",
+   "No release before this time. Empty = no lock."),
+ "min_tagesmax": ("Nur ab Tagesmax", "Only from daily max",
+   "Liegt die Höchsttemperatur-Prognose für heute darunter (°C), keine Freigabe. Leer = keine Sperre.",
+   "No release if today's forecast max is below. Empty = no lock."),
+ # -- Geräteschutz --------------------------------------------------------------
+ "min_laufzeit": ("Mindestlaufzeit", "Minimum runtime",
+   "Gegen Takten: So viele Minuten bleibt das Gerät nach dem Einschalten mindestens an.",
+   "Anti-cycling: minutes on at least."),
+ "min_pause": ("Mindestpause", "Minimum pause",
+   "Gegen Takten: So viele Minuten bleibt das Gerät nach dem Ausschalten mindestens aus.",
+   "Anti-cycling: minutes off at least."),
+ "reset_zeit": ("Zurück auf Automatik um", "Back to automatic at",
+   "Wer das Gerät von Hand schaltet, setzt den Modus auf Manuell. Zu dieser Uhrzeit springt er zurück auf Automatik.",
+   "Manual switching sets mode Manual; reset to Automatic at this time."),
+ "abschaltzeit": ("Nachtruhe ab", "Quiet from",
+   "Ab dieser Uhrzeit bleibt die Pumpe in Automatik aus (außer die Wärmepumpe läuft).",
+   "After this time the pump stays off in automatic mode."),
+ "zwangslauf": ("Läuft mit, wenn", "Must run while",
+   "Ist dieser Schalter an (Pool-Wärmepumpe), läuft die Pumpe immer – in jedem Modus, auch in der Mindestpause. Schutz für den Durchfluss.",
+   "If this switch is on, the pump must run."),
+ "pumpe": ("Pool-Pumpe", "Pool pump",
+   "Trockenlauf-Schutz: Die Wärmepumpe läuft nur, wenn diese Pumpe läuft. Steht sie 2 Minuten, geht die Wärmepumpe aus.",
+   "Dry-run protection."),
+ "phasen_hysterese": ("Wartezeit Phasenwechsel", "Phase switch delay",
+   "So viele Sekunden muss das Budget für 1- bzw. 3-phasig reichen, bevor umgeschaltet wird.",
+   "Seconds the budget must hold before switching phases."),
+ # -- Auto & Ladeplan ------------------------------------------------------------
+ "minsoc_ev": ("Mindest-Ladestand Auto", "Car minimum SOC",
+   "Helfer in %. Liegt das Auto darunter, lädt die Wallbox aus dem Netz (3-phasig, 16 A). Setzt die Regime-Automation.",
+   "Helper in %. Below this, charge from grid."),
+ "maxsoc_ev": ("Höchst-Ladestand Auto", "Car maximum SOC",
+   "Helfer in %. Darüber wird nicht geladen.", "Helper in %. No charging above this."),
+ "vollladen": ("Vollladen", "Charge to full",
+   "Schalter: An = bis zum Höchst-Ladestand aus dem Netz laden.", "On = charge to maximum from grid."),
+ "spaetschicht": ("Spätschicht", "Late shift",
+   "Schalter: An = PV-Laden darf den Hausakku mitnutzen (PVmitSpeicher). Setzt der Schicht-Planer.",
+   "On = PV charging may use the home battery."),
+ "restenergie": ("Restenergie Hausakku", "Remaining battery energy",
+   "kWh im Hausakku. Für die Spätschicht: ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
+   "kWh in the home battery, for the late shift."),
+ "speicher_offset": ("Akku-Anteil fürs Auto", "Battery share for the car",
+   "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget.",
+   "Helper in W: battery discharge added to the EV budget in late shift."),
+ # -- Hausakku -------------------------------------------------------------------
+ "akku_sperre": ("Akku-Sperre (Kostal)", "Battery lock (Kostal)",
+   "Kostal „min home consumption“. Beim Netzladen des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt.",
+   "Raised while grid charging so the battery does not discharge into the car."),
+ "akku_sperre_laden": ("Wert beim Netzladen", "Value while grid charging",
+   "In W, z. B. 15000.", "In W."),
+ "akku_sperre_normal": ("Wert sonst", "Value otherwise",
+   "In W, z. B. 50.", "In W."),
+ # -- Pool-Quota -----------------------------------------------------------------
+ "temperatur": ("Wassertemperatur", "Water temperature",
+   "Daraus wird die tägliche Soll-Laufzeit berechnet. Leer = keine Quota.",
+   "Used for the daily target runtime. Empty = no quota."),
+ "volumen_l": ("Poolvolumen", "Pool volume", "In Litern.", "In litres."),
+ "foerderleistung_lh": ("Förderleistung Pumpe", "Pump flow rate", "In Litern pro Stunde.", "Litres per hour."),
+ "grad_je_umwaelzung": ("°C je Umwälzung", "°C per turnover",
+   "Umwälzungen am Tag = Wassertemperatur / dieser Wert, begrenzt durch Mindest- und Höchstwert.",
+   "Turnovers per day = water temperature / this value."),
+ "umwaelz_min": ("Umwälzungen mindestens", "Turnovers minimum", "Auch bei kaltem Wasser.", ""),
+ "umwaelz_max": ("Umwälzungen höchstens", "Turnovers maximum", "Auch bei warmem Wasser.", ""),
+ # -- Turbo & Boost --------------------------------------------------------------
+ "turbo_geraet": ("Turbo: Tuya-Gerät", "Turbo: Tuya device",
+   "localtuya-Geräte-ID. 30 Sekunden nach dem Einschalten wird Turbo gesetzt. Leer = kein Turbo.",
+   "localtuya device ID. Empty = no turbo."),
+ "turbo_dp": ("Turbo: Datenpunkt", "Turbo: data point", "Tuya-dp, z. B. 2.", ""),
+ "turbo_wert": ("Turbo: Wert", "Turbo: value", "z. B. turbo.", ""),
+ "boost_abend_ende": ("Boost Abend endet um", "Evening boost ends at",
+   "Der Schalter „Boost bis Abend“ heizt unabhängig vom Modus bis zu dieser Uhrzeit.", ""),
+ "boost_morgen_ende": ("Boost Morgen endet um", "Morning boost ends at",
+   "Der Schalter „Boost bis Morgen“ heizt bis zu dieser Uhrzeit am Folgetag.", ""),
 }
+
+# Abschnitte des Last-Formulars: (Titel de, Titel en, Erklärung de, Erklärung en)
+ABSCHNITTE = {
+ "geraet": ("Gerät", "Device", "Was die Integration schaltet und misst.", "What the integration switches and measures."),
+ "zuteilung": ("Zuteilung", "Allocation", "Wann die Last Überschuss bekommt.", "When the load gets surplus."),
+ "schutz": ("Geräteschutz", "Device protection", "Takten vermeiden, Handbetrieb, Nachtruhe, Durchfluss.", "Anti-cycling, manual mode, protection."),
+ "auto": ("Auto und Ladeplan", "Car and charging plan", "Ladestand-Grenzen und Spätschicht. Die Werte setzen Regime-Automation und Schicht-Planer.", "SOC limits and late shift."),
+ "hausakku": ("Hausakku", "Home battery", "Schutz des Hausakkus beim Netzladen des Autos.", "Protect the home battery while grid charging."),
+ "quota": ("Filtrations-Quota", "Filtration quota", "Netz-Garantie: Reicht die Zeit bis zur Nachtruhe nicht für die Soll-Laufzeit, läuft die Pumpe auch ohne Überschuss.", "Grid guarantee for daily filtration."),
+ "extras": ("Turbo und Boost", "Turbo and boost", "Zusätzliche Funktionen der Pool-Wärmepumpe.", "Extra functions of the pool heat pump."),
+}
+
 TYPEN = {"generisch": ("Generisch", "Generic"), "pool_pumpe": ("Pool-Pumpe", "Pool pump"),
  "pool_waermepumpe": ("Pool-Wärmepumpe", "Pool heat pump"), "klima": ("Klimaanlage", "Air conditioner"),
  "entfeuchter": ("Luftentfeuchter", "Dehumidifier"), "wallbox": ("Wallbox", "Wallbox")}
@@ -98,8 +203,14 @@ def bau(i):
     de = i == 0
     haupt = {k: v[i] for k, v in T.items()}
     haupt_b = {k: v[i+2] for k, v in T.items() if v[i+2]}
-    last = {k: v[i] for k, v in L.items()}
-    last_b = {k: v[i+2] for k, v in L.items() if v[i+2]}
+    abschnitte = {}
+    for name, (_, felder) in GRUPPEN.items():
+        a = ABSCHNITTE[name]
+        abschnitte[name] = {
+            "name": a[i], "description": a[i + 2],
+            "data": {f: L[f][i] for f in felder},
+            "data_description": {f: L[f][i + 2] for f in felder if L[f][i + 2]},
+        }
     def s(titel, besch, data, desc): return {"title": titel, "description": besch, "data": data, "data_description": desc}
     return {
      "config": {
@@ -125,8 +236,14 @@ def bau(i):
                  {"name": "Name", "kennung": "Kennung" if de else "Identifier", "typ": "Typ" if de else "Type"},
                  {"kennung": "Bestimmt die entity_ids: sensor.brain_ + Kennung. Leer = aus dem Namen. Für den Umstieg die alten Namen verwenden (wallbox, poolpumpe, klima_wohnzimmer, …). Später nicht änderbar." if de else "Determines the entity IDs. Cannot be changed later.",
                   "typ": "Bestimmt die Felder im nächsten Schritt." if de else "Determines the fields in the next step."}),
-       "einstellungen": s("Einstellungen" if de else "Settings", "Kennung: {kennung}", last, last_b),
-       "reconfigure": s("Last bearbeiten" if de else "Edit load", "Kennung: {kennung} (fest)" if de else "Identifier: {kennung} (fixed)", {"name": "Name", **last}, last_b)}}},
+       "einstellungen": {**s("Einstellungen" if de else "Settings",
+                             ("Kennung **{kennung}**. Abschnitte mit Pfeil aufklappen; leere optionale Felder bedeuten „nicht genutzt“."
+                              if de else "Identifier **{kennung}**."), {}, {}),
+                         "sections": abschnitte},
+       "reconfigure": {**s("Last bearbeiten" if de else "Edit load",
+                           ("Kennung **{kennung}** (fest). Werte, die du oft änderst (Modus, Schwellen, Priorität), stellst du direkt am Gerät ein."
+                            if de else "Identifier **{kennung}** (fixed)."), {"name": "Name"}, {}),
+                       "sections": abschnitte}}}},
      "selector": {"lasttyp": {"options": {k: v[i] for k, v in TYPEN.items()}}},
      "entity": {
       "sensor": {"rest_budget": {"name": "Rest-Budget" if de else "Remaining budget"},
@@ -138,8 +255,9 @@ def bau(i):
                  "vorschau_ampere": {"name": "Vorschau Ampere" if de else "Current preview"},
                  "laufzeit_heute": {"name": "Laufzeit heute" if de else "Runtime today"},
                  "quota_soll": {"name": "Quota Soll" if de else "Quota target"},
-                 "lademerker": {"name": "Lademerker" if de else "Charge state",
-                                "state": {k: k for k in ("PVstart", "PVmitSpeicher", "PVstop", "AutoAus", "MinSOC")}}},
+                 # Zustände bewusst NICHT übersetzt: Schlüssel müssten klein
+                 # sein, ev_ladekosten vergleicht aber "PVstart" usw.
+                 "lademerker": {"name": "Lademerker" if de else "Charge state"}},
       "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
                  "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
                  "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"}},

@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.4.0
+Version 0.4.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -27,6 +27,8 @@ Changelog:
                        Typ: Die Wallbox hat nur die Schwellen als Entities,
                        Modus und MinSOC bleiben Helfer (die schreiben Regime-
                        Automation und Schicht-Planer). Regler.alt_entity.
+    0.4.1  2026-12-05  Felder in Abschnitte gruppiert (GRUPPEN), damit das
+                       Last-Formular übersichtlich bleibt.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -378,6 +380,64 @@ LASTTYPEN: dict[str, LastTyp] = {
 def alle_regler(typ: LastTyp) -> tuple[Regler, ...]:
     """Eigene Regler + Zusatz-Regler eines Typs."""
     return typ.eigene_regler + typ.zusatz_regler
+
+
+# ---- Abschnitte im Formular ---------------------------------------------------
+#
+# Das Last-Formular wird in aufklappbare Abschnitte geteilt (HA "section").
+# Reihenfolge der Abschnitte = Reihenfolge hier; zugeklappt = selten benutzt.
+# Jedes Feld gehört zu genau einem Abschnitt (Test prüft das).
+
+GRUPPEN: dict[str, tuple[bool, tuple[str, ...]]] = {
+    # name: (zugeklappt, Felder)
+    "geraet": (False, (
+        "schalter", "klima", "nur_kuehlen", "frc", "psm", "amp", "acs",
+        "auto_status", "steckt", "soc_auto", "freigabe", "leistung", "nominal_w")),
+    "zuteilung": (False, (
+        "modus", "modus_an", "ein", "aus", "minsoc", "voraussetzung", "gierig",
+        "abwurf_verzoegerung", "startzeit", "min_tagesmax")),
+    "schutz": (True, (
+        "min_laufzeit", "min_pause", "reset_zeit", "abschaltzeit", "zwangslauf",
+        "pumpe", "phasen_hysterese")),
+    "auto": (True, (
+        "minsoc_ev", "maxsoc_ev", "vollladen", "spaetschicht", "restenergie",
+        "speicher_offset")),
+    "hausakku": (True, ("akku_sperre", "akku_sperre_laden", "akku_sperre_normal")),
+    "quota": (True, (
+        "temperatur", "volumen_l", "foerderleistung_lh", "grad_je_umwaelzung",
+        "umwaelz_min", "umwaelz_max")),
+    "extras": (True, (
+        "turbo_geraet", "turbo_dp", "turbo_wert", "boost_abend_ende",
+        "boost_morgen_ende")),
+}
+
+
+def gruppe_von(feld: str) -> str:
+    for name, (_, felder) in GRUPPEN.items():
+        if feld in felder:
+            return name
+    return "zuteilung"
+
+
+def gruppiert(typ: LastTyp) -> list[tuple[str, bool, list[Feld]]]:
+    """Die Felder eines Typs nach Abschnitten: [(name, zugeklappt, felder)]."""
+    aus: list[tuple[str, bool, list[Feld]]] = []
+    for name, (zu, _) in GRUPPEN.items():
+        felder = [f for f in typ.felder if gruppe_von(f.schluessel) == name]
+        if felder:
+            aus.append((name, zu, felder))
+    return aus
+
+
+def verschachteln(typ: LastTyp, daten: Mapping[str, Any]) -> dict[str, Any]:
+    """Flache Felddaten -> Formulardaten mit Abschnitten (für Tests/Werkzeuge)."""
+    aus: dict[str, Any] = {k: v for k, v in daten.items()
+                           if k not in {f.schluessel for f in typ.felder}}
+    for name, _, felder in gruppiert(typ):
+        teil = {f.schluessel: daten[f.schluessel] for f in felder if f.schluessel in daten}
+        if teil:
+            aus[name] = teil
+    return aus
 
 
 def regler_standard(typ: LastTyp, regler: Regler) -> Any:

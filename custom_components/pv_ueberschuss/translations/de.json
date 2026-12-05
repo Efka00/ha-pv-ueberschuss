@@ -89,185 +89,332 @@
         },
         "einstellungen": {
           "title": "Einstellungen",
-          "description": "Kennung: {kennung}",
-          "data": {
-            "freigabe": "Freigabe",
-            "prio": "Priorität",
-            "modus": "Modus",
-            "modus_an": "Modus-Wert für Zuteilung",
-            "ein": "Einschalten ab",
-            "aus": "Abwerfen ab Bezug",
-            "minsoc": "MinSOC Hausakku",
-            "leistung": "Leistungssensor",
-            "nominal_w": "Nennleistung",
-            "voraussetzung": "Voraussetzung",
-            "abwurf_verzoegerung": "Eigener Ride-through Abwurf",
-            "startzeit": "Startzeit-Sperre",
-            "min_tagesmax": "Mindest-Tagesmax",
-            "steckt": "Auto gesteckt",
-            "gierig": "Gierig",
-            "minsoc_ev": "MinSOC Auto (Netz-Boden)",
-            "maxsoc_ev": "MaxSOC Auto",
-            "vollladen": "Vollladen",
-            "spaetschicht": "Spätschichtmodus",
-            "frc": "go-e: Laden erzwingen (frc)",
-            "psm": "go-e: Phasen (psm)",
-            "amp": "go-e: Ladestrom (amp)",
-            "acs": "go-e: Zugangskontrolle (acs)",
-            "auto_status": "go-e: Ladestatus",
-            "soc_auto": "SOC des Autos",
-            "restenergie": "Restenergie Hausakku",
-            "akku_sperre": "Hausakku-Sperre",
-            "akku_sperre_laden": "Sperre beim Netzladen",
-            "akku_sperre_normal": "Sperre sonst",
-            "phasen_hysterese": "Hysterese Phasenwechsel",
-            "speicher_offset": "Speicher-Offset",
-            "schalter": "Schalter",
-            "min_laufzeit": "Mindestlaufzeit",
-            "min_pause": "Mindestpause",
-            "abschaltzeit": "Abschaltzeit",
-            "zwangslauf": "Zwangslauf durch",
-            "temperatur": "Wassertemperatur",
-            "volumen_l": "Poolvolumen",
-            "foerderleistung_lh": "Förderleistung",
-            "grad_je_umwaelzung": "°C je Umwälzung",
-            "umwaelz_min": "Umwälzungen mindestens",
-            "umwaelz_max": "Umwälzungen höchstens",
-            "pumpe": "Pool-Pumpe",
-            "turbo_geraet": "Turbo: Tuya-Gerät",
-            "turbo_dp": "Turbo: dp",
-            "turbo_wert": "Turbo: Wert",
-            "boost_abend_ende": "Ende Boost Abend",
-            "boost_morgen_ende": "Ende Boost Morgen",
-            "klima": "Klimaanlage",
-            "nur_kuehlen": "Nur kühlen",
-            "reset_zeit": "Reset Manuell → Automatik"
-          },
-          "data_description": {
-            "freigabe": "Boolean, das der Brain setzt (z. B. input_boolean.freigabe_poolpumpe).",
-            "prio": "1 = wird zuletzt abgeworfen.",
-            "modus_an": "Nur bei diesem Wert teilt der Brain zu (meist „Automatik“, Wallbox „PV“).",
-            "ein": "Überschuss-Schwelle.",
-            "leistung": "Leer = Nennleistung, solange freigegeben.",
-            "voraussetzung": "Nur frei, wenn diese Last frei ist (z. B. Poolheizung → Poolpumpe).",
-            "abwurf_verzoegerung": "Leer = globaler Wert.",
-            "startzeit": "Vorher keine Freigabe. Leer = keine Sperre.",
-            "min_tagesmax": "Liegt die Tagesmax-Prognose darunter, keine Freigabe (Klimas). Leer = keine Sperre.",
-            "gierig": "Reserviert EV-Headroom und verdrängt niederpriore Lasten.",
-            "minsoc_ev": "Darunter lädt die Wallbox aus dem Netz (3-phasig, 16 A).",
-            "maxsoc_ev": "Darüber wird nicht geladen.",
-            "spaetschicht": "Erlaubt PV-Laden mit Akku-Unterstützung (PVmitSpeicher).",
-            "auto_status": "Text „Charging“ = lädt.",
-            "soc_auto": "Am besten der effektive SOC mit Schätzung (sensor.ev1_soc_effektiv).",
-            "restenergie": "kWh, für die Spätschicht.",
-            "akku_sperre": "Kostal „min home consumption“. Beim Netz-Pflichtladen hoch, damit der Akku nicht ins Auto entlädt.",
-            "phasen_hysterese": "So lange muss die Vorschau 1- bzw. 3-phasig stehen.",
-            "speicher_offset": "Gewollte Akku-Entladung fürs Auto (W).",
-            "schalter": "Den schaltet die Integration selbst (z. B. switch.gosund_s13).",
-            "min_laufzeit": "Gegen Takten: so lange bleibt das Gerät mindestens an.",
-            "min_pause": "Gegen Takten: so lange bleibt das Gerät mindestens aus.",
-            "abschaltzeit": "Danach bleibt die Pumpe in Automatik aus (außer Zwangslauf).",
-            "zwangslauf": "Läuft dieser Schalter (Pool-Wärmepumpe), muss die Pumpe laufen – in jedem Modus.",
-            "temperatur": "Für die Filtrations-Quota. Leer = keine Quota.",
-            "grad_je_umwaelzung": "Umwälzungen am Tag = Wassertemperatur / dieser Wert.",
-            "pumpe": "Trockenlauf-Schutz: Die Wärmepumpe läuft nur mit laufender Pumpe.",
-            "turbo_geraet": "localtuya-Geräte-ID. Leer = kein Turbo.",
-            "turbo_wert": "z. B. turbo",
-            "boost_morgen_ende": "Am Folgetag, wenn die Zeit schon vorbei ist.",
-            "nur_kuehlen": "Folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
-            "reset_zeit": "Täglich zu dieser Zeit. Manuell setzt die Integration, wenn das Gerät von Hand geschaltet wird."
+          "description": "Kennung **{kennung}**. Abschnitte mit Pfeil aufklappen; leere optionale Felder bedeuten „nicht genutzt“.",
+          "data": {},
+          "data_description": {},
+          "sections": {
+            "geraet": {
+              "name": "Gerät",
+              "description": "Was die Integration schaltet und misst.",
+              "data": {
+                "schalter": "Schalter",
+                "klima": "Klimaanlage",
+                "nur_kuehlen": "Nur kühlen",
+                "frc": "go-e: Laden erlauben/verhindern",
+                "psm": "go-e: Phasen",
+                "amp": "go-e: Ladestrom",
+                "acs": "go-e: Zugangskontrolle",
+                "auto_status": "go-e: Ladestatus",
+                "steckt": "Auto angesteckt",
+                "soc_auto": "Ladestand des Autos",
+                "freigabe": "Freigabe-Schalter",
+                "leistung": "Leistungssensor",
+                "nominal_w": "Nennleistung"
+              },
+              "data_description": {
+                "schalter": "Den schaltet die Integration ein und aus, z. B. switch.gosund_s13.",
+                "klima": "Die Integration setzt den Betriebsmodus (Kühlen, Heizen, Aus). Die Solltemperatur bleibt, wie sie ist.",
+                "nur_kuehlen": "An: Diese Klima kühlt immer und folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
+                "frc": "Auswahl „Charge“ / „Don't charge“ der go-e (frc).",
+                "psm": "Auswahl 1- oder 3-phasig der go-e (psm).",
+                "amp": "Ampere der go-e (6–16 A).",
+                "acs": "An = Laden gesperrt, bis die Integration freigibt.",
+                "auto_status": "Zeigt „Charging“, solange das Auto Strom zieht.",
+                "steckt": "Binärsensor der Wallbox. Aus = Last gesperrt („Auto abgesteckt“).",
+                "soc_auto": "In %. Am besten der effektive Wert mit Schätzung, falls das Auto offline ist (sensor.ev1_soc_effektiv).",
+                "freigabe": "Nur für Lasten, die noch eine Automation schaltet: Hier schreibt die Integration „frei“ (an) oder „gesperrt“ (aus).",
+                "leistung": "Was das Gerät gerade zieht (W). Leer = die Integration rechnet mit der Nennleistung, solange freigegeben.",
+                "nominal_w": "Typischer Verbrauch im Betrieb. So viel Überschuss reserviert die Integration beim Einschalten."
+              }
+            },
+            "zuteilung": {
+              "name": "Zuteilung",
+              "description": "Wann die Last Überschuss bekommt.",
+              "data": {
+                "modus": "Modus-Helfer",
+                "modus_an": "Zuteilen bei Modus",
+                "ein": "Einschalten ab (Helfer)",
+                "aus": "Abwerfen ab Bezug (Helfer)",
+                "minsoc": "MinSOC Hausakku (Helfer)",
+                "voraussetzung": "Nur zusammen mit",
+                "gierig": "Gierig (Auto)",
+                "abwurf_verzoegerung": "Eigene Abwurf-Verzögerung",
+                "startzeit": "Frühestens ab",
+                "min_tagesmax": "Nur ab Tagesmax"
+              },
+              "data_description": {
+                "modus": "Auswahl-Helfer, der festlegt, ob die Integration zuteilen darf (z. B. die Ladeeinstellung der Wallbox).",
+                "modus_an": "Nur wenn der Modus-Helfer genau diesen Wert hat, gibt die Integration frei (meist „Automatik“, Wallbox „PV“).",
+                "ein": "Helfer mit der Überschuss-Schwelle in W.",
+                "aus": "Helfer: Ab diesem Netz- und Akkubezug in W wird die Last abgeworfen.",
+                "minsoc": "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist. Bei der Wallbox schreibt ihn der Schicht-Planer.",
+                "voraussetzung": "Diese Last ist nur frei, wenn die gewählte Last auch frei ist (z. B. Poolheizung nur mit Poolpumpe).",
+                "gierig": "Reserviert beim Einschalten den ganzen EV-Headroom und wirft beim Laden niedriger priorisierte Lasten ab.",
+                "abwurf_verzoegerung": "So lange in Sekunden muss der Bezug anstehen, bevor abgeworfen wird. Leer = globaler Ride-through.",
+                "startzeit": "Vor dieser Uhrzeit keine Freigabe, auch für eine laufende Last. Leer = keine Sperre.",
+                "min_tagesmax": "Liegt die Höchsttemperatur-Prognose für heute darunter (°C), keine Freigabe. Leer = keine Sperre."
+              }
+            },
+            "schutz": {
+              "name": "Geräteschutz",
+              "description": "Takten vermeiden, Handbetrieb, Nachtruhe, Durchfluss.",
+              "data": {
+                "min_laufzeit": "Mindestlaufzeit",
+                "min_pause": "Mindestpause",
+                "reset_zeit": "Zurück auf Automatik um",
+                "abschaltzeit": "Nachtruhe ab",
+                "zwangslauf": "Läuft mit, wenn",
+                "pumpe": "Pool-Pumpe",
+                "phasen_hysterese": "Wartezeit Phasenwechsel"
+              },
+              "data_description": {
+                "min_laufzeit": "Gegen Takten: So viele Minuten bleibt das Gerät nach dem Einschalten mindestens an.",
+                "min_pause": "Gegen Takten: So viele Minuten bleibt das Gerät nach dem Ausschalten mindestens aus.",
+                "reset_zeit": "Wer das Gerät von Hand schaltet, setzt den Modus auf Manuell. Zu dieser Uhrzeit springt er zurück auf Automatik.",
+                "abschaltzeit": "Ab dieser Uhrzeit bleibt die Pumpe in Automatik aus (außer die Wärmepumpe läuft).",
+                "zwangslauf": "Ist dieser Schalter an (Pool-Wärmepumpe), läuft die Pumpe immer – in jedem Modus, auch in der Mindestpause. Schutz für den Durchfluss.",
+                "pumpe": "Trockenlauf-Schutz: Die Wärmepumpe läuft nur, wenn diese Pumpe läuft. Steht sie 2 Minuten, geht die Wärmepumpe aus.",
+                "phasen_hysterese": "So viele Sekunden muss das Budget für 1- bzw. 3-phasig reichen, bevor umgeschaltet wird."
+              }
+            },
+            "auto": {
+              "name": "Auto und Ladeplan",
+              "description": "Ladestand-Grenzen und Spätschicht. Die Werte setzen Regime-Automation und Schicht-Planer.",
+              "data": {
+                "minsoc_ev": "Mindest-Ladestand Auto",
+                "maxsoc_ev": "Höchst-Ladestand Auto",
+                "vollladen": "Vollladen",
+                "spaetschicht": "Spätschicht",
+                "restenergie": "Restenergie Hausakku",
+                "speicher_offset": "Akku-Anteil fürs Auto"
+              },
+              "data_description": {
+                "minsoc_ev": "Helfer in %. Liegt das Auto darunter, lädt die Wallbox aus dem Netz (3-phasig, 16 A). Setzt die Regime-Automation.",
+                "maxsoc_ev": "Helfer in %. Darüber wird nicht geladen.",
+                "vollladen": "Schalter: An = bis zum Höchst-Ladestand aus dem Netz laden.",
+                "spaetschicht": "Schalter: An = PV-Laden darf den Hausakku mitnutzen (PVmitSpeicher). Setzt der Schicht-Planer.",
+                "restenergie": "kWh im Hausakku. Für die Spätschicht: ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
+                "speicher_offset": "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget."
+              }
+            },
+            "hausakku": {
+              "name": "Hausakku",
+              "description": "Schutz des Hausakkus beim Netzladen des Autos.",
+              "data": {
+                "akku_sperre": "Akku-Sperre (Kostal)",
+                "akku_sperre_laden": "Wert beim Netzladen",
+                "akku_sperre_normal": "Wert sonst"
+              },
+              "data_description": {
+                "akku_sperre": "Kostal „min home consumption“. Beim Netzladen des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt.",
+                "akku_sperre_laden": "In W, z. B. 15000.",
+                "akku_sperre_normal": "In W, z. B. 50."
+              }
+            },
+            "quota": {
+              "name": "Filtrations-Quota",
+              "description": "Netz-Garantie: Reicht die Zeit bis zur Nachtruhe nicht für die Soll-Laufzeit, läuft die Pumpe auch ohne Überschuss.",
+              "data": {
+                "temperatur": "Wassertemperatur",
+                "volumen_l": "Poolvolumen",
+                "foerderleistung_lh": "Förderleistung Pumpe",
+                "grad_je_umwaelzung": "°C je Umwälzung",
+                "umwaelz_min": "Umwälzungen mindestens",
+                "umwaelz_max": "Umwälzungen höchstens"
+              },
+              "data_description": {
+                "temperatur": "Daraus wird die tägliche Soll-Laufzeit berechnet. Leer = keine Quota.",
+                "volumen_l": "In Litern.",
+                "foerderleistung_lh": "In Litern pro Stunde.",
+                "grad_je_umwaelzung": "Umwälzungen am Tag = Wassertemperatur / dieser Wert, begrenzt durch Mindest- und Höchstwert.",
+                "umwaelz_min": "Auch bei kaltem Wasser.",
+                "umwaelz_max": "Auch bei warmem Wasser."
+              }
+            },
+            "extras": {
+              "name": "Turbo und Boost",
+              "description": "Zusätzliche Funktionen der Pool-Wärmepumpe.",
+              "data": {
+                "turbo_geraet": "Turbo: Tuya-Gerät",
+                "turbo_dp": "Turbo: Datenpunkt",
+                "turbo_wert": "Turbo: Wert",
+                "boost_abend_ende": "Boost Abend endet um",
+                "boost_morgen_ende": "Boost Morgen endet um"
+              },
+              "data_description": {
+                "turbo_geraet": "localtuya-Geräte-ID. 30 Sekunden nach dem Einschalten wird Turbo gesetzt. Leer = kein Turbo.",
+                "turbo_dp": "Tuya-dp, z. B. 2.",
+                "turbo_wert": "z. B. turbo.",
+                "boost_abend_ende": "Der Schalter „Boost bis Abend“ heizt unabhängig vom Modus bis zu dieser Uhrzeit.",
+                "boost_morgen_ende": "Der Schalter „Boost bis Morgen“ heizt bis zu dieser Uhrzeit am Folgetag."
+              }
+            }
           }
         },
         "reconfigure": {
           "title": "Last bearbeiten",
-          "description": "Kennung: {kennung} (fest)",
+          "description": "Kennung **{kennung}** (fest). Werte, die du oft änderst (Modus, Schwellen, Priorität), stellst du direkt am Gerät ein.",
           "data": {
-            "name": "Name",
-            "freigabe": "Freigabe",
-            "prio": "Priorität",
-            "modus": "Modus",
-            "modus_an": "Modus-Wert für Zuteilung",
-            "ein": "Einschalten ab",
-            "aus": "Abwerfen ab Bezug",
-            "minsoc": "MinSOC Hausakku",
-            "leistung": "Leistungssensor",
-            "nominal_w": "Nennleistung",
-            "voraussetzung": "Voraussetzung",
-            "abwurf_verzoegerung": "Eigener Ride-through Abwurf",
-            "startzeit": "Startzeit-Sperre",
-            "min_tagesmax": "Mindest-Tagesmax",
-            "steckt": "Auto gesteckt",
-            "gierig": "Gierig",
-            "minsoc_ev": "MinSOC Auto (Netz-Boden)",
-            "maxsoc_ev": "MaxSOC Auto",
-            "vollladen": "Vollladen",
-            "spaetschicht": "Spätschichtmodus",
-            "frc": "go-e: Laden erzwingen (frc)",
-            "psm": "go-e: Phasen (psm)",
-            "amp": "go-e: Ladestrom (amp)",
-            "acs": "go-e: Zugangskontrolle (acs)",
-            "auto_status": "go-e: Ladestatus",
-            "soc_auto": "SOC des Autos",
-            "restenergie": "Restenergie Hausakku",
-            "akku_sperre": "Hausakku-Sperre",
-            "akku_sperre_laden": "Sperre beim Netzladen",
-            "akku_sperre_normal": "Sperre sonst",
-            "phasen_hysterese": "Hysterese Phasenwechsel",
-            "speicher_offset": "Speicher-Offset",
-            "schalter": "Schalter",
-            "min_laufzeit": "Mindestlaufzeit",
-            "min_pause": "Mindestpause",
-            "abschaltzeit": "Abschaltzeit",
-            "zwangslauf": "Zwangslauf durch",
-            "temperatur": "Wassertemperatur",
-            "volumen_l": "Poolvolumen",
-            "foerderleistung_lh": "Förderleistung",
-            "grad_je_umwaelzung": "°C je Umwälzung",
-            "umwaelz_min": "Umwälzungen mindestens",
-            "umwaelz_max": "Umwälzungen höchstens",
-            "pumpe": "Pool-Pumpe",
-            "turbo_geraet": "Turbo: Tuya-Gerät",
-            "turbo_dp": "Turbo: dp",
-            "turbo_wert": "Turbo: Wert",
-            "boost_abend_ende": "Ende Boost Abend",
-            "boost_morgen_ende": "Ende Boost Morgen",
-            "klima": "Klimaanlage",
-            "nur_kuehlen": "Nur kühlen",
-            "reset_zeit": "Reset Manuell → Automatik"
+            "name": "Name"
           },
-          "data_description": {
-            "freigabe": "Boolean, das der Brain setzt (z. B. input_boolean.freigabe_poolpumpe).",
-            "prio": "1 = wird zuletzt abgeworfen.",
-            "modus_an": "Nur bei diesem Wert teilt der Brain zu (meist „Automatik“, Wallbox „PV“).",
-            "ein": "Überschuss-Schwelle.",
-            "leistung": "Leer = Nennleistung, solange freigegeben.",
-            "voraussetzung": "Nur frei, wenn diese Last frei ist (z. B. Poolheizung → Poolpumpe).",
-            "abwurf_verzoegerung": "Leer = globaler Wert.",
-            "startzeit": "Vorher keine Freigabe. Leer = keine Sperre.",
-            "min_tagesmax": "Liegt die Tagesmax-Prognose darunter, keine Freigabe (Klimas). Leer = keine Sperre.",
-            "gierig": "Reserviert EV-Headroom und verdrängt niederpriore Lasten.",
-            "minsoc_ev": "Darunter lädt die Wallbox aus dem Netz (3-phasig, 16 A).",
-            "maxsoc_ev": "Darüber wird nicht geladen.",
-            "spaetschicht": "Erlaubt PV-Laden mit Akku-Unterstützung (PVmitSpeicher).",
-            "auto_status": "Text „Charging“ = lädt.",
-            "soc_auto": "Am besten der effektive SOC mit Schätzung (sensor.ev1_soc_effektiv).",
-            "restenergie": "kWh, für die Spätschicht.",
-            "akku_sperre": "Kostal „min home consumption“. Beim Netz-Pflichtladen hoch, damit der Akku nicht ins Auto entlädt.",
-            "phasen_hysterese": "So lange muss die Vorschau 1- bzw. 3-phasig stehen.",
-            "speicher_offset": "Gewollte Akku-Entladung fürs Auto (W).",
-            "schalter": "Den schaltet die Integration selbst (z. B. switch.gosund_s13).",
-            "min_laufzeit": "Gegen Takten: so lange bleibt das Gerät mindestens an.",
-            "min_pause": "Gegen Takten: so lange bleibt das Gerät mindestens aus.",
-            "abschaltzeit": "Danach bleibt die Pumpe in Automatik aus (außer Zwangslauf).",
-            "zwangslauf": "Läuft dieser Schalter (Pool-Wärmepumpe), muss die Pumpe laufen – in jedem Modus.",
-            "temperatur": "Für die Filtrations-Quota. Leer = keine Quota.",
-            "grad_je_umwaelzung": "Umwälzungen am Tag = Wassertemperatur / dieser Wert.",
-            "pumpe": "Trockenlauf-Schutz: Die Wärmepumpe läuft nur mit laufender Pumpe.",
-            "turbo_geraet": "localtuya-Geräte-ID. Leer = kein Turbo.",
-            "turbo_wert": "z. B. turbo",
-            "boost_morgen_ende": "Am Folgetag, wenn die Zeit schon vorbei ist.",
-            "nur_kuehlen": "Folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
-            "reset_zeit": "Täglich zu dieser Zeit. Manuell setzt die Integration, wenn das Gerät von Hand geschaltet wird."
+          "data_description": {},
+          "sections": {
+            "geraet": {
+              "name": "Gerät",
+              "description": "Was die Integration schaltet und misst.",
+              "data": {
+                "schalter": "Schalter",
+                "klima": "Klimaanlage",
+                "nur_kuehlen": "Nur kühlen",
+                "frc": "go-e: Laden erlauben/verhindern",
+                "psm": "go-e: Phasen",
+                "amp": "go-e: Ladestrom",
+                "acs": "go-e: Zugangskontrolle",
+                "auto_status": "go-e: Ladestatus",
+                "steckt": "Auto angesteckt",
+                "soc_auto": "Ladestand des Autos",
+                "freigabe": "Freigabe-Schalter",
+                "leistung": "Leistungssensor",
+                "nominal_w": "Nennleistung"
+              },
+              "data_description": {
+                "schalter": "Den schaltet die Integration ein und aus, z. B. switch.gosund_s13.",
+                "klima": "Die Integration setzt den Betriebsmodus (Kühlen, Heizen, Aus). Die Solltemperatur bleibt, wie sie ist.",
+                "nur_kuehlen": "An: Diese Klima kühlt immer und folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
+                "frc": "Auswahl „Charge“ / „Don't charge“ der go-e (frc).",
+                "psm": "Auswahl 1- oder 3-phasig der go-e (psm).",
+                "amp": "Ampere der go-e (6–16 A).",
+                "acs": "An = Laden gesperrt, bis die Integration freigibt.",
+                "auto_status": "Zeigt „Charging“, solange das Auto Strom zieht.",
+                "steckt": "Binärsensor der Wallbox. Aus = Last gesperrt („Auto abgesteckt“).",
+                "soc_auto": "In %. Am besten der effektive Wert mit Schätzung, falls das Auto offline ist (sensor.ev1_soc_effektiv).",
+                "freigabe": "Nur für Lasten, die noch eine Automation schaltet: Hier schreibt die Integration „frei“ (an) oder „gesperrt“ (aus).",
+                "leistung": "Was das Gerät gerade zieht (W). Leer = die Integration rechnet mit der Nennleistung, solange freigegeben.",
+                "nominal_w": "Typischer Verbrauch im Betrieb. So viel Überschuss reserviert die Integration beim Einschalten."
+              }
+            },
+            "zuteilung": {
+              "name": "Zuteilung",
+              "description": "Wann die Last Überschuss bekommt.",
+              "data": {
+                "modus": "Modus-Helfer",
+                "modus_an": "Zuteilen bei Modus",
+                "ein": "Einschalten ab (Helfer)",
+                "aus": "Abwerfen ab Bezug (Helfer)",
+                "minsoc": "MinSOC Hausakku (Helfer)",
+                "voraussetzung": "Nur zusammen mit",
+                "gierig": "Gierig (Auto)",
+                "abwurf_verzoegerung": "Eigene Abwurf-Verzögerung",
+                "startzeit": "Frühestens ab",
+                "min_tagesmax": "Nur ab Tagesmax"
+              },
+              "data_description": {
+                "modus": "Auswahl-Helfer, der festlegt, ob die Integration zuteilen darf (z. B. die Ladeeinstellung der Wallbox).",
+                "modus_an": "Nur wenn der Modus-Helfer genau diesen Wert hat, gibt die Integration frei (meist „Automatik“, Wallbox „PV“).",
+                "ein": "Helfer mit der Überschuss-Schwelle in W.",
+                "aus": "Helfer: Ab diesem Netz- und Akkubezug in W wird die Last abgeworfen.",
+                "minsoc": "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist. Bei der Wallbox schreibt ihn der Schicht-Planer.",
+                "voraussetzung": "Diese Last ist nur frei, wenn die gewählte Last auch frei ist (z. B. Poolheizung nur mit Poolpumpe).",
+                "gierig": "Reserviert beim Einschalten den ganzen EV-Headroom und wirft beim Laden niedriger priorisierte Lasten ab.",
+                "abwurf_verzoegerung": "So lange in Sekunden muss der Bezug anstehen, bevor abgeworfen wird. Leer = globaler Ride-through.",
+                "startzeit": "Vor dieser Uhrzeit keine Freigabe, auch für eine laufende Last. Leer = keine Sperre.",
+                "min_tagesmax": "Liegt die Höchsttemperatur-Prognose für heute darunter (°C), keine Freigabe. Leer = keine Sperre."
+              }
+            },
+            "schutz": {
+              "name": "Geräteschutz",
+              "description": "Takten vermeiden, Handbetrieb, Nachtruhe, Durchfluss.",
+              "data": {
+                "min_laufzeit": "Mindestlaufzeit",
+                "min_pause": "Mindestpause",
+                "reset_zeit": "Zurück auf Automatik um",
+                "abschaltzeit": "Nachtruhe ab",
+                "zwangslauf": "Läuft mit, wenn",
+                "pumpe": "Pool-Pumpe",
+                "phasen_hysterese": "Wartezeit Phasenwechsel"
+              },
+              "data_description": {
+                "min_laufzeit": "Gegen Takten: So viele Minuten bleibt das Gerät nach dem Einschalten mindestens an.",
+                "min_pause": "Gegen Takten: So viele Minuten bleibt das Gerät nach dem Ausschalten mindestens aus.",
+                "reset_zeit": "Wer das Gerät von Hand schaltet, setzt den Modus auf Manuell. Zu dieser Uhrzeit springt er zurück auf Automatik.",
+                "abschaltzeit": "Ab dieser Uhrzeit bleibt die Pumpe in Automatik aus (außer die Wärmepumpe läuft).",
+                "zwangslauf": "Ist dieser Schalter an (Pool-Wärmepumpe), läuft die Pumpe immer – in jedem Modus, auch in der Mindestpause. Schutz für den Durchfluss.",
+                "pumpe": "Trockenlauf-Schutz: Die Wärmepumpe läuft nur, wenn diese Pumpe läuft. Steht sie 2 Minuten, geht die Wärmepumpe aus.",
+                "phasen_hysterese": "So viele Sekunden muss das Budget für 1- bzw. 3-phasig reichen, bevor umgeschaltet wird."
+              }
+            },
+            "auto": {
+              "name": "Auto und Ladeplan",
+              "description": "Ladestand-Grenzen und Spätschicht. Die Werte setzen Regime-Automation und Schicht-Planer.",
+              "data": {
+                "minsoc_ev": "Mindest-Ladestand Auto",
+                "maxsoc_ev": "Höchst-Ladestand Auto",
+                "vollladen": "Vollladen",
+                "spaetschicht": "Spätschicht",
+                "restenergie": "Restenergie Hausakku",
+                "speicher_offset": "Akku-Anteil fürs Auto"
+              },
+              "data_description": {
+                "minsoc_ev": "Helfer in %. Liegt das Auto darunter, lädt die Wallbox aus dem Netz (3-phasig, 16 A). Setzt die Regime-Automation.",
+                "maxsoc_ev": "Helfer in %. Darüber wird nicht geladen.",
+                "vollladen": "Schalter: An = bis zum Höchst-Ladestand aus dem Netz laden.",
+                "spaetschicht": "Schalter: An = PV-Laden darf den Hausakku mitnutzen (PVmitSpeicher). Setzt der Schicht-Planer.",
+                "restenergie": "kWh im Hausakku. Für die Spätschicht: ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
+                "speicher_offset": "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget."
+              }
+            },
+            "hausakku": {
+              "name": "Hausakku",
+              "description": "Schutz des Hausakkus beim Netzladen des Autos.",
+              "data": {
+                "akku_sperre": "Akku-Sperre (Kostal)",
+                "akku_sperre_laden": "Wert beim Netzladen",
+                "akku_sperre_normal": "Wert sonst"
+              },
+              "data_description": {
+                "akku_sperre": "Kostal „min home consumption“. Beim Netzladen des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt.",
+                "akku_sperre_laden": "In W, z. B. 15000.",
+                "akku_sperre_normal": "In W, z. B. 50."
+              }
+            },
+            "quota": {
+              "name": "Filtrations-Quota",
+              "description": "Netz-Garantie: Reicht die Zeit bis zur Nachtruhe nicht für die Soll-Laufzeit, läuft die Pumpe auch ohne Überschuss.",
+              "data": {
+                "temperatur": "Wassertemperatur",
+                "volumen_l": "Poolvolumen",
+                "foerderleistung_lh": "Förderleistung Pumpe",
+                "grad_je_umwaelzung": "°C je Umwälzung",
+                "umwaelz_min": "Umwälzungen mindestens",
+                "umwaelz_max": "Umwälzungen höchstens"
+              },
+              "data_description": {
+                "temperatur": "Daraus wird die tägliche Soll-Laufzeit berechnet. Leer = keine Quota.",
+                "volumen_l": "In Litern.",
+                "foerderleistung_lh": "In Litern pro Stunde.",
+                "grad_je_umwaelzung": "Umwälzungen am Tag = Wassertemperatur / dieser Wert, begrenzt durch Mindest- und Höchstwert.",
+                "umwaelz_min": "Auch bei kaltem Wasser.",
+                "umwaelz_max": "Auch bei warmem Wasser."
+              }
+            },
+            "extras": {
+              "name": "Turbo und Boost",
+              "description": "Zusätzliche Funktionen der Pool-Wärmepumpe.",
+              "data": {
+                "turbo_geraet": "Turbo: Tuya-Gerät",
+                "turbo_dp": "Turbo: Datenpunkt",
+                "turbo_wert": "Turbo: Wert",
+                "boost_abend_ende": "Boost Abend endet um",
+                "boost_morgen_ende": "Boost Morgen endet um"
+              },
+              "data_description": {
+                "turbo_geraet": "localtuya-Geräte-ID. 30 Sekunden nach dem Einschalten wird Turbo gesetzt. Leer = kein Turbo.",
+                "turbo_dp": "Tuya-dp, z. B. 2.",
+                "turbo_wert": "z. B. turbo.",
+                "boost_abend_ende": "Der Schalter „Boost bis Abend“ heizt unabhängig vom Modus bis zu dieser Uhrzeit.",
+                "boost_morgen_ende": "Der Schalter „Boost bis Morgen“ heizt bis zu dieser Uhrzeit am Folgetag."
+              }
+            }
           }
         }
       }
@@ -316,14 +463,7 @@
         "name": "Quota Soll"
       },
       "lademerker": {
-        "name": "Lademerker",
-        "state": {
-          "PVstart": "PVstart",
-          "PVmitSpeicher": "PVmitSpeicher",
-          "PVstop": "PVstop",
-          "AutoAus": "AutoAus",
-          "MinSOC": "MinSOC"
-        }
+        "name": "Lademerker"
       }
     },
     "switch": {

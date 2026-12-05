@@ -1,6 +1,6 @@
 """Config Flow: Hauptentry (Quellen, Regler) und Subentry „Last“.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -8,6 +8,8 @@ Changelog:
                        Lasttyp), Reconfigure je Last.
     0.2.0  2026-12-04  Feldart Uhrzeit (Reset-Zeit des Schalter-Aktors).
                        Priorität ist kein Feld mehr (Entity, Rangliste).
+    0.3.0  2026-12-05  Last-Formular in aufklappbare Abschnitte geteilt
+                       (lasttypen.GRUPPEN); gespeichert wird weiter flach.
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Flow: welche Quelle, welche Last mit
@@ -38,6 +40,7 @@ from homeassistant.config_entries import (
     SubentryFlowResult,
 )
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 from homeassistant.util import slugify
 
@@ -56,9 +59,11 @@ from .lasttypen import (
     ART_TEXT,
     ART_ZAHL,
     ART_ZEIT,
+    GRUPPEN,
     LASTTYPEN,
     Feld,
     LastTyp,
+    gruppiert,
     kennung_pruefen,
     last_pruefen,
     standardwert,
@@ -160,23 +165,48 @@ def _selector(feld: Feld, andere_kennungen: list[str]) -> Any:
 def _einstellungen_schema(typ: LastTyp, werte: dict[str, Any],
                           andere_kennungen: list[str],
                           mit_name: bool) -> vol.Schema:
-    felder: dict[Any, Any] = {}
+    oben: dict[Any, Any] = {}
     if mit_name:
-        felder[vol.Required(CONF_NAME, default=werte.get(CONF_NAME, ""))] = (
+        oben[vol.Required(CONF_NAME, default=werte.get(CONF_NAME, ""))] = (
             selector.TextSelector())
-    for f in typ.felder:
-        wert = werte.get(f.schluessel, standardwert(typ, f))
-        if f.art == ART_LAST and not andere_kennungen:
-            continue  # keine andere Last vorhanden -> Feld weglassen
-        if f.pflicht or f.art == ART_BOOL:
-            schluessel = (vol.Required(f.schluessel, default=wert)
-                          if wert is not None else vol.Required(f.schluessel))
+    for name, zugeklappt, felder_der_gruppe in gruppiert(typ):
+        felder: dict[Any, Any] = {}
+        for f in felder_der_gruppe:
+            wert = werte.get(f.schluessel, standardwert(typ, f))
+            if f.art == ART_LAST and not andere_kennungen:
+                continue  # keine andere Last vorhanden -> Feld weglassen
+            if f.pflicht or f.art == ART_BOOL:
+                schluessel = (vol.Required(f.schluessel, default=wert)
+                              if wert is not None else vol.Required(f.schluessel))
+            else:
+                # Optional + suggested_value: Feld lässt sich wieder leeren.
+                schluessel = vol.Optional(
+                    f.schluessel, description={"suggested_value": wert})
+            felder[schluessel] = _selector(f, andere_kennungen)
+        if felder:
+            # Abschnitt mit Pflichtfeld nie zugeklappt – sonst sieht man nicht,
+            # was fehlt.
+            pflicht = any(f.pflicht and f.art != ART_BOOL for f in felder_der_gruppe)
+            oben[vol.Required(name)] = section(
+                vol.Schema(felder), {"collapsed": zugeklappt and not pflicht})
+    return vol.Schema(oben)
+
+
+def _flach(eingabe: dict[str, Any]) -> dict[str, Any]:
+    """Formulardaten mit Abschnitten -> flache Felddaten (so wird gespeichert)."""
+    flach: dict[str, Any] = {}
+    for k, v in eingabe.items():
+        if k in GRUPPEN and isinstance(v, dict):
+            flach.update(v)
         else:
-            # Optional + suggested_value: Feld lässt sich wieder leeren.
-            schluessel = vol.Optional(
-                f.schluessel, description={"suggested_value": wert})
-        felder[schluessel] = _selector(f, andere_kennungen)
-    return vol.Schema(felder)
+            flach[k] = v
+    return flach
+
+
+def _fehler_oben(fehler: dict[str, str]) -> dict[str, str]:
+    """Feldfehler als allgemeinen Fehler zeigen: Felder in Abschnitten kann
+    das Formular nicht einzeln markieren."""
+    return {"base": next(iter(fehler.values()))} if fehler else {}
 
 
 def _bereinigen(daten: dict[str, Any]) -> dict[str, Any]:
@@ -235,6 +265,7 @@ class LastSubentryFlow(ConfigSubentryFlow):
         andere = sorted(_andere_lasten(self._get_entry()))
         fehler: dict[str, str] = {}
         if user_input is not None:
+            user_input = _flach(user_input)
             fehler = last_pruefen(self._typ, user_input, self._kennung)
             if not fehler:
                 return self.async_create_entry(
@@ -248,7 +279,7 @@ class LastSubentryFlow(ConfigSubentryFlow):
             step_id="einstellungen",
             data_schema=_einstellungen_schema(
                 self._typ, user_input or {}, andere, mit_name=False),
-            errors=fehler,
+            errors=_fehler_oben(fehler),
             description_placeholders={"kennung": self._kennung},
         )
 
@@ -264,6 +295,7 @@ class LastSubentryFlow(ConfigSubentryFlow):
         andere = sorted(_andere_lasten(entry, ausser=sub.subentry_id))
         fehler: dict[str, str] = {}
         if user_input is not None:
+            user_input = _flach(user_input)
             fehler = last_pruefen(typ, user_input, kennung)
             if not fehler:
                 name = user_input.pop(CONF_NAME).strip()
@@ -275,6 +307,6 @@ class LastSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=_einstellungen_schema(typ, werte, andere, mit_name=True),
-            errors=fehler,
+            errors=_fehler_oben(fehler),
             description_placeholders={"kennung": kennung},
         )

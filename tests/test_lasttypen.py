@@ -251,11 +251,27 @@ class TypenVollstaendig(unittest.TestCase):
     def test_jeder_typ_und_jedes_feld_ist_uebersetzt(self):
         for sprache, texte in self.texte.items():
             optionen = texte["selector"]["lasttyp"]["options"]
-            felder = texte["config_subentries"]["last"]["step"]["einstellungen"]["data"]
+            abschnitte = texte["config_subentries"]["last"]["step"]["einstellungen"]["sections"]
             for typ in T.LASTTYPEN.values():
                 self.assertIn(typ.schluessel, optionen, f"{sprache}: {typ.schluessel}")
                 for f in typ.felder:
-                    self.assertIn(f.schluessel, felder, f"{sprache}: {f.schluessel}")
+                    gruppe = T.gruppe_von(f.schluessel)
+                    self.assertIn(f.schluessel, abschnitte[gruppe]["data"],
+                                  f"{sprache}: {f.schluessel}")
+
+    def test_jedes_feld_hat_eine_beschreibung(self):
+        abschnitte = self.texte["de"]["config_subentries"]["last"]["step"]["einstellungen"]["sections"]
+        for typ in T.LASTTYPEN.values():
+            for f in typ.felder:
+                beschreibung = abschnitte[T.gruppe_von(f.schluessel)].get("data_description", {})
+                self.assertIn(f.schluessel, beschreibung, f.schluessel)
+
+    def test_jedes_feld_genau_einem_abschnitt_zugeordnet(self):
+        alle = [f for _, felder in T.GRUPPEN.values() for f in felder]
+        self.assertEqual(len(alle), len(set(alle)))
+        for typ in T.LASTTYPEN.values():
+            for f in typ.felder:
+                self.assertIn(f.schluessel, alle, f.schluessel)
 
     def test_aktor_bekannt(self):
         # aktor.py importiert HA, daher nur gegen die bekannten Schlüssel.
