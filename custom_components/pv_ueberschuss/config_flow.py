@@ -1,6 +1,6 @@
-"""Config Flow: Hauptentry (Quellen, Regler) und Subentry „Last“.
+"""Config Flow: Hauptentry und Menü (Anlage, Lasten) wie bei der Bewässerung.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -10,20 +10,31 @@ Changelog:
                        Priorität ist kein Feld mehr (Entity, Rangliste).
     0.3.0  2026-12-05  Last-Formular in aufklappbare Abschnitte geteilt
                        (lasttypen.GRUPPEN); gespeichert wird weiter flach.
+    0.4.0  2026-12-05  Bedienung wie die Bewässerung (Wunsch 05.12.2026): ein
+                       Zahnrad mit Menü „Anlage einstellen / Last hinzufügen /
+                       Last bearbeiten / Lasten löschen“. Die Lasten bleiben
+                       Config Subentries (keine Migration), das Menü legt sie
+                       über die Config-Entry-API an. HAs eigene Subentry-
+                       Knöpfe und „Neu konfigurieren“ sind ausgeblendet –
+                       es gibt nur noch einen Weg. Abschnitte klappen zu,
+                       sobald ihre Pflichtfelder einen Wert haben.
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
-    Struktur und selten Wechselndes im Flow: welche Quelle, welche Last mit
-    welchen Entities. Werte, an denen live gedreht wird, sind Entities
-    (Phase 1: die bestehenden Helfer, Phase 2: eigene number/switch).
+    Struktur und selten Wechselndes im Menü: welche Quelle, welche Last mit
+    welchen Entities. Werte, an denen live gedreht wird, sind Entities.
+
+WARUM SUBENTRIES HINTER DEM MENÜ
+    Jede Last bleibt ein Config Subentry mit eigenem Gerät – so stand es im
+    Projekt-Brief, und so hängen unique_ids, Geräte und der Speicher daran.
+    Die Bewässerung legt ihre Zonen in die Optionen; das hätte eine
+    Migration aller Lasten bedeutet, ohne sichtbaren Unterschied. Das Menü
+    sieht gleich aus, schreibt aber Subentries.
 
 NEUE LAST
-    „Last hinzufügen“ fragt erst Name, Kennung und Typ, dann die Felder des
-    Typs. Die Formulare entstehen vollständig aus lasttypen.py – ein neuer
-    Typ braucht hier keine Änderung.
-
-    Kennung und Typ sind nach dem Anlegen fest: Die Kennung bestimmt die
-    entity_ids, der Typ die Entities. Ändern hieße neue IDs – dafür Last
-    löschen und neu anlegen.
+    Erst Name, Kennung und Typ, dann die Felder des Typs. Die Formulare
+    entstehen vollständig aus lasttypen.py – ein neuer Typ braucht hier
+    keine Änderung. Kennung und Typ sind danach fest: Die Kennung bestimmt
+    die entity_ids, der Typ die Entities.
 """
 
 from __future__ import annotations
@@ -32,12 +43,14 @@ from typing import Any
 
 import voluptuous as vol
 
+from types import MappingProxyType
+
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
-    ConfigSubentryFlow,
-    SubentryFlowResult,
+    ConfigSubentry,
+    OptionsFlow,
 )
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
@@ -56,7 +69,6 @@ from .lasttypen import (
     ART_BOOL,
     ART_ENTITY,
     ART_LAST,
-    ART_TEXT,
     ART_ZAHL,
     ART_ZEIT,
     GRUPPEN,
@@ -104,24 +116,16 @@ class PVUeberschussConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(title="PV-Brain", data=user_input)
         return self.async_show_form(step_id="user", data_schema=_haupt_schema({}))
 
-    async def async_step_reconfigure(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        entry = self._get_reconfigure_entry()
-        if user_input is not None:
-            return self.async_update_reload_and_abort(entry, data=user_input)
-        return self.async_show_form(
-            step_id="reconfigure", data_schema=_haupt_schema(dict(entry.data)))
-
-    @classmethod
+    @staticmethod
     @callback
-    def async_get_supported_subentry_types(
-        cls, config_entry: ConfigEntry
-    ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_LAST: LastSubentryFlow}
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return PVOptionsFlow()
+
+    # Keine Subentry-Typen anmelden: Lasten verwaltet nur das Menü
+    # (PVOptionsFlow). Sonst zeigte HA zusätzlich eigene Knöpfe.
 
 
-# ---- Subentry „Last“ -------------------------------------------------------
+# ---- Lasten ----------------------------------------------------------------
 
 def _andere_lasten(entry: ConfigEntry,
                    ausser: str | None = None) -> dict[str, LastTyp]:
@@ -184,11 +188,14 @@ def _einstellungen_schema(typ: LastTyp, werte: dict[str, Any],
                     f.schluessel, description={"suggested_value": wert})
             felder[schluessel] = _selector(f, andere_kennungen)
         if felder:
-            # Abschnitt mit Pflichtfeld nie zugeklappt – sonst sieht man nicht,
-            # was fehlt.
-            pflicht = any(f.pflicht and f.art != ART_BOOL for f in felder_der_gruppe)
+            # Aufgeklappt nur, wenn ein Pflichtfeld noch leer ist – sonst
+            # sieht man nicht, was fehlt. Mit Standardwert darf er zu.
+            fehlt = any(
+                f.pflicht and f.art != ART_BOOL
+                and werte.get(f.schluessel, standardwert(typ, f)) in (None, "")
+                for f in felder_der_gruppe)
             oben[vol.Required(name)] = section(
-                vol.Schema(felder), {"collapsed": zugeklappt and not pflicht})
+                vol.Schema(felder), {"collapsed": zugeklappt and not fehlt})
     return vol.Schema(oben)
 
 
@@ -214,36 +221,81 @@ def _bereinigen(daten: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in daten.items() if v not in (None, "")}
 
 
-class LastSubentryFlow(ConfigSubentryFlow):
-    """Eine Last anlegen oder bearbeiten."""
+def _lasten(entry: ConfigEntry) -> list[ConfigSubentry]:
+    """Lasten nach Name sortiert."""
+    return sorted((sub for sub in entry.subentries.values()
+                   if sub.subentry_type == SUBENTRY_LAST),
+                  key=lambda sub: sub.title.lower())
+
+
+def _lasten_auswahl(entry: ConfigEntry, mehrfach: bool) -> selector.SelectSelector:
+    return selector.SelectSelector(selector.SelectSelectorConfig(
+        options=[selector.SelectOptionDict(value=sub.subentry_id, label=sub.title)
+                 for sub in _lasten(entry)],
+        multiple=mehrfach,
+        mode=selector.SelectSelectorMode.LIST if mehrfach
+        else selector.SelectSelectorMode.DROPDOWN,
+    ))
+
+
+class PVOptionsFlow(OptionsFlow):
+    """Menü: Anlage einstellen, Last hinzufügen/bearbeiten, Lasten löschen.
+
+    Jede Änderung an Hauptentry oder Subentries löst über den Update-
+    Listener (__init__.py) ein Neuladen aus. Die Optionen selbst bleiben
+    leer – das Menü schreibt Daten und Subentries direkt.
+    """
 
     def __init__(self) -> None:
         self._name = ""
         self._kennung = ""
         self._typ: LastTyp | None = None
+        self._sub_id: str | None = None
 
-    # -- Anlegen, Schritt 1: Name, Kennung, Typ --------------------------------
+    def _fertig(self) -> ConfigFlowResult:
+        return self.async_create_entry(data=dict(self.config_entry.options))
 
-    async def async_step_user(
+    # -- Menü -------------------------------------------------------------------
+
+    async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
+    ) -> ConfigFlowResult:
+        menue = ["anlage", "last_neu"]
+        if _lasten(self.config_entry):
+            menue += ["last_bearbeiten", "lasten_loeschen"]
+        return self.async_show_menu(step_id="init", menu_options=menue)
+
+    # -- Anlage (Quellen und Regler) ----------------------------------------------
+
+    async def async_step_anlage(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            self.hass.config_entries.async_update_entry(self.config_entry, data=user_input)
+            return self._fertig()
+        return self.async_show_form(
+            step_id="anlage", data_schema=_haupt_schema(dict(self.config_entry.data)))
+
+    # -- Last hinzufügen -----------------------------------------------------------
+
+    async def async_step_last_neu(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         fehler: dict[str, str] = {}
         if user_input is not None:
             name = user_input[CONF_NAME].strip()
             kennung = (user_input.get(CONF_KENNUNG) or slugify(name)).strip()
             typ = LASTTYPEN[user_input[CONF_TYP]]
-            problem = kennung_pruefen(kennung, typ, _andere_lasten(self._get_entry()))
+            problem = kennung_pruefen(kennung, typ, _andere_lasten(self.config_entry))
             if problem:
                 fehler[CONF_KENNUNG] = problem
             else:
                 self._name, self._kennung, self._typ = name, kennung, typ
-                return await self.async_step_einstellungen()
+                return await self.async_step_last_einstellungen()
 
         schema = vol.Schema({
             vol.Required(CONF_NAME): selector.TextSelector(),
-            # Leer = aus dem Namen. Bestimmt die entity_ids:
-            # sensor.brain_<kennung>. Für den Umstieg die alten Namen
-            # verwenden (wallbox, klima_wohnzimmer, poolpumpe, ...).
+            # Leer = aus dem Namen. Bestimmt die entity_ids.
             vol.Optional(CONF_KENNUNG): selector.TextSelector(),
             vol.Required(CONF_TYP, default="generisch"): selector.SelectSelector(
                 selector.SelectSelectorConfig(
@@ -252,44 +304,59 @@ class LastSubentryFlow(ConfigSubentryFlow):
                     mode=selector.SelectSelectorMode.DROPDOWN)),
         })
         return self.async_show_form(
-            step_id="user",
+            step_id="last_neu",
             data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
             errors=fehler)
 
-    # -- Anlegen, Schritt 2: Felder des Typs ----------------------------------
-
-    async def async_step_einstellungen(
+    async def async_step_last_einstellungen(
         self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
+    ) -> ConfigFlowResult:
         assert self._typ is not None
-        andere = sorted(_andere_lasten(self._get_entry()))
+        andere = sorted(_andere_lasten(self.config_entry))
         fehler: dict[str, str] = {}
         if user_input is not None:
             user_input = _flach(user_input)
             fehler = last_pruefen(self._typ, user_input, self._kennung)
             if not fehler:
-                return self.async_create_entry(
-                    title=self._name,
-                    data={CONF_KENNUNG: self._kennung,
-                          CONF_TYP: self._typ.schluessel,
-                          **_bereinigen(user_input)},
-                    unique_id=self._kennung,
-                )
+                self.hass.config_entries.async_add_subentry(
+                    self.config_entry,
+                    ConfigSubentry(
+                        data=MappingProxyType({
+                            CONF_KENNUNG: self._kennung,
+                            CONF_TYP: self._typ.schluessel,
+                            **_bereinigen(user_input)}),
+                        subentry_type=SUBENTRY_LAST,
+                        title=self._name,
+                        unique_id=self._kennung,
+                    ))
+                return self._fertig()
         return self.async_show_form(
-            step_id="einstellungen",
+            step_id="last_einstellungen",
             data_schema=_einstellungen_schema(
                 self._typ, user_input or {}, andere, mit_name=False),
             errors=_fehler_oben(fehler),
             description_placeholders={"kennung": self._kennung},
         )
 
-    # -- Bearbeiten -----------------------------------------------------------
+    # -- Last bearbeiten -----------------------------------------------------------
 
-    async def async_step_reconfigure(
+    async def async_step_last_bearbeiten(
         self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        entry = self._get_entry()
-        sub = self._get_reconfigure_subentry()
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            self._sub_id = user_input["last"]
+            return await self.async_step_last_daten()
+        return self.async_show_form(
+            step_id="last_bearbeiten",
+            data_schema=vol.Schema({
+                vol.Required("last"): _lasten_auswahl(self.config_entry, mehrfach=False)}))
+
+    async def async_step_last_daten(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        assert self._sub_id is not None
+        entry = self.config_entry
+        sub = entry.subentries[self._sub_id]
         typ = LASTTYPEN[sub.data[CONF_TYP]]
         kennung = sub.data[CONF_KENNUNG]
         andere = sorted(_andere_lasten(entry, ausser=sub.subentry_id))
@@ -299,14 +366,42 @@ class LastSubentryFlow(ConfigSubentryFlow):
             fehler = last_pruefen(typ, user_input, kennung)
             if not fehler:
                 name = user_input.pop(CONF_NAME).strip()
-                return self.async_update_and_abort(
+                self.hass.config_entries.async_update_subentry(
                     entry, sub, title=name,
                     data={CONF_KENNUNG: kennung, CONF_TYP: typ.schluessel,
                           **_bereinigen(user_input)})
+                return self._fertig()
         werte = user_input or {CONF_NAME: sub.title, **sub.data}
         return self.async_show_form(
-            step_id="reconfigure",
+            step_id="last_daten",
             data_schema=_einstellungen_schema(typ, werte, andere, mit_name=True),
             errors=_fehler_oben(fehler),
             description_placeholders={"kennung": kennung},
         )
+
+    # -- Lasten löschen --------------------------------------------------------------
+
+    async def async_step_lasten_loeschen(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self.config_entry
+        fehler: dict[str, str] = {}
+        if user_input is not None:
+            weg = set(user_input.get("lasten", []))
+            # Eine Last, die eine verbleibende Last als Voraussetzung nennt,
+            # darf nicht verschwinden (Poolheizung braucht Poolpumpe).
+            kennungen_weg = {entry.subentries[s].data[CONF_KENNUNG] for s in weg}
+            gebraucht = [sub.title for sid, sub in entry.subentries.items()
+                         if sid not in weg
+                         and sub.data.get("voraussetzung") in kennungen_weg]
+            if gebraucht:
+                fehler["base"] = "wird_gebraucht"
+            else:
+                for sid in weg:
+                    self.hass.config_entries.async_remove_subentry(entry, sid)
+                return self._fertig()
+        return self.async_show_form(
+            step_id="lasten_loeschen",
+            data_schema=vol.Schema({
+                vol.Required("lasten"): _lasten_auswahl(entry, mehrfach=True)}),
+            errors=fehler)

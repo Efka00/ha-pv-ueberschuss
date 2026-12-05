@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.4.1
+Version 0.4.2
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -29,6 +29,7 @@ Changelog:
                        Automation und Schicht-Planer). Regler.alt_entity.
     0.4.1  2026-12-05  Felder in Abschnitte gruppiert (GRUPPEN), damit das
                        Last-Formular übersichtlich bleibt.
+    0.4.2  2026-12-05  Kommentar Restenergie korrigiert (Akku + PV-Prognose).
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -311,7 +312,8 @@ GOE: tuple[Feld, ...] = (
     Feld("acs", ART_ENTITY, ("switch",)),        # Zugangskontrolle
     Feld("auto_status", ART_ENTITY, ("sensor",)),  # "Charging", "Complete", ...
     Feld("soc_auto", ART_ENTITY, ("sensor",)),   # SOC des Autos (effektiv)
-    Feld("restenergie", ART_ENTITY, ("sensor",), pflicht=False),  # Hausakku kWh
+    # Akku-Inhalt + restliche PV-Prognose heute (kWh), für die Spätschicht
+    Feld("restenergie", ART_ENTITY, ("sensor",), pflicht=False),
     # Hausakku beim Netz-Pflichtladen sperren (Kostal "min home consumption")
     Feld("akku_sperre", ART_ENTITY, ("number",), pflicht=False),
     Feld("akku_sperre_laden", ART_ZAHL, standard=15000, minimum=0, maximum=40000,

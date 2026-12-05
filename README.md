@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.5.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 0.6.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -15,9 +15,10 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 
 - **Hauptgerät „PV-Brain“** (Config Entry): Quellen (Überschuss, SOC, Bezug,
   Einspeisung, …) und die globalen Regler.
-- **Je Last ein Subentry** mit eigenem Gerät. Neue Last = in der Integration
-  „Last hinzufügen“, kein Code. Welche Felder eine Last hat, bestimmt ihr
-  **Lasttyp** (`lasttypen.py`).
+- **Je Last ein Subentry** mit eigenem Gerät. Bedienung wie die
+  Bewässerung über **ein Zahnrad** mit Menü: Anlage einstellen, Last
+  hinzufügen, Last bearbeiten, Lasten löschen. Neue Last = kein Code.
+  Welche Felder eine Last hat, bestimmt ihr **Lasttyp** (`lasttypen.py`).
 - **Aktor je Last**: Phase-1-Typen schreiben nur das Freigabe-Boolean
   (`input_boolean.freigabe_*`), Schalten und Geräteschutz machen die
   HA-Automationen (nur noch die Wallbox). Selbst schaltend (`aktor.py`):
@@ -82,8 +83,8 @@ pytest
 
 ## Neue Last, neuer Typ
 
-- **Neue Last eines vorhandenen Typs** (z. B. zweite Wallbox): in der
-  Integration „Last hinzufügen“. Die Kennung bestimmt die entity_ids
+- **Neue Last eines vorhandenen Typs** (z. B. zweite Wallbox): Zahnrad →
+  „Last hinzufügen“. Die Kennung bestimmt die entity_ids
   (`sensor.brain_<kennung>`).
 - **Neuer Gerätetyp**: ein Eintrag in `LASTTYPEN` (`lasttypen.py`) plus
   Texte in `scripts/texte.py`, dann `python3 scripts/texte.py` (erzeugt

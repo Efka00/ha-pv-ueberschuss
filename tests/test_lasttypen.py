@@ -251,7 +251,7 @@ class TypenVollstaendig(unittest.TestCase):
     def test_jeder_typ_und_jedes_feld_ist_uebersetzt(self):
         for sprache, texte in self.texte.items():
             optionen = texte["selector"]["lasttyp"]["options"]
-            abschnitte = texte["config_subentries"]["last"]["step"]["einstellungen"]["sections"]
+            abschnitte = texte["options"]["step"]["last_einstellungen"]["sections"]
             for typ in T.LASTTYPEN.values():
                 self.assertIn(typ.schluessel, optionen, f"{sprache}: {typ.schluessel}")
                 for f in typ.felder:
@@ -260,7 +260,7 @@ class TypenVollstaendig(unittest.TestCase):
                                   f"{sprache}: {f.schluessel}")
 
     def test_jedes_feld_hat_eine_beschreibung(self):
-        abschnitte = self.texte["de"]["config_subentries"]["last"]["step"]["einstellungen"]["sections"]
+        abschnitte = self.texte["de"]["options"]["step"]["last_einstellungen"]["sections"]
         for typ in T.LASTTYPEN.values():
             for f in typ.felder:
                 beschreibung = abschnitte[T.gruppe_von(f.schluessel)].get("data_description", {})

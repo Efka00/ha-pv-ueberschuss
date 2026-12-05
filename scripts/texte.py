@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -11,6 +11,8 @@ Changelog:
     0.4.0  2026-12-05  Wallbox (go-e): Felder, Lademerker, MinSOC Speicher.
     0.5.0  2026-12-05  Last-Formular in Abschnitten; jedes Feld mit
                        ausführlicher Beschreibung (Wunsch 05.12.2026).
+    0.6.0  2026-12-05  Menü wie Bewässerung (options statt config_subentries),
+                       Restenergie richtig beschrieben.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -147,9 +149,9 @@ L = {
  "spaetschicht": ("Spätschicht", "Late shift",
    "Schalter: An = PV-Laden darf den Hausakku mitnutzen (PVmitSpeicher). Setzt der Schicht-Planer.",
    "On = PV charging may use the home battery."),
- "restenergie": ("Restenergie Hausakku", "Remaining battery energy",
-   "kWh im Hausakku. Für die Spätschicht: ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
-   "kWh in the home battery, for the late shift."),
+ "restenergie": ("Energie heute verfügbar", "Energy available today",
+   "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
+   "Battery content plus remaining PV forecast today, kWh."),
  "speicher_offset": ("Akku-Anteil fürs Auto", "Battery share for the car",
    "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget.",
    "Helper in W: battery discharge added to the EV budget in late shift."),
@@ -214,36 +216,59 @@ def bau(i):
     def s(titel, besch, data, desc): return {"title": titel, "description": besch, "data": data, "data_description": desc}
     return {
      "config": {
-      "abort": {"single_instance_allowed": "PV-Überschuss ist bereits eingerichtet." if de else "Already configured.",
-                "reconfigure_successful": "Gespeichert." if de else "Saved."},
+      "abort": {"single_instance_allowed": "PV-Überschuss ist bereits eingerichtet." if de else "Already configured."},
       "step": {
        "user": s("PV-Brain einrichten" if de else "Set up PV brain",
-                 "Quellen und globale Regler. Lasten legst du danach mit „Last hinzufügen“ an. Der Brain setzt erst etwas um, wenn „Brain aktiv“ an ist." if de else "Sources and global controls. Add loads afterwards.",
-                 haupt, haupt_b),
-       "reconfigure": s("PV-Brain bearbeiten" if de else "Edit PV brain", "", haupt, haupt_b)}},
-     "config_subentries": {"last": {
-      "entry_type": "Last" if de else "Load",
-      "initiate_flow": {"user": "Last hinzufügen" if de else "Add load"},
-      "abort": {"reconfigure_successful": "Gespeichert." if de else "Saved."},
+                 ("Quellen und globale Regler. Lasten legst du danach über das Zahnrad an („Last hinzufügen“). "
+                  "Der Brain setzt erst etwas um, wenn „Brain aktiv“ an ist." if de
+                  else "Sources and global controls. Add loads afterwards via the gear icon."),
+                 haupt, haupt_b)}},
+     "options": {
+      "abort": {},
       "error": {
         "kennung_ungueltig": "Nur Kleinbuchstaben, Ziffern und _, Beginn mit Buchstabe." if de else "Lowercase letters, digits and _ only.",
         "kennung_vergeben": "Diese Kennung gibt es schon." if de else "Identifier already used.",
         "kennung_kollision": "Die entity_ids dieser Kennung überschneiden sich mit einer vorhandenen Last." if de else "Entity IDs collide with an existing load.",
-        "pflichtfeld": "Pflichtfeld." if de else "Required.",
-        "selbstbezug": "Eine Last kann nicht ihre eigene Voraussetzung sein." if de else "A load cannot require itself."},
+        "pflichtfeld": "Ein Pflichtfeld ist leer." if de else "A required field is empty.",
+        "selbstbezug": "Eine Last kann nicht ihre eigene Voraussetzung sein." if de else "A load cannot require itself.",
+        "wird_gebraucht": ("Eine verbleibende Last nennt eine der gewählten als „Nur zusammen mit“. "
+                           "Erst dort die Voraussetzung entfernen oder beide löschen." if de
+                           else "A remaining load requires one of the selected loads.")},
       "step": {
-       "user": s("Last hinzufügen" if de else "Add load", "",
-                 {"name": "Name", "kennung": "Kennung" if de else "Identifier", "typ": "Typ" if de else "Type"},
-                 {"kennung": "Bestimmt die entity_ids: sensor.brain_ + Kennung. Leer = aus dem Namen. Für den Umstieg die alten Namen verwenden (wallbox, poolpumpe, klima_wohnzimmer, …). Später nicht änderbar." if de else "Determines the entity IDs. Cannot be changed later.",
-                  "typ": "Bestimmt die Felder im nächsten Schritt." if de else "Determines the fields in the next step."}),
-       "einstellungen": {**s("Einstellungen" if de else "Settings",
+       "init": {"title": "PV-Überschuss" if de else "PV surplus",
+                "description": ("Hier stellst du die Anlage ein und verwaltest die Lasten. Modus, Schwellen, MinSOC "
+                                "und Priorität änderst du direkt an den Entities der jeweiligen Last." if de
+                                else "Configure the system and manage loads. Change mode, thresholds and priority on the load's entities."),
+                "menu_options": {
+                   "anlage": "Anlage einstellen" if de else "Configure system",
+                   "last_neu": "Last hinzufügen" if de else "Add load",
+                   "last_bearbeiten": "Last bearbeiten" if de else "Edit load",
+                   "lasten_loeschen": "Lasten löschen" if de else "Delete loads"}},
+       "anlage": s("Anlage einstellen" if de else "Configure system",
+                   ("Messquellen und globale Regler des Brains. Speichern lädt die Integration neu; "
+                    "laufende Wartezeiten (Bestätigung, Abwurf) beginnen dann von vorn." if de
+                    else "Sources and global controls. Saving reloads the integration."),
+                   haupt, haupt_b),
+       "last_neu": s("Last hinzufügen" if de else "Add load", "",
+                     {"name": "Name", "kennung": "Kennung" if de else "Identifier", "typ": "Typ" if de else "Type"},
+                     {"name": "So heißt das Gerät in Home Assistant." if de else "Device name in Home Assistant.",
+                      "kennung": "Bestimmt die entity_ids: sensor.brain_ + Kennung. Leer = aus dem Namen. Später nicht änderbar." if de else "Determines the entity IDs. Cannot be changed later.",
+                      "typ": "Bestimmt die Felder im nächsten Schritt und wie die Integration das Gerät schaltet." if de else "Determines the next step's fields."}),
+       "last_einstellungen": {**s("Einstellungen" if de else "Settings",
                              ("Kennung **{kennung}**. Abschnitte mit Pfeil aufklappen; leere optionale Felder bedeuten „nicht genutzt“."
                               if de else "Identifier **{kennung}**."), {}, {}),
                          "sections": abschnitte},
-       "reconfigure": {**s("Last bearbeiten" if de else "Edit load",
-                           ("Kennung **{kennung}** (fest). Werte, die du oft änderst (Modus, Schwellen, Priorität), stellst du direkt am Gerät ein."
+       "last_bearbeiten": s("Last bearbeiten" if de else "Edit load", "",
+                            {"last": "Last" if de else "Load"}, {}),
+       "last_daten": {**s("Last bearbeiten" if de else "Edit load",
+                           ("Kennung **{kennung}** (fest). Speichern lädt die Integration neu."
                             if de else "Identifier **{kennung}** (fixed)."), {"name": "Name"}, {}),
-                       "sections": abschnitte}}}},
+                       "sections": abschnitte},
+       "lasten_loeschen": s("Lasten löschen" if de else "Delete loads",
+                            ("Die gewählten Lasten verschwinden samt Gerät und Entities. Die Prioritäten der übrigen "
+                             "rücken nach. Das Gerät selbst (Schalter, Klima, Wallbox) bleibt, wie es gerade ist." if de
+                             else "Selected loads are removed with their device and entities."),
+                            {"lasten": "Lasten" if de else "Loads"}, {})}},
      "selector": {"lasttyp": {"options": {k: v[i] for k, v in TYPEN.items()}}},
      "entity": {
       "sensor": {"rest_budget": {"name": "Rest-Budget" if de else "Remaining budget"},

@@ -32,15 +32,22 @@ async def _haupt(hass):
     await hass.async_block_till_done()
     return r["result"]
 
+async def _menue(hass, entry, punkt):
+    """Zahnrad -> Menüpunkt (wie die Bewässerung)."""
+    r = await hass.config_entries.options.async_init(entry.entry_id)
+    assert r["type"] == FlowResultType.MENU, r
+    return await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": punkt})
+
+
 async def _last(hass, entry, name, kennung, typ, daten):
-    r = await hass.config_entries.subentries.async_init((entry.entry_id, "last"), context={"source": "user"})
-    assert r["type"] == FlowResultType.FORM and r["step_id"] == "user"
-    r = await hass.config_entries.subentries.async_configure(r["flow_id"], {"name": name, "kennung": kennung, "typ": typ})
-    if r["type"] == FlowResultType.FORM and r["step_id"] == "user":
+    r = await _menue(hass, entry, "last_neu")
+    assert r["type"] == FlowResultType.FORM and r["step_id"] == "last_neu"
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"name": name, "kennung": kennung, "typ": typ})
+    if r["type"] == FlowResultType.FORM and r["step_id"] == "last_neu":
         return r
-    assert r["step_id"] == "einstellungen", r
+    assert r["step_id"] == "last_einstellungen", r
     # Das Formular hat Abschnitte: Felder verschachtelt abschicken
-    r = await hass.config_entries.subentries.async_configure(
+    r = await hass.config_entries.options.async_configure(
         r["flow_id"], verschachteln(LASTTYPEN[typ], daten))
     await hass.async_block_till_done()
     return r
@@ -80,11 +87,41 @@ async def test_reconfigure_last(hass):
     entry = await _haupt(hass)
     await _last(hass, entry, "Wallbox", "wallbox", "wallbox", WALLBOX)
     sub_id = next(iter(entry.subentries))
-    r = await hass.config_entries.subentries.async_init((entry.entry_id, "last"), context={"source": "reconfigure", "subentry_id": sub_id})
-    assert r["step_id"] == "reconfigure"
-    r = await hass.config_entries.subentries.async_configure(r["flow_id"], verschachteln(
+    r = await _menue(hass, entry, "last_bearbeiten")
+    assert r["step_id"] == "last_bearbeiten"
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"last": sub_id})
+    assert r["step_id"] == "last_daten"
+    r = await hass.config_entries.options.async_configure(r["flow_id"], verschachteln(
         LASTTYPEN["wallbox"], {"name": "Wallbox Garage", **WALLBOX, "nominal_w": 7000}))
-    assert r["type"] == FlowResultType.ABORT and r["reason"] == "reconfigure_successful", r
+    assert r["type"] == FlowResultType.CREATE_ENTRY, r
     await hass.async_block_till_done()
     sub = entry.subentries[sub_id]
     assert sub.title == "Wallbox Garage" and sub.data["nominal_w"] == 7000 and sub.data["kennung"] == "wallbox"
+
+
+async def test_menue_anlage_und_loeschen(hass):
+    """Menü wie die Bewässerung: Anlage einstellen, Lasten löschen (mit
+    Schutz für Voraussetzungen). Keine HA-eigenen Subentry-Knöpfe."""
+    entry = await _haupt(hass)
+    assert entry.supported_subentry_types == {}
+    await _last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", GENERISCH)
+    await _last(hass, entry, "Poolheizung", "poolheizung", "generisch",
+                {**GENERISCH, "voraussetzung": "poolpumpe"})
+    ids = {sub.data["kennung"]: sid for sid, sub in entry.subentries.items()}
+    # Pumpe allein löschen geht nicht: Heizung braucht sie
+    r = await _menue(hass, entry, "lasten_loeschen")
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"lasten": [ids["poolpumpe"]]})
+    assert r["errors"] == {"base": "wird_gebraucht"}
+    r = await hass.config_entries.options.async_configure(
+        r["flow_id"], {"lasten": [ids["poolpumpe"], ids["poolheizung"]]})
+    assert r["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert not entry.subentries
+    assert hass.states.get("sensor.brain_poolpumpe") is None
+    # Anlage einstellen ändert den Hauptentry
+    r = await _menue(hass, entry, "anlage")
+    r = await hass.config_entries.options.async_configure(
+        r["flow_id"], {**HAUPT, "soc": "sensor.anderer_soc"})
+    assert r["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.data["soc"] == "sensor.anderer_soc"
