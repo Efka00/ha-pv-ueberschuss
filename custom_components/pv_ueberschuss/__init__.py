@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.8.0
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -25,6 +25,10 @@ Changelog:
     0.8.0  2026-12-05  Ladeplanung des Autos in der Integration (ladeplan.py,
                        planer.py): ersetzt ev_minsoc_planer (AppDaemon) und
                        automation.ev1_soc_einstellen. PV-Prognose als Quelle.
+    0.9.0  2026-12-05  Wallbox: Akku-Schutz als Regel, Hand-Erkennung an der
+                       go-e, SOC-Schätzung bei Auto offline (wallbox.py,
+                       aktor.py, soc.py). Ersetzt sensor.ev1_soc_effektiv und
+                       die Puffer-Automation.
 """
 
 from __future__ import annotations

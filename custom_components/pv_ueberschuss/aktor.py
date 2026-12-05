@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -27,6 +27,13 @@ Changelog:
     0.5.0  2026-12-05  Wallbox mit Ladeplaner (planer.py): MinSOC/MaxSOC,
                        Hausakku-Gate, Vollladen, Spätschicht kommen aus
                        eigenen Reglern und Vorrängen statt aus Helfern.
+    0.5.1  2026-12-05  Wallbox: Akku-Sperre als Regel in jedem Zyklus (auch
+                       Manuell/Aus und "Brain aktiv" aus), Hand-Erkennung an
+                       der go-e (frc von außen -> Modus Manuell). Anlass:
+                       Laden per App am 05.12. zog den Hausakku leer.
+    0.6.0  2026-12-05  Wallbox: SOC-Schätzung bei Auto offline (soc.py),
+                       Puffer und Schätzfehler im Speicher, Abgleich bei
+                       jeder echten SOC-Meldung.
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -78,6 +85,7 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from . import ladeplan as lp
+from . import soc as sc
 from . import wallbox as wb
 from .eingaben import schalter, text, zahl
 from .lasttypen import BETRIEBSARTEN
@@ -670,6 +678,31 @@ class WallboxAktor(Aktor):
     BEFEHLE
         Je 1 s Abstand, wie in der Automation (go-e über MQTT verschluckt
         sonst Befehle). Ein Lock verhindert, dass sich zwei Läufe mischen.
+
+    AKKU-SCHUTZ (seit 0.5.1)
+        Nach jedem Zyklus wird die Sperre mit wallbox.akku_soll abgeglichen
+        – auch wenn kein Zweig passt (Manuell, Laden per App) und bei
+        "Brain aktiv" aus (async_schuetzen). Geschrieben wird nur bei
+        Abweichung.
+
+    SOC-SCHÄTZUNG (seit 0.6.0)
+        Ist das Feld "zaehler" (eto) gesetzt, ist soc_auto der ROHE SOC des
+        Autos, und die Integration schreibt ihn fort, solange das Auto
+        offline ist (soc.py). Puffer und Schätzfehler liegen in den
+        Aktordaten (Store), Startwerte einmalig aus den alten Helfern.
+        Abgleich bei jeder Änderung des rohen SOC auf einen gültigen Wert –
+        wie die frühere Automation (Trigger mit not_to unavailable).
+
+    HAND-ERKENNUNG (seit 0.5.1)
+        Wechselt frc auf einen Wert, den die Integration nicht befohlen hat,
+        während das Auto steckt (App, Karte), geht der Modus auf Manuell –
+        wie bei den anderen Lasten. Dann funkt die Integration nicht
+        dazwischen, der Akku bleibt über den Akku-Schutz gesperrt, und um
+        die Reset-Zeit geht es zurück auf Automatik.
+        Erkannt über Soll/Ist statt Context: Die go-e meldet ihren Zustand
+        über MQTT zurück, der Context eines eigenen Befehls geht dabei
+        verloren. Steckt das Auto nicht, zählt ein Wechsel nicht (falls die
+        go-e frc beim Abstecken selbst zurücksetzt).
     """
 
     immer_abgleichen = True
@@ -683,6 +716,8 @@ class WallboxAktor(Aktor):
         self._abmelden: list[CALLBACK_TYPE] = []
         self._phase_seit: dict[int, datetime | None] = {1: None, 3: None}
         self.planer = Ladeplaner(hass, brain, last)
+        # Zuletzt befohlener frc-Wert (Hand-Erkennung über Soll/Ist)
+        self._frc_soll: str | None = None
 
     # -- Zustand ----------------------------------------------------------------
 
@@ -725,6 +760,86 @@ class WallboxAktor(Aktor):
             return wb.VOLL_MINSOC
         return self.grenzen()[0]
 
+    # -- SOC (mit Schätzung) ----------------------------------------------------
+
+    @property
+    def _schaetzt(self) -> bool:
+        return bool(self.last.daten.get("zaehler"))
+
+    def _faktor(self) -> float:
+        wert = self._regler("kwh_pro_prozent")
+        return float(wert) if wert else 0.854
+
+    def _puffer(self) -> sc.Puffer:
+        d = self._daten
+        return sc.Puffer(d.get("soc_puffer"), d.get("soc_zaehler"))
+
+    def soc(self) -> tuple[float | None, bool]:
+        """(SOC, geschätzt?) – ohne Zähler der Wert von soc_auto."""
+        echt = self._wert("soc_auto")
+        if not self._schaetzt:
+            return echt, False
+        return sc.effektiv(echt, self._puffer(), self._wert("zaehler"), self._faktor())
+
+    @property
+    def soc_effektiv(self) -> float | None:
+        return self.soc()[0]
+
+    @property
+    def soc_geschaetzt(self) -> bool | None:
+        wert, geschaetzt = self.soc()
+        return None if wert is None else geschaetzt
+
+    @property
+    def soc_schaetzfehler(self) -> float | None:
+        return self._daten.get("soc_fehler")
+
+    @property
+    def ladebedarf(self) -> float | None:
+        """kWh am Zähler bis zum wirksamen Netz-Boden (sensor.ev1_ladebedarf)."""
+        return sc.ladebedarf(self.soc_effektiv, self.minsoc_ev_wirksam, self._faktor())
+
+    def _abgleich(self, echt: float) -> None:
+        zaehler = self._wert("zaehler")
+        if zaehler is None or zaehler <= 0:
+            return
+        neu, fehler = sc.abgleich(echt, self._puffer(), zaehler, self._faktor())
+        d = self._daten
+        d["soc_puffer"], d["soc_zaehler"] = neu.soc, neu.zaehler
+        if fehler is not None:
+            d["soc_fehler"] = fehler
+            _LOGGER.info("%s: SOC-Schätzfehler %+.1f %%", self.last.kennung, fehler)
+        self.brain.speichern()
+
+    @callback
+    def _soc_gemeldet(self, event: Event[EventStateChangedData]) -> None:
+        alt, neu = event.data["old_state"], event.data["new_state"]
+        echt = zahl(neu.state) if neu is not None else None
+        if echt is None or echt < 0 or (alt is not None and alt.state == neu.state):
+            return
+        self._abgleich(echt)
+
+    def _soc_starten(self) -> None:
+        """Startwerte einmalig aus den Helfern der alten Automation, sonst
+        mit dem aktuellen echten SOC füllen."""
+        from .const import ALT_SCHAETZFEHLER, ALT_SOC_PUFFER, ALT_ZAEHLER_PUFFER
+        d = self._daten
+        if not d.get("soc_init"):
+            d["soc_init"] = True
+            for schluessel, eid in (("soc_puffer", ALT_SOC_PUFFER),
+                                    ("soc_zaehler", ALT_ZAEHLER_PUFFER),
+                                    ("soc_fehler", ALT_SCHAETZFEHLER)):
+                z = self.hass.states.get(eid)
+                wert = zahl(z.state if z else None)
+                if wert is not None:
+                    d[schluessel] = wert
+            self.brain.speichern()
+        echt = self._wert("soc_auto")
+        if not self._puffer().gefuellt and echt is not None and echt >= 0:
+            self._abgleich(echt)
+        self._abmelden.append(async_track_state_change_event(
+            self.hass, [self.last.daten["soc_auto"]], self._soc_gemeldet))
+
     def _wert(self, feld: str, umwandeln: Any = zahl) -> Any:
         eid = self.last.daten.get(feld)
         z = self.hass.states.get(eid) if eid else None
@@ -745,6 +860,13 @@ class WallboxAktor(Aktor):
             self.brain.speichern()
         alt = self.hass.states.get(ALT_EV_FREIGABE)
         self._freigabe = bool(alt and alt.state == STATE_ON) or bool(d.get("pv_frei"))
+        frc = self.last.daten.get("frc")
+        z = self.hass.states.get(frc) if frc else None
+        # Was beim Start an der go-e steht, gilt als gewollt
+        self._frc_soll = z.state if z is not None else None
+        if frc:
+            self._abmelden.append(async_track_state_change_event(
+                self.hass, [frc], self._frc_geaendert))
         ausloeser = [self.last.daten.get(f) for f in ("steckt", "auto_status")]
         ausloeser = [e for e in ausloeser if e]
         if ausloeser:
@@ -756,6 +878,8 @@ class WallboxAktor(Aktor):
         self._abmelden.append(async_track_time_change(
             self.hass, self._reset, hour=t.hour, minute=t.minute, second=t.second))
         self.planer.async_start()
+        if self._schaetzt and self.last.daten.get("soc_auto"):
+            self._soc_starten()
 
     @callback
     def async_stop(self) -> None:
@@ -766,6 +890,23 @@ class WallboxAktor(Aktor):
     @callback
     def _anstossen(self, _event: Any) -> None:
         self.brain.anstossen()
+
+    @callback
+    def _frc_geaendert(self, event: Event[EventStateChangedData]) -> None:
+        alt, neu = event.data["old_state"], event.data["new_state"]
+        if (alt is None or neu is None or alt.state in _UNGUELTIG
+                or neu.state in _UNGUELTIG or alt.state == neu.state):
+            return
+        if neu.state == self._frc_soll:
+            return                      # eigener Befehl
+        if self._wert("steckt", schalter) is not True:
+            return
+        modus = self.brain.modus(self.last)
+        if modus in (wb.AUTOMATIK, wb.AUS):
+            _LOGGER.warning("%s: Handeingriff an der go-e (frc %s -> %s), Modus -> Manuell",
+                            self.last.kennung, alt.state, neu.state)
+            self._frc_soll = neu.state
+            self.brain.regler_setzen(self.last, "modus", wb.MANUELL)
 
     @callback
     def _reset(self, _jetzt: Any) -> None:
@@ -794,7 +935,7 @@ class WallboxAktor(Aktor):
             brain_frei=self._freigabe,
             gesteckt=self._wert("steckt", schalter),
             laedt=self._wert("auto_status", text) == wb.STATUS_LAEDT,
-            soc=self._wert("soc_auto"),
+            soc=self.soc_effektiv,
             minsoc_ev=minsoc_ev,
             maxsoc_ev=maxsoc_ev,
             vollladen=vollladen,
@@ -823,15 +964,42 @@ class WallboxAktor(Aktor):
                 self._daten["pv_frei"] = pv
                 self.brain.speichern()
             plan = wb.entscheiden(replace(e, pv_frei=pv))
-            if plan is None:
-                return
-            _LOGGER.info("%s: %s (%s -> %s)", self.last.kennung, plan.zweig,
-                         e.merker, plan.merker)
-            if plan.merker != e.merker:
-                self._daten["merker"] = plan.merker
-                self.brain.speichern()
-                self.brain.anstossen_spaeter()
-            await self._ausfuehren(plan.befehle)
+            if plan is not None:
+                _LOGGER.info("%s: %s (%s -> %s)", self.last.kennung, plan.zweig,
+                             e.merker, plan.merker)
+                if plan.merker != e.merker:
+                    self._daten["merker"] = plan.merker
+                    self.brain.speichern()
+                    self.brain.anstossen_spaeter()
+                await self._ausfuehren(plan.befehle)
+            await self._akku_pruefen()
+
+    async def async_schuetzen(self) -> None:
+        """Bei "Brain aktiv" aus: nur der Akku-Schutz (Geräteschutz)."""
+        if self._lock.locked():
+            return
+        async with self._lock:
+            await self._akku_pruefen()
+
+    async def _akku_pruefen(self) -> None:
+        """Sperre mit der Regel abgleichen (wallbox.akku_soll), nur bei
+        Abweichung schreiben. Kostal nicht lesbar -> nichts tun."""
+        d = self.last.daten
+        if not d.get("akku_sperre"):
+            return
+        soll = wb.akku_soll(self._daten.get("merker", wb.AUTOAUS),
+                            self._wert("auto_status", text) == wb.STATUS_LAEDT,
+                            self.brain.modus(self.last) or wb.AUTOMATIK)
+        if soll is None:
+            return
+        watt = float(d.get("akku_sperre_laden" if soll == "laden" else "akku_sperre_normal")
+                     or (15000 if soll == "laden" else 50))
+        ist = self._wert("akku_sperre")
+        if ist is None or abs(ist - watt) < 1:
+            return
+        _LOGGER.info("%s: Akku-Sperre %s (%.0f -> %.0f W)", self.last.kennung,
+                     soll, ist, watt)
+        await self._dienst("number", "set_value", d["akku_sperre"], value=watt)
 
     async def _ausfuehren(self, befehle: list[tuple[str, object]]) -> None:
         d = self.last.daten
@@ -839,6 +1007,8 @@ class WallboxAktor(Aktor):
             if i:
                 await asyncio.sleep(self.PAUSE_S)
             if was in ("frc", "psm"):
+                if was == "frc":
+                    self._frc_soll = str(wert)   # vor dem Befehl: Echo ist "eigen"
                 await self._dienst("select", "select_option", d[was], option=wert)
             elif was == "amp":
                 await self._dienst("number", "set_value", d["amp"], value=wert)

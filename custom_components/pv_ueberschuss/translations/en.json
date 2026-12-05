@@ -127,6 +127,7 @@
               "auto_status": "go-e: car state",
               "steckt": "Car plugged in",
               "soc_auto": "Car state of charge",
+              "zaehler": "Charge counter (lifetime)",
               "freigabe": "Release boolean",
               "leistung": "Power sensor",
               "nominal_w": "Nominal power"
@@ -141,7 +142,8 @@
               "acs": "On = charging locked.",
               "auto_status": "Shows 'Charging' while charging.",
               "steckt": "Off = load blocked.",
-              "soc_auto": "In %. Preferably the estimated value when the car is offline.",
+              "soc_auto": "In %, as reported by the car. With the charge counter set, the integration estimates it while the car is offline.",
+              "zaehler": "Lifetime counter in Wh (eto), not the session counter. Empty = no estimation.",
               "freigabe": "Only for loads still switched by an automation.",
               "leistung": "Actual draw (W). Empty = nominal power while released.",
               "nominal_w": "Typical draw; reserved when switching on."
@@ -305,6 +307,7 @@
               "auto_status": "go-e: car state",
               "steckt": "Car plugged in",
               "soc_auto": "Car state of charge",
+              "zaehler": "Charge counter (lifetime)",
               "freigabe": "Release boolean",
               "leistung": "Power sensor",
               "nominal_w": "Nominal power"
@@ -319,7 +322,8 @@
               "acs": "On = charging locked.",
               "auto_status": "Shows 'Charging' while charging.",
               "steckt": "Off = load blocked.",
-              "soc_auto": "In %. Preferably the estimated value when the car is offline.",
+              "soc_auto": "In %, as reported by the car. With the charge counter set, the integration estimates it while the car is offline.",
+              "zaehler": "Lifetime counter in Wh (eto), not the session counter. Empty = no estimation.",
               "freigabe": "Only for loads still switched by an automation.",
               "leistung": "Actual draw (W). Empty = nominal power while released.",
               "nominal_w": "Typical draw; reserved when switching on."
@@ -538,6 +542,15 @@
       },
       "minsoc_ev_wirksam": {
         "name": "Car min SOC (effective)"
+      },
+      "soc_effektiv": {
+        "name": "SOC (effective)"
+      },
+      "soc_schaetzfehler": {
+        "name": "SOC estimation error"
+      },
+      "ladebedarf": {
+        "name": "Energy to target"
       }
     },
     "switch": {
@@ -623,6 +636,9 @@
       },
       "pv_nachmittag": {
         "name": "Afternoon PV enough from"
+      },
+      "kwh_pro_prozent": {
+        "name": "kWh per %"
       }
     },
     "select": {
@@ -642,6 +658,9 @@
       },
       "spaetschicht": {
         "name": "Late shift today"
+      },
+      "soc_geschaetzt": {
+        "name": "SOC estimated"
       }
     }
   },

@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.4.0
+Version 0.4.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -9,6 +9,7 @@ Changelog:
                        übernimmt (Pool-Laufzeit, Klima-Betriebsart).
     0.3.0  2026-12-05  Wallbox: Lademerker, PV-Freigabe, Brain-Freigabe.
     0.4.0  2026-12-05  PV-Prognose als Quellen (Ladeplan, später Hausakku).
+    0.4.1  2026-12-05  Startwerte der SOC-Schätzung (Puffer, Schätzfehler).
 """
 
 from __future__ import annotations
@@ -128,3 +129,6 @@ ALT_KLIMA_BETRIEBSART = "input_select.klimaanlagen_vorwahl"
 ALT_EV_LADEMERKER = "input_select.ev1_lademerker"
 ALT_EV_PV_FREI = "input_boolean.pv_vorhanden_ev1"
 ALT_EV_FREIGABE = "input_boolean.freigabe_ev1"
+ALT_SOC_PUFFER = "input_number.ev1_soc_puffer"
+ALT_ZAEHLER_PUFFER = "input_number.ev1_zaehlerstand_puffer"
+ALT_SCHAETZFEHLER = "input_number.ev1_soc_schaetzfehler"

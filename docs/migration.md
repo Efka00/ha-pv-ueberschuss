@@ -281,3 +281,52 @@ bis sie abgeschaltet sind – sie stören die Wallbox nicht mehr.
 7. Dashboard „Photovoltaik“ auf die neuen Entities umstellen.
 8. Später: die abgelösten Helfer, `binary_sensor.ev1_wintermonat`,
    die Automation und die App löschen.
+
+# Wallbox: Akku-Schutz und Hand-Erkennung (0.9.0)
+
+Anlass 05.12.2026, 10:48: Das Auto wurde per go-e-App geladen (6,7 kW), die
+Integration stand auf Automatik. Kein Zweig passte, die Kostal-Sperre blieb
+auf 50 W – der Hausakku lief von 51 auf 10 % leer.
+
+* **Akku-Schutz als Regel** (entschieden 05.12.2026): Lädt das Auto, ist der
+  Hausakku gesperrt – außer beim PV-Laden in Automatik (kleine Leistung,
+  ein kurzer Akku-Anteil bei einer Wolke ist gewollt) und in der
+  Spätschicht (PVmitSpeicher). Gilt in Automatik, Manuell und Aus, auch bei
+  „Brain aktiv“ aus. Nur „Deaktiviert“ fasst die Sperre nicht an.
+* **Hand-Erkennung:** Startet jemand das Laden per App oder Karte (frc
+  ändert sich, ohne dass die Integration es befohlen hat, Auto steckt),
+  geht der Modus auf Manuell. Zurück auf Automatik zur Reset-Zeit (00:06)
+  oder von Hand.
+
+Keine Migration nötig.
+
+# Wallbox: SOC-Schätzung bei Auto offline (0.9.0)
+
+Ersetzt `sensor.ev1_soc_effektiv` (Template), `binary_sensor.ev1_soc_geschaetzt`,
+`sensor.ev1_ladebedarf` und `automation.ev1_soc_puffer_schreiben_fallback_bei_auto_offline`.
+Rechnung unverändert: letzter echter SOC + seither am Lebensdauerzähler (eto)
+geladene kWh / kWh je %. Leerer Puffer, Zählerreset oder fehlender Zähler
+ergeben keinen Wert – die Wallbox lädt dann nicht bzw. stoppt.
+
+| Früher | Jetzt (Wallbox) | Startwert |
+|---|---|---|
+| `sensor.ev1_soc_effektiv` | `sensor.brain_wallbox_soc_effektiv` | – |
+| `binary_sensor.ev1_soc_geschaetzt` | `binary_sensor.brain_wallbox_soc_geschaetzt` | – |
+| `sensor.ev1_ladebedarf` | `sensor.brain_wallbox_ladebedarf` | – |
+| `input_number.ev1_kwh_pro_prozent` | `number.brain_wallbox_kwh_pro_prozent` | aus dem Helfer |
+| `input_number.ev1_soc_schaetzfehler` | `sensor.brain_wallbox_soc_schaetzfehler` | aus dem Helfer |
+| `input_number.ev1_soc_puffer` / `ev1_zaehlerstand_puffer` | im Speicher der Integration | aus den Helfern |
+
+**Gefahrlos einspielbar:** Ohne eingetragenen Ladezähler nimmt die Wallbox
+den Ladestand wie bisher direkt (heute das Template, das selbst schätzt).
+
+## Ablauf
+
+1. Update installieren, HA neu starten, F5.
+2. Zahnrad → Last bearbeiten → Wallbox → Gerät: „Ladestand des Autos“ auf
+   den rohen SOC (`sensor.ev3_ev_battery_level`), „Ladezähler“ auf
+   `sensor.go_echarger_208116_eto`.
+3. Prüfen: `sensor.brain_wallbox_soc_effektiv` = `sensor.ev1_soc_effektiv`.
+4. Dashboard auf die neuen Entities umstellen.
+5. Puffer-Automation deaktivieren; später Template, Ladebedarf-Template und
+   die vier Helfer löschen.

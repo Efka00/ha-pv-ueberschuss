@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.6.0
+Version 0.6.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -39,6 +39,9 @@ Changelog:
                        Octopus-Nacht, Spätschicht-Master und alle Planwerte
                        sind eigene Regler statt Helfer. Abschnitt "ladeplan"
                        (Kalender, Nachtfenster). Regler.icon/.konfig.
+    0.6.1  2026-12-05  SOC-Schätzung bei Auto offline: Feld "zaehler" (eto),
+                       Regler kWh je %, Sensoren SOC effektiv, Schätzfehler,
+                       Ladebedarf, SOC geschätzt.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -315,6 +318,10 @@ WALLBOX_ZUSATZ: tuple[Regler, ...] = (
     _prozent("plan_srb_min", 60),
     _prozent("plan_srb_max", 70),
     _prozent("plan_srb_we", 40),
+    # SOC-Schätzung: kWh am Zähler je %-Punkt (gemessen 01./02.12.2026)
+    Regler("kwh_pro_prozent", REGLER_ZAHL, "", 0.854, minimum=0.3, maximum=2.0,
+           schritt=0.001, einheit="kWh/%", alt_entity="input_number.ev1_kwh_pro_prozent",
+           konfig=True, icon="mdi:battery-sync"),
     # PV-Schwellen
     _kwh("pv_wenig", 8),
     _kwh("pv_viel", 25),
@@ -387,7 +394,11 @@ GOE: tuple[Feld, ...] = (
     Feld("amp", ART_ENTITY, ("number",)),        # Ladestrom
     Feld("acs", ART_ENTITY, ("switch",)),        # Zugangskontrolle
     Feld("auto_status", ART_ENTITY, ("sensor",)),  # "Charging", "Complete", ...
-    Feld("soc_auto", ART_ENTITY, ("sensor",)),   # SOC des Autos (effektiv)
+    Feld("soc_auto", ART_ENTITY, ("sensor",)),   # SOC des Autos
+    # Lebensdauerzähler der Wallbox (eto, Wh). Gesetzt = die Integration
+    # schätzt den SOC, wenn das Auto offline ist (soc.py). Leer = soc_auto
+    # wird direkt genommen (z. B. ein Template, das selbst schätzt).
+    Feld("zaehler", ART_ENTITY, ("sensor",), pflicht=False),
     # Akku-Inhalt + restliche PV-Prognose heute (kWh), für die Spätschicht
     Feld("restenergie", ART_ENTITY, ("sensor",), pflicht=False),
     # Hausakku beim Netz-Pflichtladen sperren (Kostal "min home consumption")
@@ -459,7 +470,7 @@ LASTTYPEN: dict[str, LastTyp] = {
 
 # Anzeige-Sensoren der Ladeplanung (sensor.brain_<kennung>_<schluessel>)
 WALLBOX_SENSOREN = ("schicht_heute", "schicht_morgen", "nachtziel", "minsoc_wirksam",
-                    "minsoc_ev_wirksam")
+                    "minsoc_ev_wirksam", "soc_effektiv", "soc_schaetzfehler", "ladebedarf")
 
 
 def alle_regler(typ: LastTyp) -> tuple[Regler, ...]:
@@ -477,7 +488,8 @@ GRUPPEN: dict[str, tuple[bool, tuple[str, ...]]] = {
     # name: (zugeklappt, Felder)
     "geraet": (False, (
         "schalter", "klima", "nur_kuehlen", "frc", "psm", "amp", "acs",
-        "auto_status", "steckt", "soc_auto", "freigabe", "leistung", "nominal_w")),
+        "auto_status", "steckt", "soc_auto", "zaehler", "freigabe", "leistung",
+        "nominal_w")),
     "zuteilung": (False, (
         "modus", "modus_an", "ein", "aus", "minsoc", "voraussetzung", "gierig",
         "abwurf_verzoegerung", "startzeit", "min_tagesmax")),
@@ -581,6 +593,7 @@ def entity_ids(kennung: str, typ: LastTyp) -> dict[str, str]:
         for s in WALLBOX_SENSOREN:
             ids[s] = f"sensor.brain_{kennung}_{s}"
         ids["spaetschicht"] = f"binary_sensor.brain_{kennung}_spaetschicht"
+        ids["soc_geschaetzt"] = f"binary_sensor.brain_{kennung}_soc_geschaetzt"
     if typ.quota:
         ids["laufzeit_heute"] = f"sensor.brain_{kennung}_laufzeit_heute"
         ids["quota_soll"] = f"sensor.brain_{kennung}_quota_soll"

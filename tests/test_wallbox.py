@@ -177,3 +177,32 @@ class Ampere(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AkkuSchutz(unittest.TestCase):
+    """Fallstrick 05.12.2026: Laden per App zog den Hausakku von 51 auf 10 %
+    leer – die Sperre hing nur am Zweig "MinSOC nicht erreicht"."""
+
+    def test_externes_laden_sperrt(self):
+        self.assertEqual(W.akku_soll(W.AUTOAUS, True, "Automatik"), "laden")
+        self.assertEqual(W.akku_soll(W.PVSTOP, True, "Automatik"), "laden")
+
+    def test_manuell_und_aus_sperren(self):
+        for modus in ("Manuell", "Aus"):
+            self.assertEqual(W.akku_soll(W.AUTOAUS, True, modus), "laden", modus)
+            # Alter PV-Merker zählt in Manuell nicht: keine PV-Regelung mehr
+            self.assertEqual(W.akku_soll(W.PVSTART, True, modus), "laden", modus)
+
+    def test_pv_laden_darf_akku_nutzen(self):
+        self.assertEqual(W.akku_soll(W.PVSTART, True, "Automatik"), "normal")
+        self.assertEqual(W.akku_soll(W.PVMITSPEICHER, True, "Automatik"), "normal")
+
+    def test_pflichtladen_sperrt_schon_vor_charging(self):
+        self.assertEqual(W.akku_soll(W.MINSOC, False, "Automatik"), "laden")
+
+    def test_kein_laden_frei(self):
+        self.assertEqual(W.akku_soll(W.AUTOAUS, False, "Automatik"), "normal")
+        self.assertEqual(W.akku_soll(W.AUTOAUS, False, "Manuell"), "normal")
+
+    def test_deaktiviert_fasst_nichts_an(self):
+        self.assertIsNone(W.akku_soll(W.AUTOAUS, True, "Deaktiviert"))

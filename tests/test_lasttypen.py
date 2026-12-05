@@ -205,7 +205,7 @@ class Wallbox(unittest.TestCase):
                     "winter_boden": 50, "plan_frei": 35, "plan_frueh": 50,
                     "plan_spaet_min": 40, "plan_spaet_max": 55, "plan_srb_min": 60,
                     "plan_srb_max": 70, "plan_srb_we": 40, "pv_wenig": 8, "pv_viel": 25,
-                    "pv_nachmittag": 20}
+                    "pv_nachmittag": 20, "kwh_pro_prozent": 0.854}
         self.assertEqual(werte, erwartet)
 
     def test_planwerte_wie_ladeplan(self):

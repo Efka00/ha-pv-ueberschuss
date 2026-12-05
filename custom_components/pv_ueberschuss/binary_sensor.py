@@ -1,6 +1,6 @@
 """Diagnose: fehlen Eingänge?
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  binary_sensor.brain_eingaenge_fehlen.
@@ -8,6 +8,8 @@ Changelog:
                        binary_sensor.poolpumpe_quota_fallback).
     0.3.0  2026-12-05  Wallbox: Spätschicht heute (ersetzt das vom Planer
                        geschaltete input_boolean.ev1_spatschichtmodus).
+    0.4.0  2026-12-05  Wallbox: SOC geschätzt (ersetzt binary_sensor.ev1_soc_
+                       geschaetzt).
 
 WARUM
     Im Altsystem fiel ein fehlender Eingang nirgends auf – der Default griff
@@ -44,7 +46,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
             async_add_entities(nur_freie(hass, [QuotaFallback(brain, last)]),
                                config_subentry_id=last.subentry_id)
         if last.typ.aktor == "wallbox":
-            async_add_entities(nur_freie(hass, [Spaetschicht(brain, last)]),
+            async_add_entities(nur_freie(hass, [Spaetschicht(brain, last),
+                                                SocGeschaetzt(brain, last)]),
                                config_subentry_id=last.subentry_id)
 
 
@@ -95,3 +98,16 @@ class Spaetschicht(LastEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         planer = getattr(self.brain.aktoren[self.last.kennung], "planer", None)
         return None if planer is None else planer.spaetschicht()
+
+
+class SocGeschaetzt(LastEntity, BinarySensorEntity):
+    """An = das Auto ist offline, der SOC wird fortgeschrieben."""
+
+    _attr_icon = "mdi:battery-unknown"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "soc_geschaetzt")
+
+    @property
+    def is_on(self) -> bool | None:
+        return getattr(self.brain.aktoren[self.last.kennung], "soc_geschaetzt", None)

@@ -127,6 +127,7 @@
               "auto_status": "go-e: Ladestatus",
               "steckt": "Auto angesteckt",
               "soc_auto": "Ladestand des Autos",
+              "zaehler": "Ladezähler (Lebensdauer)",
               "freigabe": "Freigabe-Schalter",
               "leistung": "Leistungssensor",
               "nominal_w": "Nennleistung"
@@ -141,7 +142,8 @@
               "acs": "An = Laden gesperrt, bis die Integration freigibt.",
               "auto_status": "Zeigt „Charging“, solange das Auto Strom zieht.",
               "steckt": "Binärsensor der Wallbox. Aus = Last gesperrt („Auto abgesteckt“).",
-              "soc_auto": "In %. Am besten der effektive Wert mit Schätzung, falls das Auto offline ist (sensor.ev1_soc_effektiv).",
+              "soc_auto": "In %, so wie das Auto ihn meldet (z. B. sensor.ev3_ev_battery_level). Ist der Ladezähler eingetragen, schätzt die Integration den Wert, solange das Auto offline ist.",
+              "zaehler": "Gesamtzähler der Wallbox in Wh, z. B. sensor.go_echarger_208116_eto – nicht der Sessionzähler, der beim Anstecken zurückgesetzt wird. Damit schreibt die Integration den SOC fort, wenn das Auto offline ist: letzter echter SOC + geladene kWh / kWh je %. Leer = keine Schätzung.",
               "freigabe": "Nur für Lasten, die noch eine Automation schaltet: Hier schreibt die Integration „frei“ (an) oder „gesperrt“ (aus).",
               "leistung": "Was das Gerät gerade zieht (W). Leer = die Integration rechnet mit der Nennleistung, solange freigegeben.",
               "nominal_w": "Typischer Verbrauch im Betrieb. So viel Überschuss reserviert die Integration beim Einschalten."
@@ -311,6 +313,7 @@
               "auto_status": "go-e: Ladestatus",
               "steckt": "Auto angesteckt",
               "soc_auto": "Ladestand des Autos",
+              "zaehler": "Ladezähler (Lebensdauer)",
               "freigabe": "Freigabe-Schalter",
               "leistung": "Leistungssensor",
               "nominal_w": "Nennleistung"
@@ -325,7 +328,8 @@
               "acs": "An = Laden gesperrt, bis die Integration freigibt.",
               "auto_status": "Zeigt „Charging“, solange das Auto Strom zieht.",
               "steckt": "Binärsensor der Wallbox. Aus = Last gesperrt („Auto abgesteckt“).",
-              "soc_auto": "In %. Am besten der effektive Wert mit Schätzung, falls das Auto offline ist (sensor.ev1_soc_effektiv).",
+              "soc_auto": "In %, so wie das Auto ihn meldet (z. B. sensor.ev3_ev_battery_level). Ist der Ladezähler eingetragen, schätzt die Integration den Wert, solange das Auto offline ist.",
+              "zaehler": "Gesamtzähler der Wallbox in Wh, z. B. sensor.go_echarger_208116_eto – nicht der Sessionzähler, der beim Anstecken zurückgesetzt wird. Damit schreibt die Integration den SOC fort, wenn das Auto offline ist: letzter echter SOC + geladene kWh / kWh je %. Leer = keine Schätzung.",
               "freigabe": "Nur für Lasten, die noch eine Automation schaltet: Hier schreibt die Integration „frei“ (an) oder „gesperrt“ (aus).",
               "leistung": "Was das Gerät gerade zieht (W). Leer = die Integration rechnet mit der Nennleistung, solange freigegeben.",
               "nominal_w": "Typischer Verbrauch im Betrieb. So viel Überschuss reserviert die Integration beim Einschalten."
@@ -550,6 +554,15 @@
       },
       "minsoc_ev_wirksam": {
         "name": "MinSOC Auto wirksam"
+      },
+      "soc_effektiv": {
+        "name": "SOC effektiv"
+      },
+      "soc_schaetzfehler": {
+        "name": "SOC-Schätzfehler"
+      },
+      "ladebedarf": {
+        "name": "Ladebedarf bis Ziel"
       }
     },
     "switch": {
@@ -635,6 +648,9 @@
       },
       "pv_nachmittag": {
         "name": "PV nachmittags genug ab"
+      },
+      "kwh_pro_prozent": {
+        "name": "kWh je %"
       }
     },
     "select": {
@@ -654,6 +670,9 @@
       },
       "spaetschicht": {
         "name": "Spätschicht heute"
+      },
+      "soc_geschaetzt": {
+        "name": "SOC geschätzt"
       }
     }
   },

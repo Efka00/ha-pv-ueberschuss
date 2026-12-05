@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -15,6 +15,9 @@ Changelog:
                        MinSOC Hausakku wirksam (ersetzen input_text.ev1_
                        schicht_heute/_morgen und input_number.ev1_minsoc_
                        geplant).
+    0.6.0  2026-12-05  Wallbox: SOC effektiv, Schätzfehler, Ladebedarf
+                       (ersetzen sensor.ev1_soc_effektiv, input_number.ev1_
+                       soc_schaetzfehler, sensor.ev1_ladebedarf).
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -40,7 +43,14 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfPower, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfElectricCurrent,
+    UnitOfEnergy,
+    UnitOfPower,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -75,7 +85,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                          SchichtSensor(brain, last, "schicht_heute"),
                          SchichtSensor(brain, last, "schicht_morgen"),
                          NachtzielSensor(brain, last), MinsocWirksamSensor(brain, last),
-                         MinsocEvWirksamSensor(brain, last)]
+                         MinsocEvWirksamSensor(brain, last),
+                         SocEffektivSensor(brain, last), SchaetzfehlerSensor(brain, last),
+                         LadebedarfSensor(brain, last)]
         async_add_entities(nur_freie(hass, entities),
                            config_subentry_id=last.subentry_id)
 
@@ -390,3 +402,53 @@ class MinsocEvWirksamSensor(_PlanSensor):
     @property
     def native_value(self) -> float | None:
         return getattr(self.brain.aktoren[self.last.kennung], "minsoc_ev_wirksam", None)
+
+
+# ---- Wallbox: SOC mit Schätzung ------------------------------------------------------
+
+class _AktorWert(LastEntity, SensorEntity):
+    """Wert einer Aktor-Eigenschaft (fehlt im Übergang -> unbekannt)."""
+
+    _eigenschaft = ""
+
+    @property
+    def native_value(self) -> float | None:
+        return getattr(self.brain.aktoren[self.last.kennung], self._eigenschaft, None)
+
+
+class SocEffektivSensor(_AktorWert):
+    """SOC des Autos, bei offline geschätzt (ersetzt sensor.ev1_soc_effektiv).
+    Nach diesem Wert entscheidet die Wallbox. Kein Wert = sichere Richtung."""
+
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _eigenschaft = "soc_effektiv"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "soc_effektiv")
+
+
+class SchaetzfehlerSensor(_AktorWert):
+    """Echter SOC − Schätzung beim letzten Abgleich (> 1 kWh geflossen).
+    Positiv = Schätzung zu niedrig -> kWh je % senken."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:delta"
+    _eigenschaft = "soc_schaetzfehler"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "soc_schaetzfehler")
+
+
+class LadebedarfSensor(_AktorWert):
+    """kWh am Zähler bis zum wirksamen Netz-Boden (ersetzt sensor.ev1_ladebedarf)."""
+
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:battery-arrow-up"
+    _eigenschaft = "ladebedarf"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "ladebedarf")

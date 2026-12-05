@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.7.0
+Version 0.7.1
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -15,6 +15,7 @@ Changelog:
                        Restenergie richtig beschrieben.
     0.7.0  2026-12-05  Ladeplan der Wallbox: Prognose-Quellen, Abschnitt
                        „Ladeplan“, Regler und Sensoren des Planers.
+    0.7.1  2026-12-05  SOC-Schätzung: Feld Ladezähler, Regler, Sensoren.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -88,8 +89,11 @@ L = {
  "steckt": ("Auto angesteckt", "Car plugged in",
    "Binärsensor der Wallbox. Aus = Last gesperrt („Auto abgesteckt“).", "Off = load blocked."),
  "soc_auto": ("Ladestand des Autos", "Car state of charge",
-   "In %. Am besten der effektive Wert mit Schätzung, falls das Auto offline ist (sensor.ev1_soc_effektiv).",
-   "In %. Preferably the estimated value when the car is offline."),
+   "In %, so wie das Auto ihn meldet (z. B. sensor.ev3_ev_battery_level). Ist der Ladezähler eingetragen, schätzt die Integration den Wert, solange das Auto offline ist.",
+   "In %, as reported by the car. With the charge counter set, the integration estimates it while the car is offline."),
+ "zaehler": ("Ladezähler (Lebensdauer)", "Charge counter (lifetime)",
+   "Gesamtzähler der Wallbox in Wh, z. B. sensor.go_echarger_208116_eto – nicht der Sessionzähler, der beim Anstecken zurückgesetzt wird. Damit schreibt die Integration den SOC fort, wenn das Auto offline ist: letzter echter SOC + geladene kWh / kWh je %. Leer = keine Schätzung.",
+   "Lifetime counter in Wh (eto), not the session counter. Empty = no estimation."),
  "freigabe": ("Freigabe-Schalter", "Release boolean",
    "Nur für Lasten, die noch eine Automation schaltet: Hier schreibt die Integration „frei“ (an) oder „gesperrt“ (aus).",
    "Only for loads still switched by an automation."),
@@ -235,6 +239,7 @@ ZAHL_REGLER = {
  "pv_wenig": ("PV vormittags wenig bis", "Morning PV low up to"),
  "pv_viel": ("PV vormittags viel ab", "Morning PV high from"),
  "pv_nachmittag": ("PV nachmittags genug ab", "Afternoon PV enough from"),
+ "kwh_pro_prozent": ("kWh je %", "kWh per %"),
 }
 SCHALTER_REGLER = {
  "vollladen": ("Vollladen", "Charge to full"),
@@ -336,7 +341,10 @@ def bau(i):
                  "schicht_morgen": {"name": "Schicht morgen" if de else "Shift tomorrow", "state": SCHICHT[i]},
                  "nachtziel": {"name": "Nachtziel" if de else "Night target"},
                  "minsoc_wirksam": {"name": "MinSOC Hausakku wirksam" if de else "Home battery min SOC (effective)"},
-                 "minsoc_ev_wirksam": {"name": "MinSOC Auto wirksam" if de else "Car min SOC (effective)"}},
+                 "minsoc_ev_wirksam": {"name": "MinSOC Auto wirksam" if de else "Car min SOC (effective)"},
+                 "soc_effektiv": {"name": "SOC effektiv" if de else "SOC (effective)"},
+                 "soc_schaetzfehler": {"name": "SOC-Schätzfehler" if de else "SOC estimation error"},
+                 "ladebedarf": {"name": "Ladebedarf bis Ziel" if de else "Energy to target"}},
       "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
                  "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
                  "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"},
@@ -351,7 +359,8 @@ def bau(i):
                  "klima_betriebsart": {"name": "Klima-Betriebsart" if de else "Air conditioning mode"}},
       "binary_sensor": {"eingaenge": {"name": "Eingänge fehlen" if de else "Inputs missing"},
                         "quota_fallback": {"name": "Quota-Fallback" if de else "Quota fallback"},
-                        "spaetschicht": {"name": "Spätschicht heute" if de else "Late shift today"}}},
+                        "spaetschicht": {"name": "Spätschicht heute" if de else "Late shift today"},
+                        "soc_geschaetzt": {"name": "SOC geschätzt" if de else "SOC estimated"}}},
      "issues": {"eingaenge_fehlen": {
       "title": "PV-Brain: Eingänge fehlen" if de else "PV brain: inputs missing",
       "description": ("Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."

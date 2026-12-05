@@ -233,8 +233,12 @@ async def test_aus_stoppt_pflichtladen(hass, uhr):
     brain.regler_setzen(brain.last_von("wallbox"), "modus", "Aus")
     await _zyklus(hass, uhr)
     assert hass.states.get(FRC).state == "Don't charge"
-    assert hass.states.get(SPERRE).state == "50"
     assert hass.states.get("sensor.brain_wallbox_lademerker").state == "AutoAus"
+    # Akku bleibt gesperrt, solange das Auto noch Strom zieht (0.8.1)
+    assert hass.states.get(SPERRE).state == "15000"
+    hass.states.async_set(STATUS, "Complete")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(SPERRE).state == "50"
 
 
 async def test_vollladen_trotz_maxsoc_und_reset_beim_ausstecken(hass, uhr):
@@ -270,3 +274,112 @@ async def test_vollladen_endet_wenn_auto_voll(hass, uhr):
     assert hass.states.get(FRC).state == "Don't charge"
     assert hass.states.get(SPERRE).state == "50"
     assert hass.states.get("sensor.brain_wallbox_lademerker").state == "AutoAus"
+
+
+# ---- Akku-Schutz und Hand-Erkennung (0.8.1) -------------------------------------
+
+async def test_laden_per_app_sperrt_akku_und_geht_auf_manuell(hass, uhr):
+    """Fall 05.12.2026 10:48: Laden per App (frc -> Neutral), Integration in
+    Automatik. Früher blieb die Sperre auf 50 W, der Akku lief leer."""
+    entry = await _einrichten(hass, GOE)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(SPERRE).state == "50"
+    hass.states.async_set(FRC, "Neutral")                         # App
+    hass.states.async_set(STATUS, "Charging")
+    await _zyklus(hass, uhr)
+    assert hass.states.get("select.brain_wallbox_modus").state == "Manuell"
+    assert hass.states.get(SPERRE).state == "15000"
+    assert hass.states.get(FRC).state == "Neutral"                # nicht dazwischenfunken
+    hass.states.async_set(STATUS, "Complete")                     # fertig
+    await _zyklus(hass, uhr)
+    assert hass.states.get(SPERRE).state == "50"
+
+
+async def test_akku_schutz_auch_bei_brain_aus(hass, uhr):
+    await _einrichten(hass, GOE)                                  # Brain aktiv aus
+    hass.states.async_set(STATUS, "Charging")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(SPERRE).state == "15000"
+
+
+async def test_pv_laden_laesst_akku_frei(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)                                      # PV-Start
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "PVstart"
+    hass.states.async_set(STATUS, "Charging")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(SPERRE).state == "50"
+    assert hass.states.get("select.brain_wallbox_modus").state == "Automatik"  # eigene Befehle
+
+
+async def test_frc_wechsel_ohne_auto_ist_kein_handeingriff(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    _aktiv(entry)
+    hass.states.async_set(STECKT, "off")
+    await _zyklus(hass, uhr)
+    hass.states.async_set(FRC, "Neutral")
+    await _zyklus(hass, uhr)
+    assert hass.states.get("select.brain_wallbox_modus").state == "Automatik"
+
+
+# ---- SOC-Schätzung bei Auto offline (0.8.1) ---------------------------------------
+
+ROH, ETO = "sensor.ev3_ev_battery_level", "sensor.go_echarger_208116_eto"
+
+
+async def test_soc_schaetzung_offline_und_abgleich(hass, uhr, monkeypatch):
+    """Port von sensor.ev1_soc_effektiv + Puffer-Automation: offline wird
+    fortgeschrieben, die nächste echte Meldung misst den Fehler."""
+    monkeypatch.setitem(ZUSTAENDE, ROH, "22.5")
+    monkeypatch.setitem(ZUSTAENDE, ETO, "13776000")
+    entry = await _einrichten(hass, {**GOE, "soc_auto": ROH, "zaehler": ETO})
+    await _zyklus(hass, uhr)
+    assert float(hass.states.get("sensor.brain_wallbox_soc_effektiv").state) == 22.5
+    assert hass.states.get("binary_sensor.brain_wallbox_soc_geschaetzt").state == "off"
+
+    hass.states.async_set(ROH, "unavailable")                     # Auto offline
+    hass.states.async_set(ETO, str(13776000 + 8540))              # 8,54 kWh geladen
+    await _zyklus(hass, uhr)
+    assert float(hass.states.get("sensor.brain_wallbox_soc_effektiv").state) == 32.5
+    assert hass.states.get("binary_sensor.brain_wallbox_soc_geschaetzt").state == "on"
+
+    hass.states.async_set(ROH, "34")                               # wieder online
+    await _zyklus(hass, uhr)
+    assert float(hass.states.get("sensor.brain_wallbox_soc_schaetzfehler").state) == 1.5
+    daten = entry.runtime_data.aktordaten[next(iter(entry.subentries))]
+    assert daten["soc_puffer"] == 34 and daten["soc_zaehler"] == 13776000 + 8540
+
+
+async def test_soc_ohne_puffer_laedt_nicht(hass, uhr, monkeypatch):
+    """Fallstrick 03.12.: leerer Puffer darf nicht 'voll' melden – kein Wert,
+    kein Netz-Pflichtladen (sichere Richtung)."""
+    monkeypatch.setitem(ZUSTAENDE, ROH, "unavailable")
+    monkeypatch.setitem(ZUSTAENDE, ETO, "13776000")
+    entry = await _einrichten(hass, {**GOE, "soc_auto": ROH, "zaehler": ETO})
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_soc_effektiv").state == "unknown"
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state != "MinSOC"
+
+
+async def test_soc_startwerte_aus_alten_helfern(hass, uhr, monkeypatch):
+    for eid, wert in (("input_number.ev1_soc_puffer", "40"),
+                      ("input_number.ev1_zaehlerstand_puffer", "13770000"),
+                      ("input_number.ev1_soc_schaetzfehler", "-0.1"),
+                      ("input_number.ev1_kwh_pro_prozent", "0.9"),
+                      (ROH, "unavailable"), (ETO, "13779000")):
+        monkeypatch.setitem(ZUSTAENDE, eid, wert)
+    await _einrichten(hass, {**GOE, "soc_auto": ROH, "zaehler": ETO})
+    assert float(hass.states.get("number.brain_wallbox_kwh_pro_prozent").state) == 0.9
+    assert float(hass.states.get("sensor.brain_wallbox_soc_schaetzfehler").state) == -0.1
+    assert float(hass.states.get("sensor.brain_wallbox_soc_effektiv").state) == 50.0
+
+
+async def test_ladebedarf_bis_ziel(hass, uhr):
+    entry = await _einrichten(hass, GOE)                           # SOC 72, Tag 20 %
+    brain = entry.runtime_data
+    brain.regler_setzen(brain.last_von("wallbox"), "vollladen", True)   # Ziel 100
+    await _zyklus(hass, uhr)
+    assert float(hass.states.get("sensor.brain_wallbox_ladebedarf").state) == round(28 * 0.854, 2)

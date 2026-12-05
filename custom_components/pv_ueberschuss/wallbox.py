@@ -1,6 +1,6 @@
 """Ladesteuerung der Wallbox (go-e) – rein, ohne Home Assistant.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-05  Port von automation.ev1_charging (Zustandsautomat
@@ -14,6 +14,12 @@ Changelog:
                        lädt voll, ohne MinSOC/MaxSOC anzufassen; Ausstecken
                        setzt es zurück (früher Regime-Automation). Ebenso
                        endet es, wenn das Auto voll ist.
+    0.3.0  2026-12-05  Akku-Schutz als feste Regel (akku_soll): Der Hausakku
+                       ist gesperrt, sobald das Auto lädt – außer beim PV-
+                       Laden in Automatik. Anlass: Laden per App am 05.12.
+                       um 10:48 zog den Akku von 51 auf 10 % leer, weil die
+                       Sperre nur im Zweig "MinSOC nicht erreicht" gesetzt
+                       wurde.
 
 MODI (entschieden 05.12.2026)
     Automatik    PV-Laden und Netz-Pflichtladen (früher Ladeeinstellung "PV")
@@ -32,6 +38,15 @@ VOLLLADEN (Vorrang, nur in Automatik)
     "Complete", NACHDEM in diesem Vollladen schon geladen wurde. Nur
     "Complete" reicht nicht: Das meldet die go-e auch bei einem gesteckten
     Auto, das nie geladen hat (beobachtet 05.12.2026).
+
+AKKU-SCHUTZ (seit 0.3.0, entschieden 05.12.2026)
+    "Der Speicher darf nie ins Auto entladen" – ausgenommen PV-Laden: Dort
+    ist die Ladeleistung klein und ein kurzer Akku-Anteil bei einer Wolke
+    gewollt (bis der Abwurf greift); PVmitSpeicher entlädt ohnehin bewusst.
+    Früher hing die Sperre an den Befehlen der Zweige. Lud das Auto, ohne
+    dass ein Zweig es angestoßen hatte (App, Karte, Manuell), blieb sie aus.
+    Jetzt ist sie eine REGEL über den Zustand (akku_soll), die der Aktor in
+    jedem Zyklus prüft – auch bei "Brain aktiv" aus, wie ein Geräteschutz.
 
 WARUM REIN
     Die Wallbox-Logik ist die verzweigteste im Haus (Netz-Pflichtladen,
@@ -217,6 +232,24 @@ def entscheiden(e: Eingang, ausgesteckt_jetzt: bool = False) -> Plan | None:
                 or _unter(e.restenergie, 25)):
             return Plan("PVmitSpeicher zurücknehmen", PVSTART)
     return None
+
+
+def akku_soll(merker: str, laedt: bool, modus: str) -> str | None:
+    """Soll der Hausakku gesperrt sein? "laden" = Sperre (Kostal min home
+    consumption hoch), "normal" = frei, None = nicht anfassen (Deaktiviert).
+
+    Gesperrt, solange das Netz-Pflichtladen läuft (auch kurz bevor das Auto
+    "Charging" meldet) oder das Auto lädt und es KEIN PV-Laden in Automatik
+    ist. In Manuell/Aus zählt ein alter PV-Merker nicht: Dann regelt die
+    Integration die Ampere nicht mehr nach dem Überschuss.
+    """
+    if modus == DEAKTIVIERT:
+        return None
+    if modus == AUTOMATIK and merker == MINSOC:
+        return "laden"
+    if laedt and not (modus == AUTOMATIK and merker in PV_MERKER):
+        return "laden"
+    return "normal"
 
 
 # ---- Ampere und Phasen (PV-Laden) --------------------------------------------
