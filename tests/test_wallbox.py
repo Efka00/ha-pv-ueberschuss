@@ -15,7 +15,7 @@ W = modul("wallbox")
 # Ruhe: Auto steckt, lädt nicht, Tag (MinSOC_EV 20, MaxSOC 90), Akku voll
 BASIS = W.Eingang(
     merker=W.AUTOAUS, pv_frei=False, brain_frei=False, gesteckt=True, laedt=False,
-    soc=72, minsoc_ev=20, maxsoc_ev=90, vollladen=False, pv_modus=True,
+    soc=72, minsoc_ev=20, maxsoc_ev=90, vollladen=False, modus="Automatik",
     akku_soc=100, minsoc_akku=70, minsoc_akku_speicher=35, spaetschicht=False,
     restenergie=23.6, ueberschuss=0, einschalten_ab=1200)
 
@@ -36,8 +36,9 @@ class Zweige(unittest.TestCase):
         self.assertIn(("amp", 6), p.befehle)
         self.assertIn(("frc", W.LADEN), p.befehle)
 
-    def test_pv_laden_nur_im_pv_modus(self):
-        self.assertIsNone(W.entscheiden(e(pv_frei=True, pv_modus=False)))
+    def test_pv_laden_nur_in_automatik(self):
+        for modus in ("Manuell", "Deaktiviert"):
+            self.assertIsNone(W.entscheiden(e(pv_frei=True, modus=modus)), modus)
 
     def test_pv_laden_braucht_akku_ueber_minsoc_oder_spaetschicht(self):
         self.assertIsNone(W.entscheiden(e(pv_frei=True, akku_soc=60)))
@@ -62,12 +63,40 @@ class Zweige(unittest.TestCase):
         self.assertEqual((p.zweig, p.merker), ("MinSOC erreicht", W.AUTOAUS))
         self.assertIn(("akku", "normal"), p.befehle)
 
-    def test_vollladen_laedt_bis_maxsoc(self):
-        p = W.entscheiden(e(vollladen=True, soc=72, maxsoc_ev=110))
+    def test_vollladen_hat_vorrang_vor_den_grenzen(self):
+        # Eingestellt bleibt MaxSOC 90 – Vollladen lädt trotzdem
+        p = W.entscheiden(e(vollladen=True, soc=95, maxsoc_ev=90))
         self.assertEqual(p.merker, W.MINSOC)
-        # MinSOC-Zweig stoppt bei Vollladen nicht
+        self.assertIn(("frc", W.LADEN), p.befehle)
+        # Laufendes Vollladen stoppt weder am MinSOC noch am MaxSOC
         self.assertIsNone(W.entscheiden(e(merker=W.MINSOC, laedt=True, vollladen=True,
-                                          soc=95, maxsoc_ev=110)))
+                                          soc=99, maxsoc_ev=90)))
+
+    def test_vollladen_wird_beim_ausstecken_zurueckgesetzt(self):
+        p = W.entscheiden(e(gesteckt=False, merker=W.MINSOC, vollladen=True))
+        self.assertIn(("vollladen", False), p.befehle)
+        # auch wenn der Merker schon AutoAus ist
+        p = W.entscheiden(e(gesteckt=False, merker=W.AUTOAUS, vollladen=True))
+        self.assertIn(("vollladen", False), p.befehle)
+
+    def test_vollladen_endet_wenn_auto_voll(self):
+        # go-e meldet Complete, nachdem geladen wurde
+        p = W.entscheiden(e(merker=W.MINSOC, vollladen=True, soc=93, voll_fertig=True))
+        self.assertEqual((p.zweig, p.merker), ("Vollladen fertig", W.AUTOAUS))
+        self.assertIn(("vollladen", False), p.befehle)
+        self.assertIn(("frc", W.NICHT_LADEN), p.befehle)
+        self.assertIn(("akku", "normal"), p.befehle)
+        # oder Ladestand 100 %
+        p = W.entscheiden(e(merker=W.MINSOC, laedt=True, vollladen=True, soc=100))
+        self.assertEqual(p.zweig, "Vollladen fertig")
+
+    def test_vollladen_complete_ohne_laden_ist_nicht_voll(self):
+        # Gestecktes Auto meldet Complete, hat aber nie geladen -> Vollladen startet
+        p = W.entscheiden(e(vollladen=True, soc=72, voll_fertig=False))
+        self.assertEqual(p.merker, W.MINSOC)
+
+    def test_vollladen_wirkt_nur_in_automatik(self):
+        self.assertIsNone(W.entscheiden(e(vollladen=True, modus="Manuell")))
 
     def test_maxsoc_stoppt(self):
         p = W.entscheiden(e(merker=W.PVSTART, laedt=True, pv_frei=True, soc=91))
@@ -77,6 +106,24 @@ class Zweige(unittest.TestCase):
         p = W.entscheiden(e(gesteckt=False, merker=W.PVSTOP))
         self.assertEqual(p.merker, W.AUTOAUS)
         self.assertIsNone(W.entscheiden(e(gesteckt=False, merker=W.AUTOAUS)))
+
+
+class Modi(unittest.TestCase):
+
+    def test_aus_stoppt_auch_pflichtladen(self):
+        p = W.entscheiden(e(modus="Aus", merker=W.MINSOC, laedt=True, soc=15))
+        self.assertEqual((p.zweig, p.merker), ("Modus Aus", W.AUTOAUS))
+        self.assertIn(("frc", W.NICHT_LADEN), p.befehle)
+        self.assertIn(("akku", "normal"), p.befehle)
+
+    def test_aus_laedt_nicht_unter_minsoc(self):
+        self.assertIsNone(W.entscheiden(e(modus="Aus", soc=15)))
+
+    def test_manuell_und_deaktiviert_fassen_nichts_an(self):
+        for modus in ("Manuell", "Deaktiviert"):
+            self.assertIsNone(W.entscheiden(e(modus=modus, soc=15)), modus)
+            self.assertIsNone(W.entscheiden(e(modus=modus, gesteckt=False,
+                                              merker=W.PVSTART)), modus)
 
 
 class Fehlwerte(unittest.TestCase):

@@ -1,6 +1,6 @@
 """Ladesteuerung der Wallbox (go-e) – rein, ohne Home Assistant.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-05  Port von automation.ev1_charging (Zustandsautomat
@@ -8,6 +8,30 @@ Changelog:
                        phasig_dynamisch (Ampere) und automation.ev_phasen-
                        umschaltung_1_3_timer (Phasen). Verhalten gleich, nur
                        ohne Automationen.
+    0.2.0  2026-12-05  Einheitliche Modi wie bei allen Lasten (Automatik,
+                       Manuell, Aus, Deaktiviert) statt der Ladeeinstellung
+                       Off/PV/Min+PV/Manuell. Vollladen ist ein Vorrang:
+                       lädt voll, ohne MinSOC/MaxSOC anzufassen; Ausstecken
+                       setzt es zurück (früher Regime-Automation). Ebenso
+                       endet es, wenn das Auto voll ist.
+
+MODI (entschieden 05.12.2026)
+    Automatik    PV-Laden und Netz-Pflichtladen (früher Ladeeinstellung "PV")
+    Manuell      Integration fasst die go-e nicht an (Laden per App), bis
+                 zum täglichen Reset
+    Aus          nicht laden, auch kein Pflichtladen – stoppt aktiv
+    Deaktiviert  komplett raus, auch kein Standby
+
+VOLLLADEN (Vorrang, nur in Automatik)
+    Statt dass die Regime-Automation MinSOC/MaxSOC auf 100/110 umschreibt
+    (und morgens zurückschreiben muss), gilt hier für die Dauer des
+    Vollladens MinSOC 100 und MaxSOC 110: Netz-Pflichtladen, bis das Auto
+    selbst aufhört. Die eingestellten Werte bleiben unberührt.
+    Vollladen endet (und schaltet sich aus), wenn das Auto voll ist oder
+    ausgesteckt wird. "Voll" = Ladestand 100 % ODER die go-e meldet
+    "Complete", NACHDEM in diesem Vollladen schon geladen wurde. Nur
+    "Complete" reicht nicht: Das meldet die go-e auch bei einem gesteckten
+    Auto, das nie geladen hat (beobachtet 05.12.2026).
 
 WARUM REIN
     Die Wallbox-Logik ist die verzweigteste im Haus (Netz-Pflichtladen,
@@ -40,7 +64,10 @@ FEHLWERTE (wie die numeric_state-Bedingungen der Automation)
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+
+AUTOMATIK, MANUELL, AUS, DEAKTIVIERT = "Automatik", "Manuell", "Aus", "Deaktiviert"
+VOLL_MINSOC, VOLL_MAXSOC = 100.0, 110.0
 
 AUTOAUS, MINSOC, PVSTART, PVMITSPEICHER, PVSTOP = (
     "AutoAus", "MinSOC", "PVstart", "PVmitSpeicher", "PVstop")
@@ -51,6 +78,7 @@ PV_MERKER = (PVSTART, PVMITSPEICHER)
 LADEN, NICHT_LADEN = "Charge", "Don't charge"
 EINPHASIG, DREIPHASIG = "Force single phase", "Force three phases"
 STATUS_LAEDT = "Charging"
+STATUS_FERTIG = "Complete"
 
 AMPERE_MIN, AMPERE_MAX = 6, 16
 VOLT = 230
@@ -77,7 +105,7 @@ class Eingang:
     minsoc_ev: float | None
     maxsoc_ev: float | None
     vollladen: bool
-    pv_modus: bool                  # Ladeeinstellung == PV
+    modus: str                      # Automatik / Manuell / Aus / Deaktiviert
     akku_soc: float | None          # Hausakku
     minsoc_akku: float | None       # MinSOC BYD (Gate fürs PV-Laden)
     minsoc_akku_speicher: float | None   # MinSOC BYD mit Speicher
@@ -85,6 +113,8 @@ class Eingang:
     restenergie: float | None       # verbleibende Akku-Energie (kWh)
     ueberschuss: float | None       # pv_reserve_total
     einschalten_ab: float | None    # PowerOn
+    # Vollladen: Auto hat aufgehört (Complete nach Laden), siehe oben
+    voll_fertig: bool = False
 
 
 @dataclass
@@ -92,7 +122,7 @@ class Plan:
     """Ergebnis: neuer Merker und Befehle in Reihenfolge.
 
     Befehle: ("frc", wert) | ("psm", wert) | ("amp", A) | ("acs", bool) |
-    ("akku", "laden"/"normal")
+    ("akku", "laden"/"normal") | ("vollladen", False)
     """
 
     zweig: str
@@ -121,6 +151,22 @@ def entscheiden(e: Eingang, ausgesteckt_jetzt: bool = False) -> Plan | None:
     """Ein Durchlauf von ev1_charging. None = kein Zweig passt."""
     stopp = [("frc", NICHT_LADEN), ("acs", True), ("amp", AMPERE_MAX), ("akku", "normal")]
 
+    # Modi: Manuell und Deaktiviert fassen nichts an
+    if e.modus in (MANUELL, DEAKTIVIERT):
+        return None
+    if e.modus == AUS:
+        if e.merker != AUTOAUS or e.laedt:
+            return Plan("Modus Aus", AUTOAUS, stopp)
+        return None
+
+    # Vollladen fertig: Auto voll -> stoppen und Vollladen ausschalten
+    if e.vollladen and (e.voll_fertig or (e.soc is not None and e.soc >= VOLL_MINSOC)):
+        return Plan("Vollladen fertig", AUTOAUS, stopp + [("vollladen", False)])
+
+    # Vollladen hat Vorrang vor den eingestellten Grenzen
+    if e.vollladen:
+        e = replace(e, minsoc_ev=VOLL_MINSOC, maxsoc_ev=VOLL_MAXSOC)
+
     # 1) Netz-Pflichtladen am MinSOC-Boden beenden (unabhängig vom Auslöser)
     if (e.merker == MINSOC and e.laedt and not e.vollladen
             and not _unter(e.soc, e.minsoc_ev)):
@@ -143,7 +189,7 @@ def entscheiden(e: Eingang, ausgesteckt_jetzt: bool = False) -> Plan | None:
         return Plan("PV stoppen", PVSTOP, stopp + [("psm", DREIPHASIG)])
 
     # 5) PV-Laden starten
-    if (e.gesteckt and e.pv_frei and _unter(e.soc, e.maxsoc_ev) and e.pv_modus
+    if (e.gesteckt and e.pv_frei and _unter(e.soc, e.maxsoc_ev)
             and not (e.merker in PV_MERKER or _unter(e.soc, e.minsoc_ev))
             and (_ueber(e.akku_soc, e.minsoc_akku)
                  or (_ueber(e.restenergie, 31) and e.spaetschicht))):
@@ -151,10 +197,13 @@ def entscheiden(e: Eingang, ausgesteckt_jetzt: bool = False) -> Plan | None:
             ("psm", EINPHASIG), ("acs", False), ("amp", AMPERE_MIN),
             ("frc", LADEN), ("akku", "normal")])
 
-    # 6) Standby: Auto ab
-    if ausgesteckt_jetzt or (e.gesteckt is False and e.merker != AUTOAUS):
-        return Plan("Standby", AUTOAUS, [
-            ("acs", True), ("amp", AMPERE_MAX), ("akku", "normal")])
+    # 6) Standby: Auto ab (setzt auch Vollladen zurück)
+    if ausgesteckt_jetzt or (e.gesteckt is False and (e.merker != AUTOAUS or e.vollladen)):
+        befehle: list[tuple[str, object]] = [
+            ("acs", True), ("amp", AMPERE_MAX), ("akku", "normal")]
+        if e.vollladen:
+            befehle.append(("vollladen", False))
+        return Plan("Standby", AUTOAUS, befehle)
 
     # 7) Spätschicht: PVmitSpeicher setzen / zurücknehmen
     if e.laedt:

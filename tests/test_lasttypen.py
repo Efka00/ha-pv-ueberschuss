@@ -151,7 +151,7 @@ class PoolUndKlima(unittest.TestCase):
 
 
 class Wallbox(unittest.TestCase):
-    """Phase 2 Wallbox: go-e, Schwellen als Entities, Planung bleibt Helfer."""
+    """Wallbox: go-e, Modus und Schwellen als Entities, Planung bleibt Helfer."""
 
     def test_ids(self):
         ids = T.entity_ids("wallbox", T.LASTTYPEN["wallbox"])
@@ -159,21 +159,28 @@ class Wallbox(unittest.TestCase):
         self.assertEqual(ids["lademerker"], "sensor.brain_wallbox_lademerker")
         self.assertEqual(ids["einschalten_ab"], "number.brain_wallbox_einschalten_ab")
         self.assertEqual(ids["minsoc_speicher"], "number.brain_wallbox_minsoc_speicher")
-        self.assertNotIn("modus", ids)          # Ladeeinstellung bleibt Helfer
+        self.assertEqual(ids["modus"], "select.brain_wallbox_modus")   # seit 05.12.
         self.assertNotIn("minsoc", ids)         # MinSOC BYD schreibt der Planer
 
     def test_planungswerte_bleiben_helfer(self):
         felder = {f.schluessel for f in T.LASTTYPEN["wallbox"].felder}
-        for f in ("modus", "minsoc", "minsoc_ev", "maxsoc_ev", "spaetschicht", "vollladen"):
+        for f in ("minsoc", "minsoc_ev", "maxsoc_ev", "spaetschicht", "vollladen"):
             self.assertIn(f, felder)
-        for f in ("freigabe", "ein", "aus", "lademerker"):
+        for f in ("freigabe", "ein", "aus", "lademerker", "modus", "modus_an"):
             self.assertNotIn(f, felder)
+
+    def test_modus_startwert_aus_ladeeinstellung(self):
+        [modus] = [r for r in T.LASTTYPEN["wallbox"].eigene_regler if r.schluessel == "modus"]
+        self.assertEqual(modus.optionen, T.MODI)
+        self.assertEqual(modus.alt_zuordnung["PV"], "Automatik")
+        self.assertEqual(modus.alt_zuordnung["Manuell"], "Automatik")   # war Regime
+        self.assertEqual(modus.alt_zuordnung["Off"], "Aus")
 
     def test_standard_wie_helfer(self):
         typ = T.LASTTYPEN["wallbox"]
         werte = {r.schluessel: T.regler_standard(typ, r) for r in T.alle_regler(typ)}
-        self.assertEqual(werte, {"einschalten_ab": 1200, "abwerfen_ab": 550,
-                                 "minsoc_speicher": 35})
+        self.assertEqual(werte, {"modus": "Automatik", "einschalten_ab": 1200,
+                                 "abwerfen_ab": 550, "minsoc_speicher": 35})
 
 
 class KennungPruefen(unittest.TestCase):

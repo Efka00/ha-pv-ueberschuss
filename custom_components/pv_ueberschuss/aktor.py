@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.4.0
+Version 0.4.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -20,6 +20,10 @@ Changelog:
     0.4.0  2026-12-05  WallboxAktor (go-e): einziger Besitzer der Wallbox,
                        Zustandsautomat aus wallbox.py, Ampere und Phasen im
                        20-s-Takt, Hausakku-Sperre beim Netz-Pflichtladen.
+    0.4.1  2026-12-05  Wallbox mit einheitlichem Modus (Manuell/Deaktiviert
+                       fassen nichts an, Aus stoppt), täglicher Reset
+                       Manuell -> Automatik, Vollladen-Reset beim Ausstecken
+                       und wenn das Auto voll ist.
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -710,6 +714,9 @@ class WallboxAktor(Aktor):
                 self.hass, ausloeser, self._anstossen))
         self._abmelden.append(async_track_time_interval(
             self.hass, self._takt, self.TAKT))
+        t = _uhrzeit(self.last.daten.get("reset_zeit"), "00:06:00")
+        self._abmelden.append(async_track_time_change(
+            self.hass, self._reset, hour=t.hour, minute=t.minute, second=t.second))
 
     @callback
     def async_stop(self) -> None:
@@ -720,11 +727,26 @@ class WallboxAktor(Aktor):
     def _anstossen(self, _event: Any) -> None:
         self.brain.anstossen()
 
+    @callback
+    def _reset(self, _jetzt: Any) -> None:
+        if self.brain.modus(self.last) == wb.MANUELL:
+            _LOGGER.info("%s: täglicher Reset Manuell -> Automatik", self.last.kennung)
+            self.brain.regler_setzen(self.last, "modus", wb.AUTOMATIK)
+
     # -- Eingänge ---------------------------------------------------------------
 
     def _eingang(self) -> wb.Eingang:
         d = self._daten
         r = self.brain.regler.get(self.last.subentry_id, {})
+        status = self._wert("auto_status", text)
+        vollladen = bool(self._wert("vollladen", schalter))
+        # Merken, ob in diesem Vollladen schon geladen wurde: erst dann
+        # heißt "Complete", dass das Auto voll ist.
+        if not vollladen:
+            d.pop("voll_hat_geladen", None)
+        elif status == wb.STATUS_LAEDT and not d.get("voll_hat_geladen"):
+            d["voll_hat_geladen"] = True
+            self.brain.speichern()
         return wb.Eingang(
             merker=d.get("merker", wb.AUTOAUS),
             pv_frei=bool(d.get("pv_frei")),
@@ -734,8 +756,8 @@ class WallboxAktor(Aktor):
             soc=self._wert("soc_auto"),
             minsoc_ev=self._wert("minsoc_ev"),
             maxsoc_ev=self._wert("maxsoc_ev"),
-            vollladen=bool(self._wert("vollladen", schalter)),
-            pv_modus=self._wert("modus", text) == self.last.daten.get("modus_an", "PV"),
+            vollladen=vollladen,
+            modus=self.brain.modus(self.last) or wb.AUTOMATIK,
             akku_soc=self.brain.quelle_wert("soc"),
             minsoc_akku=self._wert("minsoc"),
             minsoc_akku_speicher=r.get("minsoc_speicher"),
@@ -743,6 +765,8 @@ class WallboxAktor(Aktor):
             restenergie=self._wert("restenergie"),
             ueberschuss=self.brain.quelle_wert("ueberschuss"),
             einschalten_ab=r.get("einschalten_ab"),
+            voll_fertig=bool(vollladen and d.get("voll_hat_geladen")
+                             and status == wb.STATUS_FERTIG),
         )
 
     # -- Zustandsautomat --------------------------------------------------------
@@ -779,6 +803,8 @@ class WallboxAktor(Aktor):
                 await self._dienst("number", "set_value", d["amp"], value=wert)
             elif was == "acs":
                 await self._dienst("switch", "turn_on" if wert else "turn_off", d["acs"])
+            elif was == "vollladen" and d.get("vollladen"):
+                await self._dienst(d["vollladen"].split(".", 1)[0], "turn_off", d["vollladen"])
             elif was == "akku" and d.get("akku_sperre"):
                 watt = d.get("akku_sperre_laden" if wert == "laden" else "akku_sperre_normal")
                 await self._dienst("number", "set_value", d["akku_sperre"],
@@ -798,7 +824,7 @@ class WallboxAktor(Aktor):
         if not self.brain.aktiv or self._lock.locked():
             return
         e = self._eingang()
-        if not (e.laedt and e.merker in wb.PV_MERKER):
+        if not (e.modus == wb.AUTOMATIK and e.laedt and e.merker in wb.PV_MERKER):
             self._phase_seit = {1: None, 3: None}
             return
         ev = (self.brain.ergebnis.ev.get(self.last.kennung)

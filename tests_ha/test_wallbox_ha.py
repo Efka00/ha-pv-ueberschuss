@@ -182,3 +182,90 @@ async def test_ampere_fuer_aktuelle_phase_und_phasenwechsel(hass, uhr, freezer):
         await hass.async_block_till_done()
     assert hass.states.get(PSM).state == "Force three phases"
     assert hass.states.get(AMP).state == "7"                     # 5000 W / 690 V
+
+
+# ---- Einheitlicher Modus und Vollladen-Vorrang (0.7.0) ------------------------
+
+async def _modus(hass, modus):
+    await hass.services.async_call("select", "select_option", {
+        "entity_id": "select.brain_wallbox_modus", "option": modus}, blocking=True)
+
+
+async def test_modus_startwert_aus_ladeeinstellung(hass, uhr):
+    ZUSTAENDE_OFF = "Off"
+    hass.states.async_set("input_select.ev1_ladeeinstellung", ZUSTAENDE_OFF)
+    entry = MockConfigEntry(domain=DOMAIN, data=HAUPT, subentries_data=[
+        {"data": ALT, "subentry_type": "last", "title": "Wallbox", "unique_id": "wallbox"}])
+    for eid, wert in ZUSTAENDE.items():
+        if eid != "input_select.ev1_ladeeinstellung":
+            hass.states.async_set(eid, wert)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("select.brain_wallbox_modus").state == "Aus"
+
+
+async def test_modus_pv_wird_automatik(hass, uhr):
+    await _einrichten(hass, ALT)
+    assert hass.states.get("select.brain_wallbox_modus").state == "Automatik"
+
+
+async def test_manuell_fasst_nichts_an(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    # select.select_option ist im Test ersetzt -> Modus direkt setzen
+    brain = entry.runtime_data
+    brain.regler_setzen(brain.last_von("wallbox"), "modus", "Manuell")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "Don't charge"
+    assert hass.states.get("sensor.brain_wallbox").attributes["grund"] == \
+        "Modus = Manuell (nicht Automatik)"
+
+
+async def test_aus_stoppt_pflichtladen(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "Charge"                # Pflichtladen
+    hass.states.async_set(STATUS, "Charging")
+    brain = entry.runtime_data
+    brain.regler_setzen(brain.last_von("wallbox"), "modus", "Aus")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "Don't charge"
+    assert hass.states.get(SPERRE).state == "50"
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "AutoAus"
+
+
+async def test_vollladen_trotz_maxsoc_und_reset_beim_ausstecken(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set(SOC, "95")                               # über MaxSOC 90
+    hass.states.async_set("input_boolean.ev1_vollladen", "on")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "MinSOC"
+    assert hass.states.get(FRC).state == "Charge"
+    assert hass.states.get("input_number.ev1_maxsoc_ev").state == "90"   # unberührt
+    hass.states.async_set(STECKT, "off")
+    await _zyklus(hass, uhr)
+    assert hass.states.get("input_boolean.ev1_vollladen").state == "off"
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "AutoAus"
+
+
+
+async def test_vollladen_endet_wenn_auto_voll(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set("input_boolean.ev1_vollladen", "on")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)                                     # Status noch Complete
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "MinSOC"
+    assert hass.states.get("input_boolean.ev1_vollladen").state == "on"
+    hass.states.async_set(STATUS, "Charging")
+    await _zyklus(hass, uhr)
+    hass.states.async_set(STATUS, "Complete")                    # Auto hört auf
+    await _zyklus(hass, uhr)
+    assert hass.states.get("input_boolean.ev1_vollladen").state == "off"
+    assert hass.states.get(FRC).state == "Don't charge"
+    assert hass.states.get(SPERRE).state == "50"
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "AutoAus"

@@ -10,8 +10,7 @@ from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REG
 from custom_components.pv_ueberschuss.lasttypen import LASTTYPEN, verschachteln
 
 HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
-WALLBOX = {"modus": "input_select.ev1_ladeeinstellung", "modus_an": "PV",
-  "minsoc": "input_number.ev1_minsoc_byd", "minsoc_ev": "input_number.ev1_minsoc_ev",
+WALLBOX = {"minsoc": "input_number.ev1_minsoc_byd", "minsoc_ev": "input_number.ev1_minsoc_ev",
   "maxsoc_ev": "input_number.ev1_maxsoc_ev",
   "frc": "select.go_echarger_208116_frc", "psm": "select.go_echarger_208116_psm",
   "amp": "number.go_echarger_208116_amp", "acs": "switch.go_echarger_208116_acs",

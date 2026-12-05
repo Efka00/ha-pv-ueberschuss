@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -20,6 +20,8 @@ Changelog:
     0.5.0  2026-12-05  Wallbox schaltet selbst (wallbox.py, aktor.py).
     0.6.0  2026-12-05  Bedienung über ein Menü wie die Bewässerung
                        (config_flow.py, Options-Flow).
+    0.7.0  2026-12-05  Wallbox mit einheitlichem Modus, Vollladen als Vorrang
+                       (wallbox.py, aktor.py, lasttypen.py).
 """
 
 from __future__ import annotations

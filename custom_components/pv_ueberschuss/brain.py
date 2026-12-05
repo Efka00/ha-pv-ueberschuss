@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.5.0
+Version 0.5.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -23,6 +23,8 @@ Changelog:
     0.5.0  2026-12-05  Wallbox: eigene Regler je Typ (nur einzelne Werte aus
                        dem Speicher, Rest aus Helfern), Lademerker kommt vom
                        Aktor, Startwert eines Reglers auch aus festem Helfer.
+    0.5.1  2026-12-05  Startwert eines Auswahl-Reglers über alt_zuordnung;
+                       Typen mit eigenem Modus teilen bei "Automatik" zu.
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -137,7 +139,10 @@ class Last:
         return LastKonfig(
             kennung=self.kennung,
             nominal_w=float(d.get("nominal_w", 0)),
-            modus_an=d.get("modus_an", "Automatik"),
+            # Eigener Modus (Entity) -> immer "Automatik"; sonst wie im
+            # Subentry (Helfer-Modus, z. B. alte Ladeeinstellung "PV").
+            modus_an=("Automatik" if any(r.schluessel == "modus" for r in alle_regler(self.typ))
+                      else d.get("modus_an", "Automatik")),
             gierig=bool(d.get("gierig", False)),
             ev_budget=self.typ.ev_budget,
             voraussetzung=d.get("voraussetzung"),
@@ -270,8 +275,9 @@ class Brain:
         zustand = self.hass.states.get(alt or r.alt_entity) if (alt or r.alt_entity) else None
         if zustand is not None:
             if r.art == REGLER_AUSWAHL:
-                if zustand.state in r.optionen:
-                    return zustand.state
+                wert = (r.alt_zuordnung or {}).get(zustand.state, zustand.state)
+                if wert in r.optionen:
+                    return wert
             else:
                 wert = zahl(zustand.state)
                 if wert is not None:

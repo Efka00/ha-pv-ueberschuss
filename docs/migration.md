@@ -179,3 +179,38 @@ AppDaemon `ev_minsoc_planer`): `input_select.ev1_ladeeinstellung`,
 5. `automation.ev_ladekosten` auf `sensor.brain_wallbox_lademerker`
    umstellen, Dashboard nachziehen.
 6. Später: alte Helfer und Automationen löschen.
+
+
+---
+
+# Wallbox: einheitlicher Modus und Vollladen (0.7.0)
+
+Entschieden 05.12.2026: Die Wallbox bekommt den Modus wie alle Lasten
+(`select.brain_wallbox_modus`: Automatik, Manuell, Aus, Deaktiviert) statt
+`input_select.ev1_ladeeinstellung` (Off/PV/Min+PV/Manuell). Die alte
+Ladeeinstellung war eine Krücke für die Automationen; was gerade passiert,
+zeigt `sensor.brain_wallbox_lademerker`.
+
+**Vollladen** ist jetzt ein Vorrang in der Integration (nur in Automatik):
+lädt voll, ohne MinSOC/MaxSOC umzuschreiben; es endet und schaltet sich aus, wenn das Auto voll ist (100 % oder „Complete“ nach dem Laden) oder ausgesteckt wird.
+
+| Modus | Wallbox |
+|---|---|
+| Automatik | PV-Laden und Netz-Pflichtladen (früher „PV“) |
+| Manuell | Integration fasst die go-e nicht an, Reset 00:06 |
+| Aus | nicht laden, auch kein Pflichtladen |
+| Deaktiviert | komplett raus |
+
+Startwert: PV, Min+PV, Manuell → Automatik („Manuell“ setzte nur das
+Regime fürs Vollladen), Off → Aus.
+
+## Ablauf
+
+1. Update installieren, HA neu starten, F5.
+2. `automation.ev1_soc_einstellen` anpassen: keine Schritte mehr auf
+   `input_select.ev1_ladeeinstellung`, Zweige „Vollladen – Start“ und
+   „Ausgesteckt nach Vollladen“ entfernen, die Bedingung „Vollladen aus“ in
+   den übrigen Zweigen entfernen (normale Werte werden immer geschrieben).
+   Octopus-Nacht bleibt.
+3. Dashboard: Ladeeinstellung durch `select.brain_wallbox_modus` ersetzen.
+4. Später: `input_select.ev1_ladeeinstellung` löschen.

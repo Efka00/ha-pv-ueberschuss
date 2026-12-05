@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.4.2
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -30,6 +30,9 @@ Changelog:
     0.4.1  2026-12-05  Felder in Abschnitte gruppiert (GRUPPEN), damit das
                        Last-Formular übersichtlich bleibt.
     0.4.2  2026-12-05  Kommentar Restenergie korrigiert (Akku + PV-Prognose).
+    0.5.0  2026-12-05  Wallbox mit einheitlichem Modus (eigene Auswahl statt
+                       Ladeeinstellung), Startwert über Regler.alt_zuordnung.
+                       Reset-Zeit auch für die Wallbox.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -225,6 +228,8 @@ class Regler:
     optionen: tuple[str, ...] = ()
     # Startwert aus einem festen alten Helfer, wenn der Subentry keinen nennt
     alt_entity: str | None = None
+    # Alte Helferwerte auf neue Optionen abbilden (Ladeeinstellung -> Modus)
+    alt_zuordnung: Mapping[str, str] | None = None
 
 
 EIGENE_REGLER: tuple[Regler, ...] = (
@@ -235,11 +240,16 @@ EIGENE_REGLER: tuple[Regler, ...] = (
            einheit="%"),
 )
 
-# Wallbox: nur die Schwellen als Entities. Modus (Ladeeinstellung) und MinSOC
-# (Gate Hausakku) schreiben Regime-Automation und Schicht-Planer – sie
-# bleiben Helfer (entschieden 05.12.2026), bis die Planung einzieht.
-WALLBOX_REGLER: tuple[Regler, ...] = tuple(
-    r for r in EIGENE_REGLER if r.schluessel in ("einschalten_ab", "abwerfen_ab"))
+# Wallbox: Modus und Schwellen als Entities. MinSOC (Gate Hausakku) schreibt
+# der Schicht-Planer – bleibt Helfer (entschieden 05.12.2026).
+# Modus einheitlich wie bei allen Lasten (05.12.2026). Die alte Lade-
+# einstellung war nur eine Krücke für die Automation: "Manuell" setzte das
+# Regime fürs Vollladen, das ist jetzt ein Vorrang in wallbox.py.
+WALLBOX_REGLER: tuple[Regler, ...] = (
+    Regler("modus", REGLER_AUSWAHL, "modus", "Automatik", optionen=MODI,
+           alt_zuordnung={"PV": "Automatik", "Min+PV": "Automatik",
+                          "Manuell": "Automatik", "Off": "Aus"}),
+) + tuple(r for r in EIGENE_REGLER if r.schluessel in ("einschalten_ab", "abwerfen_ab"))
 
 # Bedienwert der Spätschicht (PVmitSpeicher): Hausakku-Grenze
 WALLBOX_ZUSATZ: tuple[Regler, ...] = (
@@ -292,9 +302,6 @@ WALLBOX: tuple[Feld, ...] = (
 
 # Wallbox-Helfer, die die Planung schreibt (bleiben Helfer, s. o.)
 WALLBOX_HELFER: tuple[Feld, ...] = (
-    # Ladeeinstellung (Off/PV/Min+PV/Manuell), Brain teilt nur bei "PV" zu
-    Feld("modus", ART_ENTITY, ("input_select", "select")),
-    Feld("modus_an", ART_TEXT, standard="PV"),
     # Hausakku-Gate fürs PV-Laden (MinSOC BYD, vom Planer dynamisch)
     Feld("minsoc", ART_ENTITY, _ZAHL),
     Feld("minsoc_ev", ART_ENTITY, _ZAHL),        # Netz-Boden des Autos
@@ -320,6 +327,8 @@ GOE: tuple[Feld, ...] = (
          schritt=50, einheit="W"),
     Feld("akku_sperre_normal", ART_ZAHL, standard=50, minimum=0, maximum=40000,
          schritt=50, einheit="W"),
+    # Täglich Manuell -> Automatik (wie bei den anderen Lasten)
+    _RESET,
     # Hysterese der Phasenumschaltung: Vorschau muss so lange stehen
     Feld("phasen_hysterese", ART_ZAHL, standard=120, minimum=0, maximum=1800,
          schritt=10, einheit="s"),
@@ -370,7 +379,7 @@ LASTTYPEN: dict[str, LastTyp] = {
         LastTyp(
             "wallbox",
             WALLBOX_HELFER + GOE + GEMEINSAM + WALLBOX,
-            {"nominal_w": 11000, "modus_an": "PV", "abwurf_verzoegerung": 600,
+            {"nominal_w": 11000, "abwurf_verzoegerung": 600,
              "einschalten_ab": 1200, "abwerfen_ab": 550},
             aktor="wallbox", ev_budget=True, geraet_feld="frc",
             eigene_regler=WALLBOX_REGLER, zusatz_regler=WALLBOX_ZUSATZ,

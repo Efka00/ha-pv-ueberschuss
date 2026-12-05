@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.6.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 0.7.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -36,9 +36,12 @@ AppDaemon-App `pv_allocator.py` (v2.0).
     aktuelle Phase und Phasenwechsel mit Hysterese im 20-s-Takt.
     Lademerker als `sensor.brain_wallbox_lademerker`.
   - Geräteschutz (Zwangslauf, Trockenlauf) gilt auch bei „Brain aktiv“ aus.
-  - **Modi:** Automatik, Manuell (bis zum Reset 00:06), Aus (schaltet ab und
-    hält aus), Deaktiviert (Last komplett raus, auch ohne Geräteschutz –
-    z. B. Pool im Winter, wenn die Steckdose anders genutzt wird).
+  - **Modi** (alle Lasten, auch die Wallbox): Automatik, Manuell (bis zum
+    Reset 00:06), Aus (schaltet ab und hält aus), Deaktiviert (Last komplett
+    raus, auch ohne Geräteschutz – z. B. Pool im Winter, wenn die Steckdose
+    anders genutzt wird).
+  - **Vollladen** (Wallbox): Vorrang in Automatik – lädt voll, ohne MinSOC/
+    MaxSOC anzufassen; endet, wenn das Auto voll ist oder ausgesteckt wird.
 - **Priorität**: `number.brain_<kennung>_prioritaet` je Last, eine
   gemeinsame Rangliste 1..N (ersetzt `priority_normalizer`).
 - **Eigene Regler** (Typen mit `eigene_regler`, zuerst Entfeuchter):
