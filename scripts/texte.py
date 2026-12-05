@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -13,6 +13,8 @@ Changelog:
                        ausführlicher Beschreibung (Wunsch 05.12.2026).
     0.6.0  2026-12-05  Menü wie Bewässerung (options statt config_subentries),
                        Restenergie richtig beschrieben.
+    0.7.0  2026-12-05  Ladeplan der Wallbox: Prognose-Quellen, Abschnitt
+                       „Ladeplan“, Regler und Sensoren des Planers.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -49,6 +51,16 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
  "engage_confirm": ("Engage-Bestätigung", "Engage confirmation", "", ""),
  "einspeise_minsoc_frei": ("Einspeisung MinSOC frei ab", "Export min-SOC bypass from", "", ""),
  "greedy_verdraengung": ("Greedy-Verdrängung", "Greedy displacement", "", ""),
+ "prognose_heute": ("PV-Prognose heute (Dach)", "PV forecast today (roof)",
+   "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
+   "Solcast daily total with hourly values (detailedHourly)."),
+ "prognose_morgen": ("PV-Prognose morgen (Dach)", "PV forecast tomorrow (roof)",
+   "Wie oben, für morgen.", "Same for tomorrow."),
+ "prognose2_heute": ("PV-Prognose heute (zusätzlich)", "PV forecast today (additional)",
+   "Weitere Anlage ohne Stundenwerte, z. B. Carport (Forecast.Solar). Wird zur Dach-Prognose addiert und mit deren Tagesverlauf aufgeteilt. Leer = nicht genutzt.",
+   "Additional array without hourly values; added to the roof forecast."),
+ "prognose2_morgen": ("PV-Prognose morgen (zusätzlich)", "PV forecast tomorrow (additional)",
+   "Wie oben, für morgen.", "Same for tomorrow."),
 }
 # Felder einer Last: (Name de, Name en, Beschreibung de, Beschreibung en).
 # Beschreibung: was das Feld bewirkt, Einheit, was "leer" heißt, Beispiel.
@@ -99,7 +111,7 @@ L = {
  "aus": ("Abwerfen ab Bezug (Helfer)", "Shed from draw (helper)",
    "Helfer: Ab diesem Netz- und Akkubezug in W wird die Last abgeworfen.", "Helper: shed at this grid/battery draw."),
  "minsoc": ("MinSOC Hausakku (Helfer)", "Home battery min SOC (helper)",
-   "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist. Bei der Wallbox schreibt ihn der Schicht-Planer.",
+   "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist.",
    "Helper in %: no switching on below, unless exporting."),
  "voraussetzung": ("Nur zusammen mit", "Only together with",
    "Diese Last ist nur frei, wenn die gewählte Last auch frei ist (z. B. Poolheizung nur mit Poolpumpe).",
@@ -139,16 +151,21 @@ L = {
    "So viele Sekunden muss das Budget für 1- bzw. 3-phasig reichen, bevor umgeschaltet wird.",
    "Seconds the budget must hold before switching phases."),
  # -- Auto & Ladeplan ------------------------------------------------------------
- "minsoc_ev": ("Mindest-Ladestand Auto", "Car minimum SOC",
-   "Helfer in %. Liegt das Auto darunter, lädt die Wallbox aus dem Netz (3-phasig, 16 A). Setzt die Regime-Automation.",
-   "Helper in %. Below this, charge from grid."),
- "maxsoc_ev": ("Höchst-Ladestand Auto", "Car maximum SOC",
-   "Helfer in %. Darüber wird nicht geladen.", "Helper in %. No charging above this."),
- "vollladen": ("Vollladen", "Charge to full",
-   "Schalter: An = bis zum Höchst-Ladestand aus dem Netz laden.", "On = charge to maximum from grid."),
- "spaetschicht": ("Spätschicht", "Late shift",
-   "Schalter: An = PV-Laden darf den Hausakku mitnutzen (PVmitSpeicher). Setzt der Schicht-Planer.",
-   "On = PV charging may use the home battery."),
+ "kalender": ("Schichtkalender", "Shift calendar",
+   "Kalender mit Einträgen U (Urlaub), SRB (Spät + Rufbereitschaft), S (Spät), F (Früh); kein Eintrag = frei. Bei mehreren Einträgen gewinnt U vor SRB vor S vor F. Leer = kein Ladeplan, es gelten nur die Tageswerte.",
+   "Calendar with U/SRB/S/F entries. Empty = no charging plan."),
+ "nacht_beginn": ("Nachtfenster ab", "Night window from",
+   "Ab hier gilt das Nachtziel bzw. Octopus-Nacht (Netzladen zum Billigtarif). Muss nach Mitternacht liegen.",
+   "Night target applies from here (after midnight)."),
+ "nacht_ende": ("Nachtfenster bis", "Night window until",
+   "Danach gelten wieder MinSOC/MaxSOC des Tages, ein laufendes Netzladen stoppt am Tages-MinSOC.",
+   "Afterwards the day limits apply again."),
+ "fenster_ende": ("PV zählt bis", "PV counts until",
+   "Stunde: Vor der Spätschicht kann das Auto nur bis dahin PV laden. PV davor senkt das Nachtziel, PV danach entscheidet über Spätschicht und abgesenktes Hausakku-Gate.",
+   "Hour until which PV counts before a late shift."),
+ "abgleich_zeit": ("Abgleich um", "Recheck at",
+   "Zu dieser Uhrzeit wird die Nachmittags-PV von heute gegen die aktuelle Prognose nachgezogen (Spätschicht, Hausakku-Gate).",
+   "Afternoon PV of today is rechecked against the forecast."),
  "restenergie": ("Energie heute verfügbar", "Energy available today",
    "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
    "Battery content plus remaining PV forecast today, kWh."),
@@ -191,7 +208,8 @@ ABSCHNITTE = {
  "geraet": ("Gerät", "Device", "Was die Integration schaltet und misst.", "What the integration switches and measures."),
  "zuteilung": ("Zuteilung", "Allocation", "Wann die Last Überschuss bekommt.", "When the load gets surplus."),
  "schutz": ("Geräteschutz", "Device protection", "Takten vermeiden, Handbetrieb, Nachtruhe, Durchfluss.", "Anti-cycling, manual mode, protection."),
- "auto": ("Auto und Ladeplan", "Car and charging plan", "Ladestand-Grenzen und Spätschicht. Die Werte setzen Regime-Automation und Schicht-Planer.", "SOC limits and late shift."),
+ "auto": ("Spätschicht", "Late shift", "PV-Laden mit Hausakku (PVmitSpeicher). Ob heute Spätschicht ist, entscheidet der Ladeplan.", "PV charging using the home battery."),
+ "ladeplan": ("Ladeplan", "Charging plan", "Nachtziel aus Schichtkalender und PV-Prognose. Die Prozentwerte je Schicht und die Schalter sind Entities der Wallbox.", "Night target from shift calendar and PV forecast."),
  "hausakku": ("Hausakku", "Home battery", "Schutz des Hausakkus beim Netzladen des Autos.", "Protect the home battery while grid charging."),
  "quota": ("Filtrations-Quota", "Filtration quota", "Netz-Garantie: Reicht die Zeit bis zur Nachtruhe nicht für die Soll-Laufzeit, läuft die Pumpe auch ohne Überschuss.", "Grid guarantee for daily filtration."),
  "extras": ("Turbo und Boost", "Turbo and boost", "Zusätzliche Funktionen der Pool-Wärmepumpe.", "Extra functions of the pool heat pump."),
@@ -200,6 +218,37 @@ ABSCHNITTE = {
 TYPEN = {"generisch": ("Generisch", "Generic"), "pool_pumpe": ("Pool-Pumpe", "Pool pump"),
  "pool_waermepumpe": ("Pool-Wärmepumpe", "Pool heat pump"), "klima": ("Klimaanlage", "Air conditioner"),
  "entfeuchter": ("Luftentfeuchter", "Dehumidifier"), "wallbox": ("Wallbox", "Wallbox")}
+
+# Regler der Wallbox (Ladeplan): Name de, en
+ZAHL_REGLER = {
+ "minsoc_ev": ("MinSOC Auto (Tag)", "Car min SOC (day)"),
+ "maxsoc_ev": ("MaxSOC Auto", "Car max SOC"),
+ "minsoc_sonnig": ("MinSOC Hausakku sonnig", "Home battery min SOC (sunny)"),
+ "winter_boden": ("Nachtziel Winter mindestens", "Winter night target minimum"),
+ "plan_frei": ("Nachtziel frei/Urlaub", "Night target day off"),
+ "plan_frueh": ("Nachtziel Frühschicht", "Night target early shift"),
+ "plan_spaet_min": ("Nachtziel Spät bei viel Sonne", "Night target late, sunny"),
+ "plan_spaet_max": ("Nachtziel Spät bei wenig Sonne", "Night target late, cloudy"),
+ "plan_srb_min": ("Nachtziel SRB bei viel Sonne", "Night target late+on-call, sunny"),
+ "plan_srb_max": ("Nachtziel SRB bei wenig Sonne", "Night target late+on-call, cloudy"),
+ "plan_srb_we": ("Nachtziel SRB Wochenende", "Night target on-call weekend"),
+ "pv_wenig": ("PV vormittags wenig bis", "Morning PV low up to"),
+ "pv_viel": ("PV vormittags viel ab", "Morning PV high from"),
+ "pv_nachmittag": ("PV nachmittags genug ab", "Afternoon PV enough from"),
+}
+SCHALTER_REGLER = {
+ "vollladen": ("Vollladen", "Charge to full"),
+ "nacht_voll": ("Octopus-Nacht", "Octopus night"),
+ "speicher_support": ("Spätschicht-Support", "Late shift support"),
+ "gate_dynamik": ("Hausakku-Gate dynamisch", "Dynamic home battery gate"),
+ "wintermodus": ("Wintermodus", "Winter mode"),
+}
+SCHICHT = (
+ {"urlaub": "Urlaub", "srb": "Spät + Rufbereitschaft", "srb_we": "Rufbereitschaft (Wochenende)",
+  "spaet": "Spätschicht", "frueh": "Frühschicht", "frei": "Frei"},
+ {"urlaub": "Holiday", "srb": "Late + on call", "srb_we": "On call (weekend)",
+  "spaet": "Late shift", "frueh": "Early shift", "frei": "Day off"},
+)
 
 def bau(i):
     de = i == 0
@@ -282,19 +331,27 @@ def bau(i):
                  "quota_soll": {"name": "Quota Soll" if de else "Quota target"},
                  # Zustände bewusst NICHT übersetzt: Schlüssel müssten klein
                  # sein, ev_ladekosten vergleicht aber "PVstart" usw.
-                 "lademerker": {"name": "Lademerker" if de else "Charge state"}},
+                 "lademerker": {"name": "Lademerker" if de else "Charge state"},
+                 "schicht_heute": {"name": "Schicht heute" if de else "Shift today", "state": SCHICHT[i]},
+                 "schicht_morgen": {"name": "Schicht morgen" if de else "Shift tomorrow", "state": SCHICHT[i]},
+                 "nachtziel": {"name": "Nachtziel" if de else "Night target"},
+                 "minsoc_wirksam": {"name": "MinSOC Hausakku wirksam" if de else "Home battery min SOC (effective)"},
+                 "minsoc_ev_wirksam": {"name": "MinSOC Auto wirksam" if de else "Car min SOC (effective)"}},
       "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
                  "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
-                 "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"}},
+                 "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"},
+                 **{k: {"name": v[i]} for k, v in SCHALTER_REGLER.items()}},
       "number": {"prioritaet": {"name": "Priorität" if de else "Priority"},
                  "einschalten_ab": {"name": "Einschalten ab" if de else "Switch on from"},
                  "abwerfen_ab": {"name": "Abwerfen ab Bezug" if de else "Shed from draw"},
                  "minsoc": {"name": "MinSOC Hausakku" if de else "Home battery min SOC"},
-                 "minsoc_speicher": {"name": "MinSOC Hausakku mit Speicher" if de else "Home battery min SOC (late shift)"}},
+                 "minsoc_speicher": {"name": "MinSOC Hausakku mit Speicher" if de else "Home battery min SOC (late shift)"},
+                 **{k: {"name": v[i]} for k, v in ZAHL_REGLER.items()}},
       "select": {"modus": {"name": "Modus" if de else "Mode"},
                  "klima_betriebsart": {"name": "Klima-Betriebsart" if de else "Air conditioning mode"}},
       "binary_sensor": {"eingaenge": {"name": "Eingänge fehlen" if de else "Inputs missing"},
-                        "quota_fallback": {"name": "Quota-Fallback" if de else "Quota fallback"}}},
+                        "quota_fallback": {"name": "Quota-Fallback" if de else "Quota fallback"},
+                        "spaetschicht": {"name": "Spätschicht heute" if de else "Late shift today"}}},
      "issues": {"eingaenge_fehlen": {
       "title": "PV-Brain: Eingänge fehlen" if de else "PV brain: inputs missing",
       "description": ("Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."

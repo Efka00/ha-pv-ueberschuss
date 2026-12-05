@@ -20,13 +20,21 @@
           "ride_through_abwurf": "Ride-through Abwurf",
           "engage_confirm": "Engage-Bestätigung",
           "einspeise_minsoc_frei": "Einspeisung MinSOC frei ab",
-          "greedy_verdraengung": "Greedy-Verdrängung"
+          "greedy_verdraengung": "Greedy-Verdrängung",
+          "prognose_heute": "PV-Prognose heute (Dach)",
+          "prognose_morgen": "PV-Prognose morgen (Dach)",
+          "prognose2_heute": "PV-Prognose heute (zusätzlich)",
+          "prognose2_morgen": "PV-Prognose morgen (zusätzlich)"
         },
         "data_description": {
           "ueberschuss": "(Einspeisung + Batterieladung) · 0,9, z. B. sensor.pv_reserve_total.",
           "bezug": "Abwurfsignal.",
           "einspeisung": "Für den MinSOC-Bypass bei echter Einspeisung.",
-          "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open)."
+          "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open).",
+          "prognose_heute": "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
+          "prognose_morgen": "Wie oben, für morgen.",
+          "prognose2_heute": "Weitere Anlage ohne Stundenwerte, z. B. Carport (Forecast.Solar). Wird zur Dach-Prognose addiert und mit deren Tagesverlauf aufgeteilt. Leer = nicht genutzt.",
+          "prognose2_morgen": "Wie oben, für morgen."
         }
       }
     }
@@ -68,13 +76,21 @@
           "ride_through_abwurf": "Ride-through Abwurf",
           "engage_confirm": "Engage-Bestätigung",
           "einspeise_minsoc_frei": "Einspeisung MinSOC frei ab",
-          "greedy_verdraengung": "Greedy-Verdrängung"
+          "greedy_verdraengung": "Greedy-Verdrängung",
+          "prognose_heute": "PV-Prognose heute (Dach)",
+          "prognose_morgen": "PV-Prognose morgen (Dach)",
+          "prognose2_heute": "PV-Prognose heute (zusätzlich)",
+          "prognose2_morgen": "PV-Prognose morgen (zusätzlich)"
         },
         "data_description": {
           "ueberschuss": "(Einspeisung + Batterieladung) · 0,9, z. B. sensor.pv_reserve_total.",
           "bezug": "Abwurfsignal.",
           "einspeisung": "Für den MinSOC-Bypass bei echter Einspeisung.",
-          "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open)."
+          "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open).",
+          "prognose_heute": "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
+          "prognose_morgen": "Wie oben, für morgen.",
+          "prognose2_heute": "Weitere Anlage ohne Stundenwerte, z. B. Carport (Forecast.Solar). Wird zur Dach-Prognose addiert und mit deren Tagesverlauf aufgeteilt. Leer = nicht genutzt.",
+          "prognose2_morgen": "Wie oben, für morgen."
         }
       },
       "last_neu": {
@@ -151,7 +167,7 @@
               "modus_an": "Nur wenn der Modus-Helfer genau diesen Wert hat, gibt die Integration frei (meist „Automatik“, Wallbox „PV“).",
               "ein": "Helfer mit der Überschuss-Schwelle in W.",
               "aus": "Helfer: Ab diesem Netz- und Akkubezug in W wird die Last abgeworfen.",
-              "minsoc": "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist. Bei der Wallbox schreibt ihn der Schicht-Planer.",
+              "minsoc": "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist.",
               "voraussetzung": "Diese Last ist nur frei, wenn die gewählte Last auch frei ist (z. B. Poolheizung nur mit Poolpumpe).",
               "gierig": "Reserviert beim Einschalten den ganzen EV-Headroom und wirft beim Laden niedriger priorisierte Lasten ab.",
               "abwurf_verzoegerung": "So lange in Sekunden muss der Bezug anstehen, bevor abgeworfen wird. Leer = globaler Ride-through.",
@@ -182,23 +198,33 @@
             }
           },
           "auto": {
-            "name": "Auto und Ladeplan",
-            "description": "Ladestand-Grenzen und Spätschicht. Die Werte setzen Regime-Automation und Schicht-Planer.",
+            "name": "Spätschicht",
+            "description": "PV-Laden mit Hausakku (PVmitSpeicher). Ob heute Spätschicht ist, entscheidet der Ladeplan.",
             "data": {
-              "minsoc_ev": "Mindest-Ladestand Auto",
-              "maxsoc_ev": "Höchst-Ladestand Auto",
-              "vollladen": "Vollladen",
-              "spaetschicht": "Spätschicht",
               "restenergie": "Energie heute verfügbar",
               "speicher_offset": "Akku-Anteil fürs Auto"
             },
             "data_description": {
-              "minsoc_ev": "Helfer in %. Liegt das Auto darunter, lädt die Wallbox aus dem Netz (3-phasig, 16 A). Setzt die Regime-Automation.",
-              "maxsoc_ev": "Helfer in %. Darüber wird nicht geladen.",
-              "vollladen": "Schalter: An = bis zum Höchst-Ladestand aus dem Netz laden.",
-              "spaetschicht": "Schalter: An = PV-Laden darf den Hausakku mitnutzen (PVmitSpeicher). Setzt der Schicht-Planer.",
               "restenergie": "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
               "speicher_offset": "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget."
+            }
+          },
+          "ladeplan": {
+            "name": "Ladeplan",
+            "description": "Nachtziel aus Schichtkalender und PV-Prognose. Die Prozentwerte je Schicht und die Schalter sind Entities der Wallbox.",
+            "data": {
+              "kalender": "Schichtkalender",
+              "nacht_beginn": "Nachtfenster ab",
+              "nacht_ende": "Nachtfenster bis",
+              "fenster_ende": "PV zählt bis",
+              "abgleich_zeit": "Abgleich um"
+            },
+            "data_description": {
+              "kalender": "Kalender mit Einträgen U (Urlaub), SRB (Spät + Rufbereitschaft), S (Spät), F (Früh); kein Eintrag = frei. Bei mehreren Einträgen gewinnt U vor SRB vor S vor F. Leer = kein Ladeplan, es gelten nur die Tageswerte.",
+              "nacht_beginn": "Ab hier gilt das Nachtziel bzw. Octopus-Nacht (Netzladen zum Billigtarif). Muss nach Mitternacht liegen.",
+              "nacht_ende": "Danach gelten wieder MinSOC/MaxSOC des Tages, ein laufendes Netzladen stoppt am Tages-MinSOC.",
+              "fenster_ende": "Stunde: Vor der Spätschicht kann das Auto nur bis dahin PV laden. PV davor senkt das Nachtziel, PV danach entscheidet über Spätschicht und abgesenktes Hausakku-Gate.",
+              "abgleich_zeit": "Zu dieser Uhrzeit wird die Nachmittags-PV von heute gegen die aktuelle Prognose nachgezogen (Spätschicht, Hausakku-Gate)."
             }
           },
           "hausakku": {
@@ -325,7 +351,7 @@
               "modus_an": "Nur wenn der Modus-Helfer genau diesen Wert hat, gibt die Integration frei (meist „Automatik“, Wallbox „PV“).",
               "ein": "Helfer mit der Überschuss-Schwelle in W.",
               "aus": "Helfer: Ab diesem Netz- und Akkubezug in W wird die Last abgeworfen.",
-              "minsoc": "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist. Bei der Wallbox schreibt ihn der Schicht-Planer.",
+              "minsoc": "Helfer in %: Darunter wird nicht eingeschaltet, außer es wird ohnehin eingespeist.",
               "voraussetzung": "Diese Last ist nur frei, wenn die gewählte Last auch frei ist (z. B. Poolheizung nur mit Poolpumpe).",
               "gierig": "Reserviert beim Einschalten den ganzen EV-Headroom und wirft beim Laden niedriger priorisierte Lasten ab.",
               "abwurf_verzoegerung": "So lange in Sekunden muss der Bezug anstehen, bevor abgeworfen wird. Leer = globaler Ride-through.",
@@ -356,23 +382,33 @@
             }
           },
           "auto": {
-            "name": "Auto und Ladeplan",
-            "description": "Ladestand-Grenzen und Spätschicht. Die Werte setzen Regime-Automation und Schicht-Planer.",
+            "name": "Spätschicht",
+            "description": "PV-Laden mit Hausakku (PVmitSpeicher). Ob heute Spätschicht ist, entscheidet der Ladeplan.",
             "data": {
-              "minsoc_ev": "Mindest-Ladestand Auto",
-              "maxsoc_ev": "Höchst-Ladestand Auto",
-              "vollladen": "Vollladen",
-              "spaetschicht": "Spätschicht",
               "restenergie": "Energie heute verfügbar",
               "speicher_offset": "Akku-Anteil fürs Auto"
             },
             "data_description": {
-              "minsoc_ev": "Helfer in %. Liegt das Auto darunter, lädt die Wallbox aus dem Netz (3-phasig, 16 A). Setzt die Regime-Automation.",
-              "maxsoc_ev": "Helfer in %. Darüber wird nicht geladen.",
-              "vollladen": "Schalter: An = bis zum Höchst-Ladestand aus dem Netz laden.",
-              "spaetschicht": "Schalter: An = PV-Laden darf den Hausakku mitnutzen (PVmitSpeicher). Setzt der Schicht-Planer.",
               "restenergie": "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
               "speicher_offset": "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget."
+            }
+          },
+          "ladeplan": {
+            "name": "Ladeplan",
+            "description": "Nachtziel aus Schichtkalender und PV-Prognose. Die Prozentwerte je Schicht und die Schalter sind Entities der Wallbox.",
+            "data": {
+              "kalender": "Schichtkalender",
+              "nacht_beginn": "Nachtfenster ab",
+              "nacht_ende": "Nachtfenster bis",
+              "fenster_ende": "PV zählt bis",
+              "abgleich_zeit": "Abgleich um"
+            },
+            "data_description": {
+              "kalender": "Kalender mit Einträgen U (Urlaub), SRB (Spät + Rufbereitschaft), S (Spät), F (Früh); kein Eintrag = frei. Bei mehreren Einträgen gewinnt U vor SRB vor S vor F. Leer = kein Ladeplan, es gelten nur die Tageswerte.",
+              "nacht_beginn": "Ab hier gilt das Nachtziel bzw. Octopus-Nacht (Netzladen zum Billigtarif). Muss nach Mitternacht liegen.",
+              "nacht_ende": "Danach gelten wieder MinSOC/MaxSOC des Tages, ein laufendes Netzladen stoppt am Tages-MinSOC.",
+              "fenster_ende": "Stunde: Vor der Spätschicht kann das Auto nur bis dahin PV laden. PV davor senkt das Nachtziel, PV danach entscheidet über Spätschicht und abgesenktes Hausakku-Gate.",
+              "abgleich_zeit": "Zu dieser Uhrzeit wird die Nachmittags-PV von heute gegen die aktuelle Prognose nachgezogen (Spätschicht, Hausakku-Gate)."
             }
           },
           "hausakku": {
@@ -483,6 +519,37 @@
       },
       "lademerker": {
         "name": "Lademerker"
+      },
+      "schicht_heute": {
+        "name": "Schicht heute",
+        "state": {
+          "urlaub": "Urlaub",
+          "srb": "Spät + Rufbereitschaft",
+          "srb_we": "Rufbereitschaft (Wochenende)",
+          "spaet": "Spätschicht",
+          "frueh": "Frühschicht",
+          "frei": "Frei"
+        }
+      },
+      "schicht_morgen": {
+        "name": "Schicht morgen",
+        "state": {
+          "urlaub": "Urlaub",
+          "srb": "Spät + Rufbereitschaft",
+          "srb_we": "Rufbereitschaft (Wochenende)",
+          "spaet": "Spätschicht",
+          "frueh": "Frühschicht",
+          "frei": "Frei"
+        }
+      },
+      "nachtziel": {
+        "name": "Nachtziel"
+      },
+      "minsoc_wirksam": {
+        "name": "MinSOC Hausakku wirksam"
+      },
+      "minsoc_ev_wirksam": {
+        "name": "MinSOC Auto wirksam"
       }
     },
     "switch": {
@@ -494,6 +561,21 @@
       },
       "boost_morgen": {
         "name": "Boost bis Morgen"
+      },
+      "vollladen": {
+        "name": "Vollladen"
+      },
+      "nacht_voll": {
+        "name": "Octopus-Nacht"
+      },
+      "speicher_support": {
+        "name": "Spätschicht-Support"
+      },
+      "gate_dynamik": {
+        "name": "Hausakku-Gate dynamisch"
+      },
+      "wintermodus": {
+        "name": "Wintermodus"
       }
     },
     "number": {
@@ -511,6 +593,48 @@
       },
       "minsoc_speicher": {
         "name": "MinSOC Hausakku mit Speicher"
+      },
+      "minsoc_ev": {
+        "name": "MinSOC Auto (Tag)"
+      },
+      "maxsoc_ev": {
+        "name": "MaxSOC Auto"
+      },
+      "minsoc_sonnig": {
+        "name": "MinSOC Hausakku sonnig"
+      },
+      "winter_boden": {
+        "name": "Nachtziel Winter mindestens"
+      },
+      "plan_frei": {
+        "name": "Nachtziel frei/Urlaub"
+      },
+      "plan_frueh": {
+        "name": "Nachtziel Frühschicht"
+      },
+      "plan_spaet_min": {
+        "name": "Nachtziel Spät bei viel Sonne"
+      },
+      "plan_spaet_max": {
+        "name": "Nachtziel Spät bei wenig Sonne"
+      },
+      "plan_srb_min": {
+        "name": "Nachtziel SRB bei viel Sonne"
+      },
+      "plan_srb_max": {
+        "name": "Nachtziel SRB bei wenig Sonne"
+      },
+      "plan_srb_we": {
+        "name": "Nachtziel SRB Wochenende"
+      },
+      "pv_wenig": {
+        "name": "PV vormittags wenig bis"
+      },
+      "pv_viel": {
+        "name": "PV vormittags viel ab"
+      },
+      "pv_nachmittag": {
+        "name": "PV nachmittags genug ab"
       }
     },
     "select": {
@@ -527,6 +651,9 @@
       },
       "quota_fallback": {
         "name": "Quota-Fallback"
+      },
+      "spaetschicht": {
+        "name": "Spätschicht heute"
       }
     }
   },

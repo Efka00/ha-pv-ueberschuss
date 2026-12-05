@@ -214,3 +214,70 @@ Regime fürs Vollladen), Off → Aus.
    Octopus-Nacht bleibt.
 3. Dashboard: Ladeeinstellung durch `select.brain_wallbox_modus` ersetzen.
 4. Später: `input_select.ev1_ladeeinstellung` löschen.
+
+# Wallbox: Ladeplan in der Integration (0.8.0)
+
+Entschieden 05.12.2026: Die Ladeplanung des Autos zieht in die Wallbox.
+Ersetzt werden die AppDaemon-App `ev_minsoc_planer` (1.7) und
+`automation.ev1_soc_einstellen`. Was die App entschied, bleibt gleich
+(Schicht-Rangfolge U > SRB > S > F > Frei, PV-Kopplung bis 13 Uhr,
+SRB-Wochenende, Wintermodus, Spätschicht und Hausakku-Gate nur an sonnigen
+Spät-Fahrtagen). Anders ist, WIE es wirkt:
+
+* **Keine Helfer mehr, die hin- und hergeschrieben werden.** Tageswerte
+  (MinSOC/MaxSOC des Autos, MinSOC Hausakku) sind Regler der Wallbox und
+  werden nie verändert. Nachtziel, Octopus-Nacht, sonniges Gate und
+  Vollladen wirken als **Vorrang** darüber.
+* **Tagesgrundlage:** Schicht und PV vor/nach 13 Uhr werden je Tag
+  gemerkt. Für morgen laufend nachgeführt, ab 00:00 für heute
+  festgehalten – kein Mitternachts-Rollover der morgen-Sensoren. Um 10:00
+  wird die Nachmittags-PV gegen die Prognose für heute nachgezogen.
+* **Prozentwerte live:** Wer einen Planwert verstellt, sieht das Nachtziel
+  sofort neu – kein Warten auf den nächsten Planlauf.
+
+| Früher (Helfer) | Jetzt (Wallbox) | Startwert |
+|---|---|---|
+| `input_number.ev1_minsoc_ev` | `number.brain_wallbox_minsoc_ev` (Tag) | 20 % fest¹ |
+| `input_number.ev1_maxsoc_ev` | `number.brain_wallbox_maxsoc_ev` | 90 % fest¹ |
+| `input_number.ev1_minsoc_byd` | `number.brain_wallbox_minsoc` | aus dem Helfer |
+| – (Planer schrieb 25) | `number.brain_wallbox_minsoc_sonnig` | 25 % |
+| `input_boolean.ev1_vollladen` | `switch.brain_wallbox_vollladen` | aus dem Helfer |
+| `input_boolean.octopus_ev_laden` | `switch.brain_wallbox_nacht_voll` | aus dem Helfer |
+| `input_boolean.ev1_speicher_support_aktiv` | `switch.brain_wallbox_speicher_support` | aus dem Helfer |
+| `input_boolean.ev1_minsoc_byd_dynamik_aktiv` | `switch.brain_wallbox_gate_dynamik` | aus dem Helfer |
+| `input_boolean.ev1_wintermodus_aktiv` | `switch.brain_wallbox_wintermodus` | aus dem Helfer |
+| `input_number.ev1_minsoc_winter` | `number.brain_wallbox_winter_boden` | aus dem Helfer |
+| CONFIG-Block der App | `number.brain_wallbox_plan_*`, `pv_*` (Konfiguration) | Werte 1.7 |
+| `input_number.ev1_minsoc_geplant` | `sensor.brain_wallbox_nachtziel` | – |
+| `input_text.ev1_schicht_heute/_morgen` | `sensor.brain_wallbox_schicht_heute/_morgen` | – |
+| `input_boolean.ev1_spatschichtmodus` | `binary_sensor.brain_wallbox_spaetschicht` | – |
+| `binary_sensor.ev1_wintermonat` | in der Integration (Sep–März) | – |
+| – | `sensor.brain_wallbox_minsoc_wirksam` (Gate gerade) | – |
+| – | `sensor.brain_wallbox_minsoc_ev_wirksam` (Netz-Boden gerade) | – |
+
+¹ Nicht aus dem Helfer: Die Automation schrieb nachts den Plan hinein –
+wer nachts umsteigt, bekäme sonst z. B. 70 % als Tages-Boden.
+
+**Gefahrlos einspielbar:** Die Integration liest die alten Helfer nicht
+mehr (nur einmal als Startwert). App und Automation schreiben ins Leere,
+bis sie abgeschaltet sind – sie stören die Wallbox nicht mehr.
+
+## Ablauf
+
+1. Update installieren, HA neu starten, F5.
+2. Zahnrad → Last bearbeiten → Wallbox → Abschnitt **Ladeplan**:
+   Schichtkalender `calendar.schichtplan` eintragen (Nachtfenster 00–05,
+   PV bis 13 Uhr, Abgleich 10:00 sind vorbelegt). Ohne Kalender gibt es
+   kein Nachtziel, nur die Tageswerte.
+3. Anlage einstellen: PV-Prognose prüfen (vorbelegt mit den Solcast- und
+   Forecast.Solar-Sensoren, die die App las).
+4. Nach der ersten Nacht vergleichen: `sensor.brain_wallbox_nachtziel` vs.
+   `input_number.ev1_minsoc_geplant`.
+5. AppDaemon-App `ev_minsoc_planer` in apps.yaml deaktivieren,
+   `automation.ev1_soc_einstellen` deaktivieren.
+6. ⚠️ `sensor.ev1_ladebedarf` (Template) liest `input_number.ev1_minsoc_ev`
+   und `input_boolean.ev1_vollladen` – umstellen auf
+   `sensor.brain_wallbox_minsoc_ev_wirksam` (enthält Vollladen).
+7. Dashboard „Photovoltaik“ auf die neuen Entities umstellen.
+8. Später: die abgelösten Helfer, `binary_sensor.ev1_wintermonat`,
+   die Automation und die App löschen.

@@ -1,6 +1,6 @@
 """Config Flow: Hauptentry und Menü (Anlage, Lasten) wie bei der Bewässerung.
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -18,6 +18,8 @@ Changelog:
                        Knöpfe und „Neu konfigurieren“ sind ausgeblendet –
                        es gibt nur noch einen Weg. Abschnitte klappen zu,
                        sobald ihre Pflichtfelder einen Wert haben.
+    0.5.0  2026-12-05  PV-Prognose (heute/morgen, Dach und Carport) als
+                       optionale Quellen unter „Anlage einstellen“.
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Menü: welche Quelle, welche Last mit
@@ -61,6 +63,7 @@ from .const import (
     CONF_KENNUNG,
     CONF_TYP,
     DOMAIN,
+    PROGNOSE_STANDARD,
     QUELLEN_STANDARD,
     REGLER_STANDARD,
     SUBENTRY_LAST,
@@ -95,6 +98,12 @@ def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
         felder[vol.Required(schluessel, default=werte.get(schluessel, standard))] = (
             selector.EntitySelector(
                 selector.EntitySelectorConfig(domain=list(_QUELLEN_DOMAINS))))
+    # Optional: leer = nicht genutzt. Vorschlag statt default, sonst ließe
+    # sich ein Feld nicht leeren (HA setzte den default wieder ein).
+    for schluessel, standard in PROGNOSE_STANDARD.items():
+        felder[vol.Optional(schluessel, description={
+            "suggested_value": werte.get(schluessel, standard) or None})] = (
+            selector.EntitySelector(selector.EntitySelectorConfig(domain=["sensor"])))
     for schluessel, standard in REGLER_STANDARD.items():
         domain = standard.split(".", 1)[0]
         felder[vol.Required(schluessel, default=werte.get(schluessel, standard))] = (
@@ -102,6 +111,12 @@ def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
                 domain=[domain, "switch"] if domain == "input_boolean"
                 else [domain, "number"])))
     return vol.Schema(felder)
+
+
+def _mit_prognose(eingabe: dict[str, Any]) -> dict[str, Any]:
+    """Geleerte Prognose-Felder als "" speichern: Ein FEHLENDER Schlüssel
+    heißt "Entry älter als 0.8.0" und bekommt den Standard (const.py)."""
+    return {**{k: "" for k in PROGNOSE_STANDARD}, **eingabe}
 
 
 class PVUeberschussConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -113,7 +128,7 @@ class PVUeberschussConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(title="PV-Brain", data=user_input)
+            return self.async_create_entry(title="PV-Brain", data=_mit_prognose(user_input))
         return self.async_show_form(step_id="user", data_schema=_haupt_schema({}))
 
     @staticmethod
@@ -271,7 +286,8 @@ class PVOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            self.hass.config_entries.async_update_entry(self.config_entry, data=user_input)
+            self.hass.config_entries.async_update_entry(
+                self.config_entry, data=_mit_prognose(user_input))
             return self._fertig()
         return self.async_show_form(
             step_id="anlage", data_schema=_haupt_schema(dict(self.config_entry.data)))

@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.7.0
+Version 0.8.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -22,6 +22,9 @@ Changelog:
                        (config_flow.py, Options-Flow).
     0.7.0  2026-12-05  Wallbox mit einheitlichem Modus, Vollladen als Vorrang
                        (wallbox.py, aktor.py, lasttypen.py).
+    0.8.0  2026-12-05  Ladeplanung des Autos in der Integration (ladeplan.py,
+                       planer.py): ersetzt ev_minsoc_planer (AppDaemon) und
+                       automation.ev1_soc_einstellen. PV-Prognose als Quelle.
 """
 
 from __future__ import annotations

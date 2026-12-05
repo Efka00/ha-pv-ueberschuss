@@ -1,0 +1,211 @@
+"""Ladeplan der Wallbox gegen echtes Home Assistant: Kalender, Prognose,
+Nachtfenster, Vorränge, Mitternachts-Rollover. Die Rechenregeln selbst
+testet tests/test_ladeplan.py.
+
+Lokal:  pip install pytest-homeassistant-custom-component && pytest
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from homeassistant.core import SupportsResponse
+
+import test_wallbox_ha
+from test_wallbox_ha import FRC, GOE, SOC, STATUS, _aktiv, _einrichten, _zyklus, uhr  # noqa: F401
+
+KALENDER = "calendar.schichtplan"
+HEUTE, MORGEN = "sensor.solcast_pv_forecast_prognose_heute", "sensor.solcast_pv_forecast_prognose_morgen"
+MIT_PLAN = {**GOE, "kalender": KALENDER}
+# Montag 07.12.2026
+MO = date(2026, 12, 7)
+
+
+def _form(stunden=range(9, 17)):
+    """detailedHourly wie Solcast: gleichmäßig über die Stunden verteilt."""
+    return [{"period_start": f"2026-12-07T{h:02d}:00:00+01:00", "pv_estimate": 1.0}
+            for h in stunden]
+
+
+def _prognose(hass, eid, kwh, stunden=range(9, 17)):
+    hass.states.async_set(eid, str(kwh), {"detailedHourly": _form(stunden)})
+
+
+@pytest.fixture
+async def berlin(hass, freezer):
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    return freezer
+
+
+def _kalender(hass, termine: dict[date, list[str]]):
+    async def get_events(call):
+        tag = call.data["start_date_time"].date()
+        return {KALENDER: {"events": [{"summary": t} for t in termine.get(tag, [])]}}
+    hass.services.async_register("calendar", "get_events", get_events,
+                                 supports_response=SupportsResponse.ONLY)
+
+
+def _planer(entry):
+    return entry.runtime_data.aktoren["wallbox"].planer
+
+
+def _regler(entry, schluessel, wert):
+    brain = entry.runtime_data
+    brain.regler_setzen(brain.last_von("wallbox"), schluessel, wert)
+
+
+async def test_nachtziel_im_fenster_tageswerte_bleiben(hass, uhr, berlin):
+    berlin.move_to("2026-12-07T00:30:00+01:00")
+    _kalender(hass, {MO: ["S"]})
+    _prognose(hass, HEUTE, 4)                    # wenig Sonne vor 13 Uhr -> 55 %
+    entry = await _einrichten(hass, MIT_PLAN)
+    await _planer(entry).async_planen()
+    hass.states.async_set(SOC, "40")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "spaet"
+    assert hass.states.get("sensor.brain_wallbox_nachtziel").state == "55"
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "MinSOC"
+    assert hass.states.get(FRC).state == "Charge"
+    assert float(hass.states.get("number.brain_wallbox_minsoc_ev").state) == 20  # unberührt
+    assert float(hass.states.get("sensor.brain_wallbox_minsoc_ev_wirksam").state) == 55
+
+    # 05:00: Fenster zu -> Tages-MinSOC 20 gilt, Netzladen endet
+    hass.states.async_set(STATUS, "Charging")
+    berlin.move_to("2026-12-07T05:00:30+01:00")
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "AutoAus"
+    assert hass.states.get(FRC).state == "Don't charge"
+
+
+async def test_ohne_kalender_nur_tageswerte(hass, uhr, berlin):
+    berlin.move_to("2026-12-07T00:30:00+01:00")
+    entry = await _einrichten(hass, GOE)
+    await _planer(entry).async_planen()
+    hass.states.async_set(SOC, "40")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_nachtziel").state == "unknown"
+    # 40 > Tages-MinSOC 20: kein Netz-Pflichtladen (PV-Laden wäre möglich)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state != "MinSOC"
+
+
+async def test_octopus_nacht_laedt_voll(hass, uhr, berlin):
+    berlin.move_to("2026-12-07T01:00:00+01:00")
+    _kalender(hass, {})
+    entry = await _einrichten(hass, MIT_PLAN)
+    await _planer(entry).async_planen()
+    hass.states.async_set(SOC, "80")                             # über jedem Plan
+    _regler(entry, "nacht_voll", True)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "MinSOC"
+    assert hass.states.get(FRC).state == "Charge"
+    # Tagsüber wirkt Octopus nicht
+    hass.states.async_set(STATUS, "Charging")
+    berlin.move_to("2026-12-07T06:00:00+01:00")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "Don't charge"
+    assert hass.states.get("switch.brain_wallbox_nacht_voll").state == "on"   # bleibt
+
+
+async def test_gate_und_spaetschicht_an_sonnigem_spaettag(hass, uhr, berlin):
+    berlin.move_to("2026-12-07T12:00:00+01:00")
+    _kalender(hass, {MO: ["SRB 13-22", "S"]})
+    _prognose(hass, HEUTE, 50)                   # 25 kWh nachmittags >= 20
+    entry = await _einrichten(hass, MIT_PLAN)
+    await _planer(entry).async_planen()
+    await _zyklus(hass, uhr)
+    # Master aus: eingestellter Wert, keine Spätschicht
+    assert float(hass.states.get("sensor.brain_wallbox_minsoc_wirksam").state) == 70
+    assert hass.states.get("binary_sensor.brain_wallbox_spaetschicht").state == "off"
+    _regler(entry, "gate_dynamik", True)
+    _regler(entry, "speicher_support", True)
+    await _zyklus(hass, uhr)
+    assert float(hass.states.get("sensor.brain_wallbox_minsoc_wirksam").state) == 25
+    assert hass.states.get("binary_sensor.brain_wallbox_spaetschicht").state == "on"
+    assert float(hass.states.get("number.brain_wallbox_minsoc").state) == 70   # unberührt
+    assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "srb"
+
+
+async def test_frei_kein_gate_trotz_sonne(hass, uhr, berlin):
+    berlin.move_to("2026-12-07T12:00:00+01:00")
+    _kalender(hass, {})
+    _prognose(hass, HEUTE, 80)
+    entry = await _einrichten(hass, MIT_PLAN)
+    await _planer(entry).async_planen()
+    _regler(entry, "gate_dynamik", True)
+    await _zyklus(hass, uhr)
+    assert float(hass.states.get("sensor.brain_wallbox_minsoc_wirksam").state) == 70
+
+
+async def test_mitternachts_rollover(hass, uhr, berlin):
+    """Fallstrick Speicher-Nachladung 19.08.2026: Um 00:00 meint der
+    morgen-Sensor den ÜBERnächsten Tag. Die Grundlage von heute bleibt."""
+    berlin.move_to("2026-12-06T23:50:00+01:00")   # Sonntag
+    _kalender(hass, {MO: ["S"]})
+    _prognose(hass, MORGEN, 4)                    # Montag trüb -> 55 %
+    entry = await _einrichten(hass, MIT_PLAN)
+    await _planer(entry).async_planen()
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_schicht_morgen").state == "spaet"
+    assert hass.states.get("sensor.brain_wallbox_nachtziel").state == "55"   # Vorschau
+
+    berlin.move_to("2026-12-07T00:10:00+01:00")
+    _prognose(hass, MORGEN, 60)                   # jetzt Dienstag, sonnig
+    _prognose(hass, HEUTE, 60)                    # nachgezogene Montagsprognose
+    await _planer(entry).async_planen()
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "spaet"
+    assert hass.states.get("sensor.brain_wallbox_nachtziel").state == "55"   # steht
+
+
+async def test_regler_wirkt_sofort(hass, uhr, berlin):
+    berlin.move_to("2026-12-07T00:30:00+01:00")
+    _kalender(hass, {MO: ["F"]})
+    entry = await _einrichten(hass, MIT_PLAN)
+    await _planer(entry).async_planen()
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_nachtziel").state == "50"
+    _regler(entry, "plan_frueh", 60)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_nachtziel").state == "60"
+    _regler(entry, "wintermodus", True)
+    _regler(entry, "winter_boden", 70)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_nachtziel").state == "70"
+
+
+async def test_kalender_gestoert_behaelt_schicht(hass, uhr, berlin):
+    berlin.move_to("2026-12-07T12:00:00+01:00")
+    _kalender(hass, {MO: ["S"]})
+    entry = await _einrichten(hass, MIT_PLAN)
+    await _planer(entry).async_planen()
+
+    async def kaputt(call):
+        raise RuntimeError("Kalender weg")
+    hass.services.async_register("calendar", "get_events", kaputt,
+                                 supports_response=SupportsResponse.ONLY)
+    await _planer(entry).async_planen()
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "spaet"
+
+
+async def test_startwerte_aus_alten_helfern(hass, uhr, berlin, monkeypatch):
+    berlin.move_to("2026-12-07T12:00:00+01:00")
+    for eid, wert in (("input_boolean.ev1_wintermodus_aktiv", "on"),
+                      ("input_number.ev1_minsoc_winter", "70"),
+                      ("input_boolean.ev1_minsoc_byd_dynamik_aktiv", "on"),
+                      ("input_boolean.octopus_ev_laden", "off"),
+                      ("input_boolean.ev1_vollladen", "on")):
+        monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, eid, wert)
+    entry = await _einrichten(hass, {**MIT_PLAN, "vollladen": "input_boolean.ev1_vollladen"})
+    assert hass.states.get("switch.brain_wallbox_wintermodus").state == "on"
+    assert float(hass.states.get("number.brain_wallbox_winter_boden").state) == 70
+    assert hass.states.get("switch.brain_wallbox_gate_dynamik").state == "on"
+    assert hass.states.get("switch.brain_wallbox_nacht_voll").state == "off"
+    assert hass.states.get("switch.brain_wallbox_vollladen").state == "on"
+    assert float(hass.states.get("number.brain_wallbox_minsoc_ev").state) == 20
+    assert entry.runtime_data is not None

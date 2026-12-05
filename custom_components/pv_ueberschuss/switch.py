@@ -1,11 +1,13 @@
 """Master-Schalter „Brain aktiv“.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst.
     0.2.0  2026-12-04  Boost-Schalter der Pool-Wärmepumpe (Zusatz-Regler),
                        ersetzen input_boolean.pool_hand_schalter(_2).
+    0.3.0  2026-12-05  Wallbox: Vollladen, Octopus-Nacht und die Master des
+                       Ladeplans als Schalter-Regler (Icon je Regler).
 
 WARUM
     Konvention: Neue Funktionen bekommen einen Master-Schalter. Außerdem
@@ -19,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import STATE_ON
+from homeassistant.const import STATE_ON, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -69,13 +71,15 @@ class BrainAktivSwitch(BrainEntity, SwitchEntity, RestoreEntity):
 
 
 class ReglerSwitch(LastEntity, SwitchEntity):
-    """Schalter-Regler einer Last (Boost). Wert im Speicher des Brains."""
-
-    _attr_icon = "mdi:rocket-launch"
+    """Schalter-Regler einer Last (Boost, Vollladen, Master des Ladeplans).
+    Wert im Speicher des Brains."""
 
     def __init__(self, brain: Brain, last: Last, regler: Regler) -> None:
         super().__init__(brain, last, regler.schluessel)
         self._regler = regler
+        self._attr_icon = regler.icon or "mdi:rocket-launch"
+        if regler.konfig:
+            self._attr_entity_category = EntityCategory.CONFIG
 
     @property
     def is_on(self) -> bool:

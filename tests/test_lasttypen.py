@@ -151,7 +151,7 @@ class PoolUndKlima(unittest.TestCase):
 
 
 class Wallbox(unittest.TestCase):
-    """Wallbox: go-e, Modus und Schwellen als Entities, Planung bleibt Helfer."""
+    """Wallbox: go-e, alle Bedienwerte und der Ladeplan als Entities (0.8.0)."""
 
     def test_ids(self):
         ids = T.entity_ids("wallbox", T.LASTTYPEN["wallbox"])
@@ -160,14 +160,32 @@ class Wallbox(unittest.TestCase):
         self.assertEqual(ids["einschalten_ab"], "number.brain_wallbox_einschalten_ab")
         self.assertEqual(ids["minsoc_speicher"], "number.brain_wallbox_minsoc_speicher")
         self.assertEqual(ids["modus"], "select.brain_wallbox_modus")   # seit 05.12.
-        self.assertNotIn("minsoc", ids)         # MinSOC BYD schreibt der Planer
+        # Seit 0.8.0 eigene Regler statt Helfer (Ladeplan in der Integration)
+        self.assertEqual(ids["minsoc"], "number.brain_wallbox_minsoc")
+        self.assertEqual(ids["minsoc_ev"], "number.brain_wallbox_minsoc_ev")
+        self.assertEqual(ids["vollladen"], "switch.brain_wallbox_vollladen")
+        self.assertEqual(ids["nacht_voll"], "switch.brain_wallbox_nacht_voll")
+        self.assertEqual(ids["nachtziel"], "sensor.brain_wallbox_nachtziel")
+        self.assertEqual(ids["schicht_heute"], "sensor.brain_wallbox_schicht_heute")
+        self.assertEqual(ids["spaetschicht"], "binary_sensor.brain_wallbox_spaetschicht")
 
-    def test_planungswerte_bleiben_helfer(self):
+    def test_keine_helfer_mehr(self):
         felder = {f.schluessel for f in T.LASTTYPEN["wallbox"].felder}
-        for f in ("minsoc", "minsoc_ev", "maxsoc_ev", "spaetschicht", "vollladen"):
-            self.assertIn(f, felder)
-        for f in ("freigabe", "ein", "aus", "lademerker", "modus", "modus_an"):
+        for f in ("minsoc", "minsoc_ev", "maxsoc_ev", "spaetschicht", "vollladen",
+                  "freigabe", "ein", "aus", "lademerker", "modus", "modus_an"):
             self.assertNotIn(f, felder)
+        for f in ("kalender", "nacht_beginn", "nacht_ende", "fenster_ende", "abgleich_zeit"):
+            self.assertIn(f, felder)
+            self.assertEqual(T.gruppe_von(f), "ladeplan")
+
+    def test_startwerte_aus_alten_helfern(self):
+        alt = {r.schluessel: r.alt_entity for r in T.alle_regler(T.LASTTYPEN["wallbox"])}
+        self.assertEqual(alt["wintermodus"], "input_boolean.ev1_wintermodus_aktiv")
+        self.assertEqual(alt["winter_boden"], "input_number.ev1_minsoc_winter")
+        self.assertEqual(alt["nacht_voll"], "input_boolean.octopus_ev_laden")
+        # Tageswerte bewusst NICHT aus Helfern (nachts stünde dort der Plan)
+        self.assertIsNone(alt["minsoc_ev"])
+        self.assertIsNone(alt["maxsoc_ev"])
 
     def test_modus_startwert_aus_ladeeinstellung(self):
         [modus] = [r for r in T.LASTTYPEN["wallbox"].eigene_regler if r.schluessel == "modus"]
@@ -179,8 +197,30 @@ class Wallbox(unittest.TestCase):
     def test_standard_wie_helfer(self):
         typ = T.LASTTYPEN["wallbox"]
         werte = {r.schluessel: T.regler_standard(typ, r) for r in T.alle_regler(typ)}
-        self.assertEqual(werte, {"modus": "Automatik", "einschalten_ab": 1200,
-                                 "abwerfen_ab": 550, "minsoc_speicher": 35})
+        # Werte der Automation und des CONFIG-Blocks der App (Stand 05.12.2026)
+        erwartet = {"modus": "Automatik", "einschalten_ab": 1200, "abwerfen_ab": 550,
+                    "minsoc": 70, "minsoc_speicher": 35, "minsoc_ev": 20, "maxsoc_ev": 90,
+                    "vollladen": False, "nacht_voll": False, "speicher_support": False,
+                    "gate_dynamik": False, "wintermodus": False, "minsoc_sonnig": 25,
+                    "winter_boden": 50, "plan_frei": 35, "plan_frueh": 50,
+                    "plan_spaet_min": 40, "plan_spaet_max": 55, "plan_srb_min": 60,
+                    "plan_srb_max": 70, "plan_srb_we": 40, "pv_wenig": 8, "pv_viel": 25,
+                    "pv_nachmittag": 20}
+        self.assertEqual(werte, erwartet)
+
+    def test_planwerte_wie_ladeplan(self):
+        # Eine Quelle für Standards: Regler und ladeplan.Einstellungen gleich
+        P = modul("ladeplan")
+        typ = T.LASTTYPEN["wallbox"]
+        werte = {r.schluessel: T.regler_standard(typ, r) for r in T.alle_regler(typ)}
+        e = P.Einstellungen()
+        for regler, feld in (("plan_frei", "frei"), ("plan_frueh", "frueh"),
+                             ("plan_spaet_min", "spaet_min"), ("plan_spaet_max", "spaet_max"),
+                             ("plan_srb_min", "srb_min"), ("plan_srb_max", "srb_max"),
+                             ("plan_srb_we", "srb_we"), ("pv_wenig", "pv_wenig"),
+                             ("pv_viel", "pv_viel"), ("pv_nachmittag", "pv_nachmittag"),
+                             ("winter_boden", "winter_boden")):
+            self.assertEqual(werte[regler], getattr(e, feld), regler)
 
 
 class KennungPruefen(unittest.TestCase):
@@ -223,8 +263,8 @@ class LastPruefen(unittest.TestCase):
     def test_pflichtfeld_fehlt(self):
         typ = T.LASTTYPEN["wallbox"]
         daten = self._voll(typ)
-        del daten["minsoc"]
-        self.assertEqual(T.last_pruefen(typ, daten, "k"), {"minsoc": "pflichtfeld"})
+        del daten["frc"]
+        self.assertEqual(T.last_pruefen(typ, daten, "k"), {"frc": "pflichtfeld"})
 
     def test_last_nicht_eigene_voraussetzung(self):
         typ = T.LASTTYPEN["pool_waermepumpe"]

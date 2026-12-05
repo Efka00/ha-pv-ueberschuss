@@ -1,12 +1,14 @@
 """Zahlen-Entities: Priorität je Last und eigene Regler.
 
-Version 0.1.1
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-04  Phase 2: Priorität (Rangliste) für jede Last,
                        Einschalten ab / Abwerfen ab / MinSOC für Typen mit
                        eigenen Reglern (zuerst Entfeuchter).
     0.1.1  2026-12-04  Regler über lasttypen.alle_regler (Pool, Klimas).
+    0.2.0  2026-12-05  Icon und Kategorie "Konfiguration" je Regler (Planwerte
+                       der Wallbox liegen gesammelt auf der Geräteseite).
 
 PRIORITÄT
     Jede Last hat number.brain_<kennung>_prioritaet, 1..Anzahl Lasten.
@@ -22,6 +24,7 @@ WERTE
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -77,6 +80,9 @@ class ReglerNumber(LastEntity, NumberEntity):
         self._attr_native_max_value = regler.maximum
         self._attr_native_step = regler.schritt
         self._attr_native_unit_of_measurement = regler.einheit
+        self._attr_icon = regler.icon
+        if regler.konfig:
+            self._attr_entity_category = EntityCategory.CONFIG
 
     @property
     def native_value(self) -> float:

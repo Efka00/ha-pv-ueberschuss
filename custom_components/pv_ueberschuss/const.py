@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -8,6 +8,7 @@ Changelog:
     0.2.0  2026-12-04  Alte Helfer, aus denen Phase 2 einmalig Startwerte
                        übernimmt (Pool-Laufzeit, Klima-Betriebsart).
     0.3.0  2026-12-05  Wallbox: Lademerker, PV-Freigabe, Brain-Freigabe.
+    0.4.0  2026-12-05  PV-Prognose als Quellen (Ladeplan, später Hausakku).
 """
 
 from __future__ import annotations
@@ -37,6 +38,29 @@ QUELLEN_STANDARD: dict[str, str] = {
     CONF_BEZUG: "sensor.plenticore_bezug",
     CONF_EINSPEISUNG: "sensor.ksem_active_power_to_grid",
     CONF_TAGESMAX: "input_number.wetter_tagesmax_heute_prognose",
+}
+
+# ---- Hauptentry: PV-Prognose (seit 0.4.0) ----------------------------------
+#
+# Nur gelesen – prognostizieren tun Solcast und Forecast.Solar selbst.
+# Eine Auswahl für alle, die sie brauchen (Ladeplan, später Hausakku).
+# Optional: leer = nicht genutzt. Fehlt der Schlüssel (Entry älter als
+# 0.8.0), gilt der Standard – das sind die Sensoren, die die AppDaemon-App
+# ev_minsoc_planer gelesen hat.
+# Die Hauptprognose (Dach, Solcast) muss das Attribut detailedHourly tragen:
+# Aus ihm kommt die FORM des Tages (Anteil vor/nach dem Fensterende). Die
+# Zusatzprognose (Carport, Forecast.Solar) liefert nur Tageswerte und wird
+# mit derselben Form aufgeteilt.
+CONF_PROGNOSE_HEUTE = "prognose_heute"
+CONF_PROGNOSE_MORGEN = "prognose_morgen"
+CONF_PROGNOSE2_HEUTE = "prognose2_heute"
+CONF_PROGNOSE2_MORGEN = "prognose2_morgen"
+
+PROGNOSE_STANDARD: dict[str, str] = {
+    CONF_PROGNOSE_HEUTE: "sensor.solcast_pv_forecast_prognose_heute",
+    CONF_PROGNOSE_MORGEN: "sensor.solcast_pv_forecast_prognose_morgen",
+    CONF_PROGNOSE2_HEUTE: "sensor.energy_production_today",
+    CONF_PROGNOSE2_MORGEN: "sensor.energy_production_tomorrow",
 }
 
 # ---- Hauptentry: globale Regler -------------------------------------------

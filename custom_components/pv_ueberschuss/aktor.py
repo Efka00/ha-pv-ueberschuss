@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.4.1
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -24,6 +24,9 @@ Changelog:
                        fassen nichts an, Aus stoppt), täglicher Reset
                        Manuell -> Automatik, Vollladen-Reset beim Ausstecken
                        und wenn das Auto voll ist.
+    0.5.0  2026-12-05  Wallbox mit Ladeplaner (planer.py): MinSOC/MaxSOC,
+                       Hausakku-Gate, Vollladen, Spätschicht kommen aus
+                       eigenen Reglern und Vorrängen statt aus Helfern.
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -74,9 +77,11 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from . import ladeplan as lp
 from . import wallbox as wb
 from .eingaben import schalter, text, zahl
 from .lasttypen import BETRIEBSARTEN
+from .planer import Ladeplaner
 from .pool import fallback, soll_stunden
 
 if TYPE_CHECKING:
@@ -650,9 +655,15 @@ class WallboxAktor(Aktor):
         pv_frei – gehaltene PV-Freigabe (früher input_boolean.pv_vorhanden_ev1)
         Startwerte beim ersten Mal aus den alten Helfern.
 
+    LADEPLAN (seit 0.5.0)
+        Der Ladeplaner (planer.py) liefert Nachtziel, Spätschicht und
+        sonniges Gate für heute. Wirksam werden sie hier als Vorränge über
+        den eingestellten Werten (ladeplan.grenzen): Die Regler MinSOC/
+        MaxSOC des Autos und MinSOC Hausakku werden nie umgeschrieben.
+
     TAKT
         Zustandsautomat in jedem Brain-Zyklus (30 s + bei Änderung von
-        Steckdose, Ladestatus, Vollladen, Spätschicht).
+        Steckdose, Ladestatus und jedem Regler).
         Ampere und Phasen im eigenen 20-s-Takt, wie die Automation.
         Beides nur bei "Brain aktiv".
 
@@ -671,6 +682,7 @@ class WallboxAktor(Aktor):
         self._lock = asyncio.Lock()
         self._abmelden: list[CALLBACK_TYPE] = []
         self._phase_seit: dict[int, datetime | None] = {1: None, 3: None}
+        self.planer = Ladeplaner(hass, brain, last)
 
     # -- Zustand ----------------------------------------------------------------
 
@@ -685,6 +697,33 @@ class WallboxAktor(Aktor):
     @property
     def lademerker(self) -> str:
         return self._daten.get("merker", wb.AUTOAUS)
+
+    def _regler(self, schluessel: str) -> Any:
+        return self.brain.regler.get(self.last.subentry_id, {}).get(schluessel)
+
+    @property
+    def minsoc_wirksam(self) -> float | None:
+        """Hausakku-Gate fürs PV-Laden: an sonnigen Spät-Fahrtagen der
+        abgesenkte Wert (Auto nimmt PV sofort mit), sonst der eingestellte.
+        Gilt auch für die Zuteilung des Brains (brain._last_werte)."""
+        if self.planer.gate_sonnig():
+            return self._regler("minsoc_sonnig")
+        return self._regler("minsoc")
+
+    def grenzen(self) -> tuple[float | None, float | None]:
+        """Wirksame MinSOC/MaxSOC des Autos (Vorränge, ohne Vollladen)."""
+        return lp.grenzen(self._regler("minsoc_ev"), self._regler("maxsoc_ev"),
+                          self.planer.im_fenster(), self.planer.nachtziel_heute(),
+                          bool(self._regler("nacht_voll")))
+
+    @property
+    def minsoc_ev_wirksam(self) -> float | None:
+        """Bis wohin gerade aus dem Netz geladen würde: Vollladen 100 %,
+        sonst MinSOC mit Nachtziel/Octopus. Für Auswertungen wie den
+        Ladebedarf (früher lasen sie den umgeschriebenen Helfer)."""
+        if self._regler("vollladen"):
+            return wb.VOLL_MINSOC
+        return self.grenzen()[0]
 
     def _wert(self, feld: str, umwandeln: Any = zahl) -> Any:
         eid = self.last.daten.get(feld)
@@ -706,8 +745,7 @@ class WallboxAktor(Aktor):
             self.brain.speichern()
         alt = self.hass.states.get(ALT_EV_FREIGABE)
         self._freigabe = bool(alt and alt.state == STATE_ON) or bool(d.get("pv_frei"))
-        ausloeser = [self.last.daten.get(f) for f in
-                     ("steckt", "auto_status", "vollladen", "spaetschicht")]
+        ausloeser = [self.last.daten.get(f) for f in ("steckt", "auto_status")]
         ausloeser = [e for e in ausloeser if e]
         if ausloeser:
             self._abmelden.append(async_track_state_change_event(
@@ -717,11 +755,13 @@ class WallboxAktor(Aktor):
         t = _uhrzeit(self.last.daten.get("reset_zeit"), "00:06:00")
         self._abmelden.append(async_track_time_change(
             self.hass, self._reset, hour=t.hour, minute=t.minute, second=t.second))
+        self.planer.async_start()
 
     @callback
     def async_stop(self) -> None:
         while self._abmelden:
             self._abmelden.pop()()
+        self.planer.async_stop()
 
     @callback
     def _anstossen(self, _event: Any) -> None:
@@ -739,7 +779,7 @@ class WallboxAktor(Aktor):
         d = self._daten
         r = self.brain.regler.get(self.last.subentry_id, {})
         status = self._wert("auto_status", text)
-        vollladen = bool(self._wert("vollladen", schalter))
+        vollladen = bool(r.get("vollladen"))
         # Merken, ob in diesem Vollladen schon geladen wurde: erst dann
         # heißt "Complete", dass das Auto voll ist.
         if not vollladen:
@@ -747,6 +787,7 @@ class WallboxAktor(Aktor):
         elif status == wb.STATUS_LAEDT and not d.get("voll_hat_geladen"):
             d["voll_hat_geladen"] = True
             self.brain.speichern()
+        minsoc_ev, maxsoc_ev = self.grenzen()
         return wb.Eingang(
             merker=d.get("merker", wb.AUTOAUS),
             pv_frei=bool(d.get("pv_frei")),
@@ -754,14 +795,14 @@ class WallboxAktor(Aktor):
             gesteckt=self._wert("steckt", schalter),
             laedt=self._wert("auto_status", text) == wb.STATUS_LAEDT,
             soc=self._wert("soc_auto"),
-            minsoc_ev=self._wert("minsoc_ev"),
-            maxsoc_ev=self._wert("maxsoc_ev"),
+            minsoc_ev=minsoc_ev,
+            maxsoc_ev=maxsoc_ev,
             vollladen=vollladen,
             modus=self.brain.modus(self.last) or wb.AUTOMATIK,
             akku_soc=self.brain.quelle_wert("soc"),
-            minsoc_akku=self._wert("minsoc"),
+            minsoc_akku=self.minsoc_wirksam,
             minsoc_akku_speicher=r.get("minsoc_speicher"),
-            spaetschicht=bool(self._wert("spaetschicht", schalter)),
+            spaetschicht=self.planer.spaetschicht(),
             restenergie=self._wert("restenergie"),
             ueberschuss=self.brain.quelle_wert("ueberschuss"),
             einschalten_ab=r.get("einschalten_ab"),
@@ -803,8 +844,9 @@ class WallboxAktor(Aktor):
                 await self._dienst("number", "set_value", d["amp"], value=wert)
             elif was == "acs":
                 await self._dienst("switch", "turn_on" if wert else "turn_off", d["acs"])
-            elif was == "vollladen" and d.get("vollladen"):
-                await self._dienst(d["vollladen"].split(".", 1)[0], "turn_off", d["vollladen"])
+            elif was == "vollladen":
+                # Eigener Regler: ausschalten = Vorrang endet
+                self.brain.regler_setzen(self.last, "vollladen", bool(wert))
             elif was == "akku" and d.get("akku_sperre"):
                 watt = d.get("akku_sperre_laden" if wert == "laden" else "akku_sperre_normal")
                 await self._dienst("number", "set_value", d["akku_sperre"],

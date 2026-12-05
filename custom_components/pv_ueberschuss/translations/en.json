@@ -20,13 +20,21 @@
           "ride_through_abwurf": "Shedding ride-through",
           "engage_confirm": "Engage confirmation",
           "einspeise_minsoc_frei": "Export min-SOC bypass from",
-          "greedy_verdraengung": "Greedy displacement"
+          "greedy_verdraengung": "Greedy displacement",
+          "prognose_heute": "PV forecast today (roof)",
+          "prognose_morgen": "PV forecast tomorrow (roof)",
+          "prognose2_heute": "PV forecast today (additional)",
+          "prognose2_morgen": "PV forecast tomorrow (additional)"
         },
         "data_description": {
           "ueberschuss": "(Export + battery charging) · 0.9.",
           "bezug": "Signal for shedding.",
           "einspeisung": "For the min-SOC bypass while exporting.",
-          "tagesmax": "If missing, nothing is blocked (fail-open)."
+          "tagesmax": "If missing, nothing is blocked (fail-open).",
+          "prognose_heute": "Solcast daily total with hourly values (detailedHourly).",
+          "prognose_morgen": "Same for tomorrow.",
+          "prognose2_heute": "Additional array without hourly values; added to the roof forecast.",
+          "prognose2_morgen": "Same for tomorrow."
         }
       }
     }
@@ -68,13 +76,21 @@
           "ride_through_abwurf": "Shedding ride-through",
           "engage_confirm": "Engage confirmation",
           "einspeise_minsoc_frei": "Export min-SOC bypass from",
-          "greedy_verdraengung": "Greedy displacement"
+          "greedy_verdraengung": "Greedy displacement",
+          "prognose_heute": "PV forecast today (roof)",
+          "prognose_morgen": "PV forecast tomorrow (roof)",
+          "prognose2_heute": "PV forecast today (additional)",
+          "prognose2_morgen": "PV forecast tomorrow (additional)"
         },
         "data_description": {
           "ueberschuss": "(Export + battery charging) · 0.9.",
           "bezug": "Signal for shedding.",
           "einspeisung": "For the min-SOC bypass while exporting.",
-          "tagesmax": "If missing, nothing is blocked (fail-open)."
+          "tagesmax": "If missing, nothing is blocked (fail-open).",
+          "prognose_heute": "Solcast daily total with hourly values (detailedHourly).",
+          "prognose_morgen": "Same for tomorrow.",
+          "prognose2_heute": "Additional array without hourly values; added to the roof forecast.",
+          "prognose2_morgen": "Same for tomorrow."
         }
       },
       "last_neu": {
@@ -182,23 +198,33 @@
             }
           },
           "auto": {
-            "name": "Car and charging plan",
-            "description": "SOC limits and late shift.",
+            "name": "Late shift",
+            "description": "PV charging using the home battery.",
             "data": {
-              "minsoc_ev": "Car minimum SOC",
-              "maxsoc_ev": "Car maximum SOC",
-              "vollladen": "Charge to full",
-              "spaetschicht": "Late shift",
               "restenergie": "Energy available today",
               "speicher_offset": "Battery share for the car"
             },
             "data_description": {
-              "minsoc_ev": "Helper in %. Below this, charge from grid.",
-              "maxsoc_ev": "Helper in %. No charging above this.",
-              "vollladen": "On = charge to maximum from grid.",
-              "spaetschicht": "On = PV charging may use the home battery.",
               "restenergie": "Battery content plus remaining PV forecast today, kWh.",
               "speicher_offset": "Helper in W: battery discharge added to the EV budget in late shift."
+            }
+          },
+          "ladeplan": {
+            "name": "Charging plan",
+            "description": "Night target from shift calendar and PV forecast.",
+            "data": {
+              "kalender": "Shift calendar",
+              "nacht_beginn": "Night window from",
+              "nacht_ende": "Night window until",
+              "fenster_ende": "PV counts until",
+              "abgleich_zeit": "Recheck at"
+            },
+            "data_description": {
+              "kalender": "Calendar with U/SRB/S/F entries. Empty = no charging plan.",
+              "nacht_beginn": "Night target applies from here (after midnight).",
+              "nacht_ende": "Afterwards the day limits apply again.",
+              "fenster_ende": "Hour until which PV counts before a late shift.",
+              "abgleich_zeit": "Afternoon PV of today is rechecked against the forecast."
             }
           },
           "hausakku": {
@@ -350,23 +376,33 @@
             }
           },
           "auto": {
-            "name": "Car and charging plan",
-            "description": "SOC limits and late shift.",
+            "name": "Late shift",
+            "description": "PV charging using the home battery.",
             "data": {
-              "minsoc_ev": "Car minimum SOC",
-              "maxsoc_ev": "Car maximum SOC",
-              "vollladen": "Charge to full",
-              "spaetschicht": "Late shift",
               "restenergie": "Energy available today",
               "speicher_offset": "Battery share for the car"
             },
             "data_description": {
-              "minsoc_ev": "Helper in %. Below this, charge from grid.",
-              "maxsoc_ev": "Helper in %. No charging above this.",
-              "vollladen": "On = charge to maximum from grid.",
-              "spaetschicht": "On = PV charging may use the home battery.",
               "restenergie": "Battery content plus remaining PV forecast today, kWh.",
               "speicher_offset": "Helper in W: battery discharge added to the EV budget in late shift."
+            }
+          },
+          "ladeplan": {
+            "name": "Charging plan",
+            "description": "Night target from shift calendar and PV forecast.",
+            "data": {
+              "kalender": "Shift calendar",
+              "nacht_beginn": "Night window from",
+              "nacht_ende": "Night window until",
+              "fenster_ende": "PV counts until",
+              "abgleich_zeit": "Recheck at"
+            },
+            "data_description": {
+              "kalender": "Calendar with U/SRB/S/F entries. Empty = no charging plan.",
+              "nacht_beginn": "Night target applies from here (after midnight).",
+              "nacht_ende": "Afterwards the day limits apply again.",
+              "fenster_ende": "Hour until which PV counts before a late shift.",
+              "abgleich_zeit": "Afternoon PV of today is rechecked against the forecast."
             }
           },
           "hausakku": {
@@ -471,6 +507,37 @@
       },
       "lademerker": {
         "name": "Charge state"
+      },
+      "schicht_heute": {
+        "name": "Shift today",
+        "state": {
+          "urlaub": "Holiday",
+          "srb": "Late + on call",
+          "srb_we": "On call (weekend)",
+          "spaet": "Late shift",
+          "frueh": "Early shift",
+          "frei": "Day off"
+        }
+      },
+      "schicht_morgen": {
+        "name": "Shift tomorrow",
+        "state": {
+          "urlaub": "Holiday",
+          "srb": "Late + on call",
+          "srb_we": "On call (weekend)",
+          "spaet": "Late shift",
+          "frueh": "Early shift",
+          "frei": "Day off"
+        }
+      },
+      "nachtziel": {
+        "name": "Night target"
+      },
+      "minsoc_wirksam": {
+        "name": "Home battery min SOC (effective)"
+      },
+      "minsoc_ev_wirksam": {
+        "name": "Car min SOC (effective)"
       }
     },
     "switch": {
@@ -482,6 +549,21 @@
       },
       "boost_morgen": {
         "name": "Boost until morning"
+      },
+      "vollladen": {
+        "name": "Charge to full"
+      },
+      "nacht_voll": {
+        "name": "Octopus night"
+      },
+      "speicher_support": {
+        "name": "Late shift support"
+      },
+      "gate_dynamik": {
+        "name": "Dynamic home battery gate"
+      },
+      "wintermodus": {
+        "name": "Winter mode"
       }
     },
     "number": {
@@ -499,6 +581,48 @@
       },
       "minsoc_speicher": {
         "name": "Home battery min SOC (late shift)"
+      },
+      "minsoc_ev": {
+        "name": "Car min SOC (day)"
+      },
+      "maxsoc_ev": {
+        "name": "Car max SOC"
+      },
+      "minsoc_sonnig": {
+        "name": "Home battery min SOC (sunny)"
+      },
+      "winter_boden": {
+        "name": "Winter night target minimum"
+      },
+      "plan_frei": {
+        "name": "Night target day off"
+      },
+      "plan_frueh": {
+        "name": "Night target early shift"
+      },
+      "plan_spaet_min": {
+        "name": "Night target late, sunny"
+      },
+      "plan_spaet_max": {
+        "name": "Night target late, cloudy"
+      },
+      "plan_srb_min": {
+        "name": "Night target late+on-call, sunny"
+      },
+      "plan_srb_max": {
+        "name": "Night target late+on-call, cloudy"
+      },
+      "plan_srb_we": {
+        "name": "Night target on-call weekend"
+      },
+      "pv_wenig": {
+        "name": "Morning PV low up to"
+      },
+      "pv_viel": {
+        "name": "Morning PV high from"
+      },
+      "pv_nachmittag": {
+        "name": "Afternoon PV enough from"
       }
     },
     "select": {
@@ -515,6 +639,9 @@
       },
       "quota_fallback": {
         "name": "Quota fallback"
+      },
+      "spaetschicht": {
+        "name": "Late shift today"
       }
     }
   },

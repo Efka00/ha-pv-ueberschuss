@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.5.1
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -25,6 +25,10 @@ Changelog:
                        Aktor, Startwert eines Reglers auch aus festem Helfer.
     0.5.1  2026-12-05  Startwert eines Auswahl-Reglers über alt_zuordnung;
                        Typen mit eigenem Modus teilen bei "Automatik" zu.
+    0.6.0  2026-12-05  Startwert von Schalter-Reglern aus input_boolean
+                       (Vollladen, Master des Ladeplans). MinSOC einer Last
+                       kann der Aktor bestimmen (Hausakku-Gate der Wallbox,
+                       abgesenkt an sonnigen Spättagen).
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -105,6 +109,7 @@ from .lasttypen import (
     BETRIEBSARTEN,
     LASTTYPEN,
     REGLER_AUSWAHL,
+    REGLER_SCHALTER,
     LastTyp,
     alle_regler,
     entity_ids,
@@ -278,6 +283,9 @@ class Brain:
                 wert = (r.alt_zuordnung or {}).get(zustand.state, zustand.state)
                 if wert in r.optionen:
                     return wert
+            elif r.art == REGLER_SCHALTER:
+                if zustand.state in ("on", "off"):
+                    return zustand.state == "on"
             else:
                 wert = zahl(zustand.state)
                 if wert is not None:
@@ -478,7 +486,11 @@ class Brain:
 
         modus = wert("modus", "modus", text)
         ein, aus = wert("einschalten_ab", "ein"), wert("abwerfen_ab", "aus")
-        minsoc = wert("minsoc", "minsoc")
+        # Wirksames MinSOC vom Aktor (Wallbox: Gate abgesenkt an sonnigen
+        # Spättagen), sonst Regler bzw. Helfer.
+        minsoc = getattr(aktor, "minsoc_wirksam", None)
+        if minsoc is None:
+            minsoc = wert("minsoc", "minsoc")
         # Lademerker (Spätschicht-Offset im EV-Budget): hält der Wallbox-Aktor
         lademerker = getattr(aktor, "lademerker", None)
         if lademerker is None:

@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -11,6 +11,10 @@ Changelog:
                        sensor.poolpumpe_laufzeit_heute / _quota_soll).
     0.4.0  2026-12-05  Wallbox: Lademerker als Sensor (ersetzt
                        input_select.ev1_lademerker, liest ev_ladekosten).
+    0.5.0  2026-12-05  Wallbox-Ladeplan: Schicht heute/morgen, Nachtziel,
+                       MinSOC Hausakku wirksam (ersetzen input_text.ev1_
+                       schicht_heute/_morgen und input_number.ev1_minsoc_
+                       geplant).
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -36,13 +40,14 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfElectricCurrent, UnitOfPower, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import PVConfigEntry
 from .brain import Brain, Last
 from .entity import BrainEntity, LastEntity, nur_freie
+from .ladeplan import ANZEIGE
 from .lasttypen import HAUPT_IDS
 from .logik import EvErgebnis, LastErgebnis
 
@@ -66,7 +71,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
         if last.typ.quota:
             entities += [LaufzeitSensor(brain, last), QuotaSollSensor(brain, last)]
         if last.typ.aktor == "wallbox":
-            entities.append(LademerkerSensor(brain, last))
+            entities += [LademerkerSensor(brain, last),
+                         SchichtSensor(brain, last, "schicht_heute"),
+                         SchichtSensor(brain, last, "schicht_morgen"),
+                         NachtzielSensor(brain, last), MinsocWirksamSensor(brain, last),
+                         MinsocEvWirksamSensor(brain, last)]
         async_add_entities(nur_freie(hass, entities),
                            config_subentry_id=last.subentry_id)
 
@@ -303,3 +312,81 @@ class LademerkerSensor(LastEntity, SensorEntity):
     @property
     def native_value(self) -> str | None:
         return getattr(self.brain.aktoren[self.last.kennung], "lademerker", None)
+
+
+# ---- Wallbox: Ladeplan ------------------------------------------------------------
+
+class _PlanSensor(LastEntity, SensorEntity):
+
+    @property
+    def _planer(self) -> Any:
+        """Ladeplaner – fehlt im Übergang (FreigabeAktor ohne go-e)."""
+        return getattr(self.brain.aktoren[self.last.kennung], "planer", None)
+
+
+class SchichtSensor(_PlanSensor):
+    """Schicht heute/morgen laut Kalender, Rangfolge U > SRB > S > F > Frei.
+    Ersetzt input_text.ev1_schicht_heute/_morgen (dort Text mit Emoji)."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(ANZEIGE)
+    _attr_icon = "mdi:calendar-clock"
+
+    def __init__(self, brain: Brain, last: Last, schluessel: str) -> None:
+        super().__init__(brain, last, schluessel)
+        self._schluessel = schluessel
+
+    @property
+    def native_value(self) -> str | None:
+        p = self._planer
+        if p is None:
+            return None
+        return p.anzeige(p.heute() if self._schluessel == "schicht_heute" else p.morgen())
+
+
+class NachtzielSensor(_PlanSensor):
+    """Nachtziel des NÄCHSTEN Nachtfensters (%), mit Wintermodus.
+    Ersetzt input_number.ev1_minsoc_geplant. Bis zum Fensterende gilt
+    das von heute, danach das von morgen (Vorschau)."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_icon = "mdi:car-clock"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "nachtziel")
+
+    @property
+    def native_value(self) -> int | None:
+        p = self._planer
+        return None if p is None else p.nachtziel_naechstes()
+
+
+class MinsocWirksamSensor(_PlanSensor):
+    """Wirksames Hausakku-Gate: eingestellt oder abgesenkt (sonniger
+    Spättag). Ersetzt den vom Planer umgeschriebenen ev1_minsoc_byd."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_icon = "mdi:home-battery"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "minsoc_wirksam")
+
+    @property
+    def native_value(self) -> float | None:
+        return getattr(self.brain.aktoren[self.last.kennung], "minsoc_wirksam", None)
+
+
+class MinsocEvWirksamSensor(_PlanSensor):
+    """Wirksamer Netz-Boden des Autos: Vollladen 100 %, im Nachtfenster
+    Nachtziel bzw. Octopus, sonst MinSOC (Tag). Ersetzt für Auswertungen
+    (sensor.ev1_ladebedarf) den früher umgeschriebenen ev1_minsoc_ev."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_icon = "mdi:car-battery"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "minsoc_ev_wirksam")
+
+    @property
+    def native_value(self) -> float | None:
+        return getattr(self.brain.aktoren[self.last.kennung], "minsoc_ev_wirksam", None)

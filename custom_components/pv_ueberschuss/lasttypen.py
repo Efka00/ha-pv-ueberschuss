@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -33,6 +33,12 @@ Changelog:
     0.5.0  2026-12-05  Wallbox mit einheitlichem Modus (eigene Auswahl statt
                        Ladeeinstellung), Startwert über Regler.alt_zuordnung.
                        Reset-Zeit auch für die Wallbox.
+    0.6.0  2026-12-05  Ladeplanung in der Wallbox (ersetzt die AppDaemon-App
+                       ev_minsoc_planer und automation.ev1_soc_einstellen):
+                       MinSOC/MaxSOC des Autos, Hausakku-Gate, Vollladen,
+                       Octopus-Nacht, Spätschicht-Master und alle Planwerte
+                       sind eigene Regler statt Helfer. Abschnitt "ladeplan"
+                       (Kalender, Nachtfenster). Regler.icon/.konfig.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -230,6 +236,10 @@ class Regler:
     alt_entity: str | None = None
     # Alte Helferwerte auf neue Optionen abbilden (Ladeeinstellung -> Modus)
     alt_zuordnung: Mapping[str, str] | None = None
+    icon: str | None = None
+    # Selten verstellt -> Entity-Kategorie "Konfiguration" (Geräteseite
+    # zeigt sie gesammelt unter "Konfiguration", Dashboards bleiben frei)
+    konfig: bool = False
 
 
 EIGENE_REGLER: tuple[Regler, ...] = (
@@ -240,21 +250,75 @@ EIGENE_REGLER: tuple[Regler, ...] = (
            einheit="%"),
 )
 
-# Wallbox: Modus und Schwellen als Entities. MinSOC (Gate Hausakku) schreibt
-# der Schicht-Planer – bleibt Helfer (entschieden 05.12.2026).
-# Modus einheitlich wie bei allen Lasten (05.12.2026). Die alte Lade-
-# einstellung war nur eine Krücke für die Automation: "Manuell" setzte das
-# Regime fürs Vollladen, das ist jetzt ein Vorrang in wallbox.py.
+# Wallbox: Modus einheitlich wie bei allen Lasten (05.12.2026). Die alte
+# Ladeeinstellung war nur eine Krücke für die Automation: "Manuell" setzte
+# das Regime fürs Vollladen, das ist jetzt ein Vorrang in wallbox.py.
+# MinSOC = Hausakku-Gate fürs PV-Laden (früher input_number.ev1_minsoc_byd).
+# Seit 0.6.0 ein eigener Regler: Der Planer senkt es an sonnigen Spät-
+# tagen nicht mehr durch Umschreiben, sondern als Vorrang (minsoc_sonnig).
 WALLBOX_REGLER: tuple[Regler, ...] = (
     Regler("modus", REGLER_AUSWAHL, "modus", "Automatik", optionen=MODI,
            alt_zuordnung={"PV": "Automatik", "Min+PV": "Automatik",
                           "Manuell": "Automatik", "Off": "Aus"}),
-) + tuple(r for r in EIGENE_REGLER if r.schluessel in ("einschalten_ab", "abwerfen_ab"))
+) + tuple(r for r in EIGENE_REGLER if r.schluessel in ("einschalten_ab", "abwerfen_ab")) + (
+    Regler("minsoc", REGLER_ZAHL, "minsoc", 70, maximum=100, schritt=5, einheit="%",
+           icon="mdi:home-battery"),
+)
 
-# Bedienwert der Spätschicht (PVmitSpeicher): Hausakku-Grenze
+
+def _prozent(schluessel: str, standard: float, alt: str | None = None, *,
+             minimum: float = 0, maximum: float = 100, konfig: bool = True,
+             icon: str = "mdi:car-battery") -> Regler:
+    return Regler(schluessel, REGLER_ZAHL, "", standard, minimum=minimum,
+                  maximum=maximum, schritt=5, einheit="%", alt_entity=alt,
+                  konfig=konfig, icon=icon)
+
+
+def _kwh(schluessel: str, standard: float) -> Regler:
+    return Regler(schluessel, REGLER_ZAHL, "", standard, maximum=100, schritt=1,
+                  einheit="kWh", konfig=True, icon="mdi:solar-power-variant")
+
+
+def _schalter(schluessel: str, alt: str | None, icon: str, alt_feld: str = "") -> Regler:
+    return Regler(schluessel, REGLER_SCHALTER, alt_feld, False, alt_entity=alt, icon=icon)
+
+
+# Weitere Regler der Wallbox. Startwerte aus den Helfern der alten App
+# bzw. ihrem CONFIG-Block (ev_minsoc_planer 1.7, Stand 05.12.2026).
 WALLBOX_ZUSATZ: tuple[Regler, ...] = (
+    # Bedienwert der Spätschicht (PVmitSpeicher): Hausakku-Grenze
     Regler("minsoc_speicher", REGLER_ZAHL, "", 35, maximum=100, schritt=1,
            einheit="%", alt_entity="input_number.ev1_minsoc_byd_mit_speicher"),
+    # Tageswerte des Autos. KEIN Startwert aus den alten Helfern: Die
+    # Automation schrieb nachts den Plan hinein – wer nachts umsteigt,
+    # bekäme sonst 70 % als Tages-Boden. Tageswerte der Automation: 20/90.
+    _prozent("minsoc_ev", 20, konfig=False),
+    _prozent("maxsoc_ev", 90, maximum=110, konfig=False),
+    # Vorränge (siehe wallbox.py / ladeplan.py)
+    _schalter("vollladen", "input_boolean.ev1_vollladen", "mdi:battery-charging-100",
+              alt_feld="vollladen"),
+    _schalter("nacht_voll", "input_boolean.octopus_ev_laden", "mdi:weather-night"),
+    # Master des Planers (je ein Kill-Switch wie in der App)
+    _schalter("speicher_support", "input_boolean.ev1_speicher_support_aktiv",
+              "mdi:home-battery-outline"),
+    _schalter("gate_dynamik", "input_boolean.ev1_minsoc_byd_dynamik_aktiv",
+              "mdi:weather-sunny"),
+    _schalter("wintermodus", "input_boolean.ev1_wintermodus_aktiv", "mdi:snowflake"),
+    _prozent("minsoc_sonnig", 25, icon="mdi:home-battery"),
+    _prozent("winter_boden", 50, "input_number.ev1_minsoc_winter", minimum=20,
+             maximum=80, icon="mdi:snowflake"),
+    # Nachtziel je Schicht
+    _prozent("plan_frei", 35),
+    _prozent("plan_frueh", 50),
+    _prozent("plan_spaet_min", 40),
+    _prozent("plan_spaet_max", 55),
+    _prozent("plan_srb_min", 60),
+    _prozent("plan_srb_max", 70),
+    _prozent("plan_srb_we", 40),
+    # PV-Schwellen
+    _kwh("pv_wenig", 8),
+    _kwh("pv_viel", 25),
+    _kwh("pv_nachmittag", 20),
 )
 
 # Boost der Pool-Wärmepumpe: heizt unabhängig von Modus und Freigabe bis
@@ -300,14 +364,19 @@ WALLBOX: tuple[Feld, ...] = (
     Feld("speicher_offset", ART_ENTITY, _ZAHL, pflicht=False),
 )
 
-# Wallbox-Helfer, die die Planung schreibt (bleiben Helfer, s. o.)
-WALLBOX_HELFER: tuple[Feld, ...] = (
-    # Hausakku-Gate fürs PV-Laden (MinSOC BYD, vom Planer dynamisch)
-    Feld("minsoc", ART_ENTITY, _ZAHL),
-    Feld("minsoc_ev", ART_ENTITY, _ZAHL),        # Netz-Boden des Autos
-    Feld("maxsoc_ev", ART_ENTITY, _ZAHL),        # PV-Decke des Autos
-    Feld("vollladen", ART_ENTITY, ("input_boolean", "switch"), pflicht=False),
-    Feld("spaetschicht", ART_ENTITY, ("input_boolean", "switch"), pflicht=False),
+# Ladeplan (ersetzt ev_minsoc_planer + ev1_soc_einstellen, 0.6.0).
+# Ohne Kalender kein Planer: Nachtziel fehlt, es gelten die Tageswerte.
+LADEPLAN: tuple[Feld, ...] = (
+    Feld("kalender", ART_ENTITY, ("calendar",), pflicht=False),
+    # Nachtfenster: Netz-Pflichtladen auf das Nachtziel (Octopus 00–05 Uhr).
+    # Beide nach Mitternacht – das Fenster gehört zu EINEM Kalendertag.
+    Feld("nacht_beginn", ART_ZEIT, standard="00:00:00"),
+    Feld("nacht_ende", ART_ZEIT, standard="05:00:00"),
+    # Vor der Spätschicht lädt das Auto nur bis etwa 13 Uhr
+    Feld("fenster_ende", ART_ZAHL, standard=13, minimum=6, maximum=20, schritt=1,
+         einheit="h"),
+    # Nachmittags-PV gegen die Prognose für heute nachziehen
+    Feld("abgleich_zeit", ART_ZEIT, standard="10:00:00"),
 )
 
 # go-e Charger (MQTT-Integration): die Integration ist einziger Besitzer.
@@ -378,7 +447,7 @@ LASTTYPEN: dict[str, LastTyp] = {
         ),
         LastTyp(
             "wallbox",
-            WALLBOX_HELFER + GOE + GEMEINSAM + WALLBOX,
+            GOE + GEMEINSAM + WALLBOX + LADEPLAN,
             {"nominal_w": 11000, "abwurf_verzoegerung": 600,
              "einschalten_ab": 1200, "abwerfen_ab": 550},
             aktor="wallbox", ev_budget=True, geraet_feld="frc",
@@ -386,6 +455,11 @@ LASTTYPEN: dict[str, LastTyp] = {
         ),
     )
 }
+
+
+# Anzeige-Sensoren der Ladeplanung (sensor.brain_<kennung>_<schluessel>)
+WALLBOX_SENSOREN = ("schicht_heute", "schicht_morgen", "nachtziel", "minsoc_wirksam",
+                    "minsoc_ev_wirksam")
 
 
 def alle_regler(typ: LastTyp) -> tuple[Regler, ...]:
@@ -410,9 +484,9 @@ GRUPPEN: dict[str, tuple[bool, tuple[str, ...]]] = {
     "schutz": (True, (
         "min_laufzeit", "min_pause", "reset_zeit", "abschaltzeit", "zwangslauf",
         "pumpe", "phasen_hysterese")),
-    "auto": (True, (
-        "minsoc_ev", "maxsoc_ev", "vollladen", "spaetschicht", "restenergie",
-        "speicher_offset")),
+    "auto": (True, ("restenergie", "speicher_offset")),
+    "ladeplan": (True, (
+        "kalender", "nacht_beginn", "nacht_ende", "fenster_ende", "abgleich_zeit")),
     "hausakku": (True, ("akku_sperre", "akku_sperre_laden", "akku_sperre_normal")),
     "quota": (True, (
         "temperatur", "volumen_l", "foerderleistung_lh", "grad_je_umwaelzung",
@@ -445,9 +519,9 @@ def verschachteln(typ: LastTyp, daten: Mapping[str, Any]) -> dict[str, Any]:
     aus: dict[str, Any] = {k: v for k, v in daten.items()
                            if k not in {f.schluessel for f in typ.felder}}
     for name, _, felder in gruppiert(typ):
-        teil = {f.schluessel: daten[f.schluessel] for f in felder if f.schluessel in daten}
-        if teil:
-            aus[name] = teil
+        # Auch leere Abschnitte mitschicken – das Frontend tut es ebenso,
+        # und ein Abschnitt ist im Schema Pflicht.
+        aus[name] = {f.schluessel: daten[f.schluessel] for f in felder if f.schluessel in daten}
     return aus
 
 
@@ -504,6 +578,9 @@ def entity_ids(kennung: str, typ: LastTyp) -> dict[str, str]:
         ids[r.schluessel] = f"{domain}.brain_{kennung}_{r.schluessel}"
     if typ.aktor == "wallbox":
         ids["lademerker"] = f"sensor.brain_{kennung}_lademerker"
+        for s in WALLBOX_SENSOREN:
+            ids[s] = f"sensor.brain_{kennung}_{s}"
+        ids["spaetschicht"] = f"binary_sensor.brain_{kennung}_spaetschicht"
     if typ.quota:
         ids["laufzeit_heute"] = f"sensor.brain_{kennung}_laufzeit_heute"
         ids["quota_soll"] = f"sensor.brain_{kennung}_quota_soll"

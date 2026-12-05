@@ -4,11 +4,14 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.7.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 0.8.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
-> Planung (Lade-Regime, Schicht-Planer, SOC-Schätzung) liegt noch in HA.
+> Seit 0.8.0 plant die Wallbox selbst (Schichtkalender, PV-Prognose,
+> Nachtziel, Spätschicht, Hausakku-Gate) – ersetzt `ev_minsoc_planer` und
+> `ev1_soc_einstellen`. Außen bleiben SOC-Schätzung, Ladekosten und die
+> Speicher-Nachladung (kommt zuletzt).
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau
@@ -64,8 +67,9 @@ AppDaemon-App `pv_allocator.py` (v2.0).
   bekäme jede Wallbox den vollen Überschuss.
 - **Kalender**: automatische Entscheidung, wer welche Last bekommt
   (z. B. Schichtplan → welches Auto lädt).
-- **PV-Prognose** und **Speicher-Nachtladung** (heute Template-Sensoren,
-  Automationen und `ev_minsoc_planer.py`).
+- **Speicher-Nachtladung** (heute Template-Sensoren und Automationen):
+  eigener Eintrag „Hausakku“, nutzt dieselben Prognose-Quellen wie der
+  Ladeplan.
 
 ## Tests
 

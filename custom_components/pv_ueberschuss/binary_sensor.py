@@ -1,11 +1,13 @@
 """Diagnose: fehlen Eingänge?
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  binary_sensor.brain_eingaenge_fehlen.
     0.2.0  2026-12-04  Quota-Fallback der Pool-Pumpe (ersetzt
                        binary_sensor.poolpumpe_quota_fallback).
+    0.3.0  2026-12-05  Wallbox: Spätschicht heute (ersetzt das vom Planer
+                       geschaltete input_boolean.ev1_spatschichtmodus).
 
 WARUM
     Im Altsystem fiel ein fehlender Eingang nirgends auf – der Default griff
@@ -41,6 +43,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
         if last.typ.quota:
             async_add_entities(nur_freie(hass, [QuotaFallback(brain, last)]),
                                config_subentry_id=last.subentry_id)
+        if last.typ.aktor == "wallbox":
+            async_add_entities(nur_freie(hass, [Spaetschicht(brain, last)]),
+                               config_subentry_id=last.subentry_id)
 
 
 class QuotaFallback(LastEntity, BinarySensorEntity):
@@ -75,3 +80,18 @@ class EingaengeFehlen(BrainEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"fehlend": list(self.brain.fehlend)}
+
+
+class Spaetschicht(LastEntity, BinarySensorEntity):
+    """An = heute darf PV-Laden den Hausakku mitnutzen (PVmitSpeicher):
+    Master "Speicher-Support" an, Spät-Fahrtag, genug Nachmittags-PV."""
+
+    _attr_icon = "mdi:weather-sunset"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "spaetschicht")
+
+    @property
+    def is_on(self) -> bool | None:
+        planer = getattr(self.brain.aktoren[self.last.kennung], "planer", None)
+        return None if planer is None else planer.spaetschicht()
