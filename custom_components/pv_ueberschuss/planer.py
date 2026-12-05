@@ -1,12 +1,15 @@
 """Ladeplaner der Wallbox: Kalender und Prognose lesen, Tagesgrundlage halten.
 
-Version 0.1.0
+Version 0.1.1
 
 Changelog:
     0.1.0  2026-12-05  Ersatz der AppDaemon-App ev_minsoc_planer und von
                        automation.ev1_soc_einstellen. Entscheidungen in
                        ladeplan.py (rein, getestet), hier nur Lesen,
                        Merken, Zeitsteuerung.
+    0.1.1  2026-12-05  Kalender nicht lesbar -> nach 60 s erneut versuchen
+                       (bis zu 5-mal), statt erst im 10-Minuten-Takt. Beim
+                       HA-Start war der Kalender einmal noch nicht bereit.
 
 WAS HIER PASSIERT
     * Alle 10 Minuten, bei jeder Kalenderänderung und beim Start: Kalender
@@ -20,6 +23,9 @@ WAS HIER PASSIERT
     * Fehlt die Grundlage für heute (erster Start, HA lief um Mitternacht
       nicht) oder fehlt ihre PV, wird sie mit der Prognose für HEUTE
       gebildet – das ist dann der richtige Tag.
+    * Ist der Kalender nicht lesbar (z. B. kurz nach dem HA-Start noch
+      nicht geladen), bleibt die letzte Schicht stehen und der Planer
+      versucht es nach 60 s erneut, bis zu 5-mal; danach wieder im Takt.
     * Zur Abgleich-Zeit (10:00): Nachmittags-PV von heute gegen die
       aktuelle Prognose für heute nachziehen.
 
@@ -64,6 +70,8 @@ _LOGGER = logging.getLogger(__name__)
 
 TAKT = timedelta(minutes=10)
 START_VERZOEGERUNG_S = 20      # Kalender/Solcast sind beim HA-Start evtl. noch nicht da
+NACHLESEN_S = 60               # Kalender gestört: so schnell erneut versuchen ...
+NACHLESEN_MAX = 5              # ... höchstens so oft, dann wieder im Takt
 SCHLUESSEL = "plaene"          # in den Aktordaten: {datum: Grundlage-Dict}
 
 
@@ -75,6 +83,8 @@ class Ladeplaner:
         self.brain = brain
         self.last = last
         self._abmelden: list[CALLBACK_TYPE] = []
+        self._nachlesen_ab: CALLBACK_TYPE | None = None
+        self._nachlesen_rest = NACHLESEN_MAX
 
     # -- Konfiguration ------------------------------------------------------------
 
@@ -211,6 +221,9 @@ class Ladeplaner:
     def async_stop(self) -> None:
         while self._abmelden:
             self._abmelden.pop()()
+        if self._nachlesen_ab is not None:
+            self._nachlesen_ab()
+            self._nachlesen_ab = None
 
     @callback
     def _kalender_geaendert(self, _event: Any) -> None:
@@ -232,7 +245,7 @@ class Ladeplaner:
         morgen = heute + timedelta(days=1)
 
         # MORGEN: Vorschau, immer neu
-        schicht_m = await self._schicht(morgen)
+        schicht_m = schicht_m_roh = await self._schicht(morgen)
         alt_m = self.morgen()
         if schicht_m is None:
             schicht_m = alt_m.schicht if alt_m else lp.FREI
@@ -240,7 +253,7 @@ class Ladeplaner:
         self._merken(lp.Grundlage(morgen.isoformat(), schicht_m, vor, nach))
 
         # HEUTE: Schicht nachführen, PV nur ergänzen bzw. abgleichen
-        schicht_h = await self._schicht(heute)
+        schicht_h = schicht_h_roh = await self._schicht(heute)
         alt_h = self.heute()
         if schicht_h is None:
             schicht_h = alt_h.schicht if alt_h else lp.FREI
@@ -253,8 +266,24 @@ class Ladeplaner:
             if (nach_h is None or abgleich) and neu_nach is not None:
                 nach_h = neu_nach
         self._merken(lp.Grundlage(heute.isoformat(), schicht_h, vor_h, nach_h))
+        self._nachlesen_planen(gestoert=schicht_m_roh is None or schicht_h_roh is None)
         # Anzeige und Wallbox sofort auf den neuen Stand
         self.brain.anstossen()
+
+    @callback
+    def _nachlesen_planen(self, gestoert: bool) -> None:
+        """Kalender gestört: bald erneut lesen (begrenzt), sonst zurücksetzen."""
+        if not gestoert:
+            self._nachlesen_rest = NACHLESEN_MAX
+            return
+        if self._nachlesen_ab is not None or self._nachlesen_rest <= 0:
+            return
+        self._nachlesen_rest -= 1
+        self._nachlesen_ab = async_call_later(self.hass, NACHLESEN_S, self._nachlesen)
+
+    async def _nachlesen(self, _jetzt: Any) -> None:
+        self._nachlesen_ab = None
+        await self.async_planen()
 
     async def _schicht(self, tag: date) -> str | None:
         """Schicht des Tages laut Kalender; None = Kalender nicht lesbar

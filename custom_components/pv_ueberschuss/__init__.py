@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.9.0
+Version 0.9.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -29,6 +29,8 @@ Changelog:
                        go-e, SOC-Schätzung bei Auto offline (wallbox.py,
                        aktor.py, soc.py). Ersetzt sensor.ev1_soc_effektiv und
                        die Puffer-Automation.
+    0.9.1  2026-12-05  Ladeplan: Kalender nach 60 s erneut lesen, wenn er
+                       beim Start noch nicht bereit ist (planer.py).
 """
 
 from __future__ import annotations

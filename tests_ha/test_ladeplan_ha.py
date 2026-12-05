@@ -12,6 +12,7 @@ from datetime import date
 import pytest
 
 from homeassistant.core import SupportsResponse
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 import test_wallbox_ha
 from test_wallbox_ha import FRC, GOE, SOC, STATUS, _aktiv, _einrichten, _zyklus, uhr  # noqa: F401
@@ -209,3 +210,27 @@ async def test_startwerte_aus_alten_helfern(hass, uhr, berlin, monkeypatch):
     assert hass.states.get("switch.brain_wallbox_vollladen").state == "on"
     assert float(hass.states.get("number.brain_wallbox_minsoc_ev").state) == 20
     assert entry.runtime_data is not None
+
+
+async def test_kalender_beim_start_nicht_bereit_wird_nachgelesen(hass, uhr, berlin):
+    """05.12.2026: Beim HA-Start war der Kalender einmal noch nicht lesbar.
+    Der Planer versucht es nach 60 s erneut, nicht erst im 10-Minuten-Takt."""
+    berlin.move_to("2026-12-07T12:00:00+01:00")
+
+    async def kaputt(call):
+        raise RuntimeError("Kalender noch nicht geladen")
+    hass.services.async_register("calendar", "get_events", kaputt,
+                                 supports_response=SupportsResponse.ONLY)
+    entry = await _einrichten(hass, MIT_PLAN)
+    berlin.tick(21)                                                # Startlauf (20 s), gestört
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "frei"
+
+    _kalender(hass, {MO: ["S"]})                                   # jetzt bereit
+    berlin.tick(61)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "spaet"
