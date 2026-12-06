@@ -383,3 +383,19 @@ async def test_ladebedarf_bis_ziel(hass, uhr):
     brain.regler_setzen(brain.last_von("wallbox"), "vollladen", True)   # Ziel 100
     await _zyklus(hass, uhr)
     assert float(hass.states.get("sensor.brain_wallbox_ladebedarf").state) == round(28 * 0.854, 2)
+
+
+# ---- Netzbezug aus dem Überschuss herausgerechnet (0.9.2) ------------------------------
+
+async def test_nachts_kein_pv_laden_durch_akku_netzladung(hass, uhr, monkeypatch):
+    """Nacht 05./06.12.2026, 03:55: Hausakku lädt 3 kW aus dem Netz,
+    pv_reserve_total 2700 W, Bezug 3567 W, Hausakku über MinSOC. Früher
+    startete ab 03:59 viermal PV-Laden."""
+    monkeypatch.setitem(ZUSTAENDE, QUELLEN_STANDARD["bezug"], "3567")
+    entry = await _einrichten(hass, GOE)
+    _aktiv(entry)
+    for _ in range(5):
+        await _zyklus(hass, uhr, "2700.9")
+    assert hass.states.get("sensor.brain_wallbox").state == "gesperrt"
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state != "PVstart"
+    assert hass.states.get(FRC).state == "Don't charge"

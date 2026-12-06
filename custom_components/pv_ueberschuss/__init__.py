@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.9.1
+Version 0.9.2
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -31,6 +31,9 @@ Changelog:
                        die Puffer-Automation.
     0.9.1  2026-12-05  Ladeplan: Kalender nach 60 s erneut lesen, wenn er
                        beim Start noch nicht bereit ist (planer.py).
+    0.9.2  2026-12-06  Netzbezug aus dem Überschuss herausgerechnet (logik.py)
+                       – Netzladung des Hausakkus zählt nicht mehr als
+                       Überschuss.
 """
 
 from __future__ import annotations

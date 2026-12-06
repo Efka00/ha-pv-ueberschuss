@@ -1,6 +1,6 @@
 """Zuteilungslogik (Allokator) – rein, ohne Home Assistant.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Platzhalter.
@@ -13,9 +13,17 @@ Changelog:
                        * Ohne Leistungssensor zählt eine Wallbox im EV-Budget
                          mit 0 W, nicht mit der Nennleistung (sonst bläht die
                          Nennleistung das Budget auf).
+    0.3.0  2026-12-06  Netzbezug aus dem Überschuss herausrechnen, bevor er
+                       in den Netto-Topf geht (ueberschuss_bereinigt).
+                       Anlass: Nacht 05./06.12., Netzladung des Hausakkus
+                       (3 kW) erschien in pv_reserve_total als 2700 W
+                       Überschuss, die Wallbox startete viermal PV-Laden.
+                       Gab es schon im Altsystem. Idee Martin: was aus dem
+                       Netz kommt, ist kein Überschuss.
 
 ABLAUF EINES ZYKLUS (wie v2.0)
-    1. Netto-Topf = Überschuss + Aufnahme der bereits freigegebenen Lasten.
+    1. Netto-Topf = Überschuss (ohne Netzbezug, seit 0.3.0) + Aufnahme der
+       bereits freigegebenen Lasten.
        Ein Leistungssensor, den mehrere Lasten teilen (Multisplit Ankleide/
        Bad), zählt nur einmal.
     2. ON-Pass, Priorität aufsteigend (1 = wird zuletzt abgeworfen):
@@ -196,6 +204,31 @@ class Ergebnis:
 
 # ---- Hilfen -----------------------------------------------------------------
 
+# Der Überschuss-Sensor ist (Einspeisung + Akkuladung) · 0,9 – mit diesem
+# Faktor geht auch der Netzanteil einer Akkuladung ein.
+FAKTOR_RESERVE = 0.9
+
+
+def ueberschuss_bereinigt(ueberschuss: float, bezug: float) -> float:
+    """Überschuss ohne das, was gerade aus dem Netz kommt.
+
+    WARUM: pv_reserve_total zählt die Akkuladung als Überschuss – auch
+    wenn der Akku nachts aus dem NETZ lädt (Speicher-Nachladung 00–05 Uhr,
+    Nacht 05./06.12.: 2700 W "Überschuss" bei −9 W PV, Bezug 3567 W).
+    Was aus dem Netz kommt, ist kein Überschuss: der Netzbezug wird mit
+    demselben Faktor abgezogen, mit dem die Akkuladung eingeht.
+
+    Im Normalbetrieb ändert sich nichts: Bei Einspeisung oder PV-Ladung
+    des Akkus ist der Bezug 0. Es greift nur, wenn Überschuss und Bezug
+    zugleich anliegen – genau der Fall Netzladung.
+
+    ``bezug`` ist der Bezug OHNE gewollte Akku-Entladung (PVmitSpeicher),
+    sonst würde die Spätschicht sich selbst den Überschuss wegnehmen.
+    Fehlt der Bezug (unendlich), bleibt kein Überschuss (sichere Richtung).
+    """
+    return max(0.0, ueberschuss - FAKTOR_RESERVE * max(bezug, 0.0))
+
+
 def _oder(wert: float | None, ersatz: float) -> float:
     return ersatz if wert is None else wert
 
@@ -246,20 +279,6 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
 
     reihe = sorted(lasten, key=prio)   # stabil: Gleichstand -> Reihenfolge
 
-    # 1) Netto-Topf
-    topf = surplus
-    gezaehlt: set[str] = set()
-    for last in reihe:
-        if not w(last).frei_ist:
-            continue
-        if last.leistungssensor:
-            if last.leistungssensor in gezaehlt:
-                continue
-            gezaehlt.add(last.leistungssensor)
-            topf += _oder(w(last).leistung, 0.0)
-        else:
-            topf += last.nominal_w
-
     # Bezug: roh fürs EV-Budget, abwurf-reduziert für den Abwurf-Pass.
     # Gewollte Akku-Entladung fürs Auto (PVmitSpeicher) ist kein Abwurfgrund.
     offsets: dict[str, float] = {}
@@ -274,6 +293,23 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
         bezug = max(0.0, bezug_roh - sum(offsets.values()))
     else:
         bezug = bezug_roh
+
+    # 1) Netto-Topf (nach dem Bezug, seit 0.3.0): Überschuss ohne Netzbezug
+    # (ueberschuss_bereinigt), plus Aufnahme der schon freigegebenen Lasten.
+    # Das EV-Budget unten bleibt beim ROHEN Überschuss – es zieht den Bezug
+    # selbst schon ab, eine zweite Bereinigung zöge ihn doppelt ab.
+    topf = ueberschuss_bereinigt(surplus, bezug)
+    gezaehlt: set[str] = set()
+    for last in reihe:
+        if not w(last).frei_ist:
+            continue
+        if last.leistungssensor:
+            if last.leistungssensor in gezaehlt:
+                continue
+            gezaehlt.add(last.leistungssensor)
+            topf += _oder(w(last).leistung, 0.0)
+        else:
+            topf += last.nominal_w
 
     # 4) EV-Budget je Wallbox (vorgezogen, hängt nicht von der Zuteilung ab).
     # NICHT der Topf-Rest: der addiert die Leistung des Autos wieder hinzu

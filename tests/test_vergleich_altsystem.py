@@ -6,6 +6,12 @@ Last Entscheidung und Grund-Text, dazu Rest-Budget und EV-Budget samt
 Vorschau. Damit ist belegt: Im Normalbetrieb (alle Werte vorhanden)
 entscheidet der Port wie v2.0.
 
+BEWUSSTE ABWEICHUNG (logik 0.3.0, 06.12.2026): Liegen Überschuss und
+Netzbezug ZUGLEICH an, rechnet der Port den Bezug aus dem Überschuss heraus
+(Netzladung des Hausakkus ist kein Überschuss). Die Zufallswerte sind
+deshalb physikalisch stimmig gewürfelt: entweder Überschuss oder Bezug.
+Den geänderten Fall prüft tests/test_ueberschuss.py.
+
 Braucht Altsystem/pv_allocator.py (liegt nur lokal, nicht im Repo) –
 fehlt die Datei, wird übersprungen.
 """
@@ -146,6 +152,12 @@ def _wuerfeln(rnd: random.Random, alt, s: dict, erstmal: bool) -> None:
                                              rnd.uniform(0, 8000)]))
     s[alt.bezug_sensor] = str(rnd.choice([0, 0, 0, 120, 300, 600, 2000,
                                            rnd.uniform(0, 4000)]))
+    # Überschuss und Bezug nie zugleich (siehe BEWUSSTE ABWEICHUNG)
+    if float(s[alt.surplus_sensor]) > 0 and float(s[alt.bezug_sensor]) > 0:
+        if rnd.random() < 0.5:
+            s[alt.surplus_sensor] = "0"
+        else:
+            s[alt.bezug_sensor] = "0"
     s[alt.export_sensor] = str(rnd.choice([0, 0, 250, 448, rnd.uniform(0, 3000)]))
     s[alt.soc_sensor] = str(rnd.choice([5, 13, 45, 65, 85, 100, rnd.uniform(0, 100)]))
     for dev in alt.devices:

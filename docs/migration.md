@@ -330,3 +330,20 @@ den Ladestand wie bisher direkt (heute das Template, das selbst schätzt).
 4. Dashboard auf die neuen Entities umstellen.
 5. Puffer-Automation deaktivieren; später Template, Ladebedarf-Template und
    die vier Helfer löschen.
+
+# Netzbezug aus dem Überschuss herausgerechnet (0.9.2)
+
+Anlass Nacht 05./06.12.2026: Die Speicher-Nachladung lud den Hausakku mit
+3 kW aus dem Netz. `sensor.pv_reserve_total` = (Einspeisung + Batterieladung)
+· 0,9 zeigte dadurch 2700 W „Überschuss“ bei −9 W PV und 3567 W Netzbezug.
+Sobald der Hausakku über MinSOC lag, startete die Wallbox ab 03:59 viermal
+PV-Laden (je ~10 min bis zum Abwurf). Gab es schon mit den alten
+Automationen (Nacht 04./05.12.).
+
+Jetzt (Idee Martin): Was aus dem Netz kommt, ist kein Überschuss. Für die
+Einschalt-Entscheidung gilt Überschuss − 0,9 × Bezug (nie unter 0), mit dem
+Bezug ohne die gewollte Akku-Entladung der Spätschicht. Das EV-Budget zog
+den Bezug schon vorher ab und bleibt unverändert. Im Normalbetrieb ändert
+sich nichts, weil Überschuss und Bezug nicht zugleich anliegen.
+
+Keine Migration und keine neue Quelle: genutzt wird der eingetragene Bezug.
