@@ -62,7 +62,7 @@ async def test_startwerte_ohne_recorder_lernt_live(hass, uhr, berlin):
     bilanz = entry.runtime_data.bilanz
     await bilanz._startwerte()                             # Recorder fehlt im Test
     assert bilanz.profil.gelernt == 0
-    assert not bilanz._daten.get("startwerte_v2")          # nächster Start versucht es wieder
+    assert not bilanz._daten.get("startwerte_v3")          # nächster Start versucht es wieder
 
 
 async def test_spielraum_sensoren(hass, uhr, berlin, monkeypatch):
@@ -160,3 +160,26 @@ async def test_korrektur_wirkt_auf_den_spielraum(hass, uhr, berlin, monkeypatch)
     assert float(hass.states.get("sensor.brain_pv_rest_heute").state) == pytest.approx(5.0)
     assert float(hass.states.get("sensor.brain_spielraum_heute").state) == pytest.approx(-2.9)
     assert float(hass.states.get("sensor.brain_pv_vertrauen").state) == 0.5
+
+
+async def test_stunden_sensoren_ueber_die_registry(hass, uhr, berlin):
+    """Die Stunden-Sensoren werden am selben Gerät gefunden, nicht am Namen."""
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    entry = await _einrichten(hass, GOE)
+    fremd = MockConfigEntry(domain="solcast_solar")
+    fremd.add_to_hass(hass)
+    geraet = dr.async_get(hass).async_get_or_create(
+        config_entry_id=fremd.entry_id, identifiers={("solcast_solar", "x")})
+    reg = er.async_get(hass)
+    reg.async_get_or_create("sensor", "solcast_solar", "heute", device_id=geraet.id,
+                            suggested_object_id="solcast_pv_forecast_prognose_heute",
+                            translation_key="total_kwh_forecast_today")
+    reg.async_get_or_create("sensor", "solcast_solar", "stunde", device_id=geraet.id,
+                            suggested_object_id="irgendwas_anderes",
+                            translation_key="forecast_this_hour")
+    bilanz = entry.runtime_data.bilanz
+    assert bilanz._geschwister(SOLCAST, "forecast_this_hour") == "sensor.irgendwas_anderes"
+    assert bilanz._geschwister(SOLCAST, "gibt_es_nicht") is None
+    assert bilanz._geschwister("sensor.unbekannt", "forecast_this_hour") is None

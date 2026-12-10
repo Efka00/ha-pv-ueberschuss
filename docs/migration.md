@@ -405,3 +405,23 @@ bleibt bei Solcast und Forecast.Solar):
 
 Keine Migration; die Reste des Tagesfaktors aus 0.10.0 werden beim Start
 entfernt. Der Ladeplan nutzt weiterhin die rohe Prognose.
+
+## Nachtrag 0.11.1: Startwerte aus den Stunden-Sensoren
+
+Solcast schließt seine Stundenwerte (`detailedHourly`) vom Recorder aus –
+nach 0.11.0 blieb das Archiv deshalb leer, das Verfahren stand auf „roh“.
+Jetzt werden die Ausgaben der Vergangenheit aus den Stunden-Sensoren
+rekonstruiert, die mit Verlauf gespeichert sind (Solcast „Prognose aktuelle/
+nächste Stunde“, Forecast.Solar „diese/nächste Stunde“; gefunden über die
+Registry am selben Gerät wie die Tagessensoren):
+
+* Vorlauf 0 und 1 Stunde exakt aus diesen Sensoren.
+* Längerer Vorlauf: Tagessumme zur Ausgabezeit, verteilt mit der Tagesform
+  aus den Stundenprognosen desselben Tags (nicht aus dem Ist).
+
+Der Nachbau läuft nach dem Update einmal neu.
+
+**Befund dabei:** Die Tagessumme von Solcast ist bei dir die 90-%-Schätzung
+(`estimate90`, optimistisch), die Stundenwerte sind die mittlere Schätzung
+(`estimate`). Die alte Fallstrick-Erklärung „Stundenwerte decken nur ein
+Array ab“ trifft daher vermutlich nicht zu. Die Korrektur lernt das heraus.

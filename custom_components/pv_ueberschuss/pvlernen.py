@@ -55,7 +55,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 # Vorlaufstufen in Stunden (von, bis einschließlich)
 VORLAUF_STUFEN: tuple[tuple[int, int], ...] = (
@@ -266,3 +266,44 @@ def aus_ausgaben(archiv: Archiv,
                     continue
                 vorlauf = int((ziel - beginn).total_seconds() // 3600)
                 archiv.merken(ziel, vorlauf, {ROH: kwh})
+
+
+def rekonstruieren(ausgabezeiten: list[datetime],
+                   summe: Callable[[datetime, int], float | None],
+                   diese_stunde: Mapping[date, Mapping[int, float]],
+                   naechste_stunde: Mapping[date, Mapping[int, float]],
+                   ) -> list[tuple[datetime, dict[date, dict[int, float]]]]:
+    """Prognose-Ausgaben der Vergangenheit nachbauen, wenn die Stundenwerte
+    selbst nicht im Recorder stehen (Solcast schließt detailedHourly aus).
+
+    * Vorlauf 0 und 1: exakt aus den Stunden-Sensoren ("diese Stunde",
+      "nächste Stunde"), so wie sie zur Ausgabe galten.
+    * Länger: die Tagessumme zur Ausgabezeit (``summe(t, 0|1)`` für heute/
+      morgen), verteilt mit der Tagesform. Die Form kommt aus den
+      Stundenprognosen desselben Tags (Vorlauf 0) – nicht aus dem Ist, es
+      fließt also kein Wissen über den tatsächlichen Ertrag ein. Näherung:
+      Die Form einer frühen Ausgabe kann etwas anders gewesen sein.
+    ``ausgabezeiten``: volle Stunden, lokal."""
+    aus: list[tuple[datetime, dict[date, dict[int, float]]]] = []
+    for t in ausgabezeiten:
+        tage: dict[date, dict[int, float]] = {}
+        for offset in (0, 1):
+            tag = (t + timedelta(days=offset)).date()
+            form = diese_stunde.get(tag)
+            gesamt = summe(t, offset)
+            if not form or gesamt is None:
+                continue
+            alle = sum(form.values())
+            if alle <= 0:
+                continue
+            werte = {h: gesamt * k / alle for h, k in form.items() if k > 0}
+            if offset == 0:
+                if t.hour in form:
+                    werte[t.hour] = form[t.hour]
+                naechste = naechste_stunde.get(tag, {})
+                if t.hour + 1 in naechste:
+                    werte[t.hour + 1] = naechste[t.hour + 1]
+            tage[tag] = werte
+        if tage:
+            aus.append((t, tage))
+    return aus

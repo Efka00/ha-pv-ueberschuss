@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.11.0
+Version 0.11.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -40,6 +40,9 @@ Changelog:
     0.11.0 2026-12-10  Lernende PV-Korrektur (pvlernen.py) nach dem Vorbild
                        von EOS: Archiv ausgegebener Prognosen, Faktor je
                        Vorlaufzeit, Nowcast, Schattenbetrieb.
+    0.11.1 2026-12-10  Startwerte der PV-Korrektur aus den Stunden-Sensoren
+                       rekonstruiert (Solcast speichert detailedHourly nicht
+                       im Recorder).
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Tagesbilanz in Home Assistant: messen, lernen, kalibrieren.
 
-Version 0.2.0
+Version 0.2.1
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung. Rechnet in prognose.py (rein,
@@ -12,6 +12,10 @@ Changelog:
                        Stunde, Ist je Stunde, Faktor je Vorlaufzeit,
                        Nowcast, Schattenbetrieb. Startwerte des Archivs
                        aus dem Verlauf von Solcast und Forecast.Solar.
+    0.2.1  2026-12-10  Startwerte aus den Stunden-Sensoren rekonstruiert:
+                       Solcast schließt detailedHourly vom Recorder aus, das
+                       Archiv blieb nach 0.11.0 leer. Neue Markierung
+                       startwerte_v3, damit es einmal nachgeholt wird.
 
 TAKT (jede Minute)
     * Grundverbrauch (W) und PV-Ist (W) werden zur Energie der laufenden
@@ -133,10 +137,11 @@ class Tagesbilanz:
     @callback
     def async_start(self) -> None:
         # Reste von 0.10.0 (Tagesfaktor gegen den Morgenwert) entfernen
-        for alt in ("tag", "kalibrierung", "startwerte"):
+        # v2 lief mit leerem Archiv (detailedHourly fehlt im Recorder) -> nachholen
+        for alt in ("tag", "kalibrierung", "startwerte", "startwerte_v2"):
             self._daten.pop(alt, None)
         self._abmelden.append(async_track_time_interval(self.hass, self._takt, TAKT))
-        if not self._daten.get("startwerte_v2"):
+        if not self._daten.get("startwerte_v3"):
             self._abmelden.append(async_call_later(
                 self.hass, START_VERZOEGERUNG_S, self._startwerte))
         jetzt = dt_util.now()
@@ -296,7 +301,7 @@ class Tagesbilanz:
                 a.ist_merken(beginn, kwh)
         pl.aus_ausgaben(a, ausgaben)
         self._archiv_merken(a)
-        self._daten["startwerte_v2"] = True
+        self._daten["startwerte_v3"] = True
         jetzt = dt_util.now()
         self._lernen(jetzt)
         _LOGGER.info("Tagesbilanz: Startwerte aus %d Stunden Verbrauch, %d Stunden PV, "
@@ -307,11 +312,32 @@ class Tagesbilanz:
         self.brain.speichern()
         self.brain.anstossen()
 
+    def _geschwister(self, eid: str | None, schluessel: str) -> str | None:
+        """Sensor mit ``translation_key`` am selben Gerät wie ``eid`` –
+        die Stunden-Sensoren von Solcast/Forecast.Solar, ohne ihre Namen
+        fest einzutragen."""
+        from homeassistant.helpers import entity_registry as er
+        if not eid:
+            return None
+        reg = er.async_get(self.hass)
+        eintrag = reg.async_get(eid)
+        if eintrag is None or eintrag.device_id is None:
+            return None
+        for e in er.async_entries_for_device(reg, eintrag.device_id):
+            if e.translation_key == schluessel:
+                return e.entity_id
+        return None
+
     async def _verlauf_laden(self) -> tuple[
             list[tuple[datetime, float]], list[tuple[datetime, float]],
             list[tuple[datetime, dict[date, dict[int, float]]]]]:
         """(Verbrauch je Stunde, PV-Ist je Stunde, Prognose-Ausgaben je volle
-        Stunde). Getrennt, damit Tests ihn ersetzen können."""
+        Stunde). Getrennt, damit Tests ihn ersetzen können.
+
+        Solcast schließt seine Stundenwerte (detailedHourly) vom Recorder aus.
+        Die Ausgaben werden deshalb aus den Stunden-Sensoren ("diese/nächste
+        Stunde", mit Verlauf) und den Tagessummen rekonstruiert
+        (pvlernen.rekonstruieren)."""
         from homeassistant.components.recorder import get_instance, history, statistics
 
         ende = dt_util.now().replace(minute=0, second=0, microsecond=0)
@@ -321,13 +347,20 @@ class Tagesbilanz:
         stat = await recorder.async_add_executor_job(
             lambda: statistics.statistics_during_period(
                 self.hass, start, ende, ids, period="hour", units=None, types={"mean"}))
-        prog_ids = [i for i in (self._quelle(CONF_PROGNOSE_HEUTE),
-                                self._quelle(CONF_PROGNOSE_MORGEN),
-                                self._quelle(CONF_PROGNOSE2_HEUTE),
-                                self._quelle(CONF_PROGNOSE2_MORGEN)) if i]
+
+        dach, carport = self._quelle(CONF_PROGNOSE_HEUTE), self._quelle(CONF_PROGNOSE2_HEUTE)
+        quellen = {
+            "heute": dach, "morgen": self._quelle(CONF_PROGNOSE_MORGEN),
+            "heute2": carport, "morgen2": self._quelle(CONF_PROGNOSE2_MORGEN),
+            "diese": self._geschwister(dach, "forecast_this_hour"),
+            "naechste": self._geschwister(dach, "forecast_next_hour"),
+            "diese2": self._geschwister(carport, "energy_current_hour"),
+            "naechste2": self._geschwister(carport, "energy_next_hour"),
+        }
+        eids = [e for e in quellen.values() if e]
         verlauf = await recorder.async_add_executor_job(
             lambda: history.get_significant_states(
-                self.hass, start, end_time=ende, entity_ids=prog_ids,
+                self.hass, start, end_time=ende, entity_ids=eids,
                 significant_changes_only=False))
 
         def stunden(eid: str | None) -> list[tuple[datetime, float]]:
@@ -340,36 +373,54 @@ class Tagesbilanz:
                     aus.append((dt_util.as_local(beginn), max(zeile["mean"], 0.0) / 1000))
             return aus
 
-        def zustaende(schluessel: str) -> tuple[list[datetime], list[State]]:
-            eid = self._quelle(schluessel)
+        def reihe(name: str) -> tuple[list[datetime], list[State]]:
+            eid = quellen[name]
             liste = [z for z in verlauf.get(eid, []) if isinstance(z, State)] if eid else []
             liste.sort(key=lambda z: z.last_changed)
             return [z.last_changed for z in liste], liste
 
-        def stand(reihe: tuple[list[datetime], list[State]], t: datetime) -> State | None:
-            i = bisect_right(reihe[0], t)
-            return reihe[1][i - 1] if i else None
+        reihen = {name: reihe(name) for name in quellen}
+        einheit = {name: next((z.attributes.get("unit_of_measurement")
+                               for z in r[1] if z.attributes.get("unit_of_measurement")), None)
+                    for name, r in reihen.items()}
 
-        reihen = {k: zustaende(k) for k in (CONF_PROGNOSE_HEUTE, CONF_PROGNOSE_MORGEN,
-                                             CONF_PROGNOSE2_HEUTE, CONF_PROGNOSE2_MORGEN)}
-        ausgaben: list[tuple[datetime, dict[date, dict[int, float]]]] = []
-        t = dt_util.as_utc(start)
-        while t < dt_util.as_utc(ende):
-            lokal = dt_util.as_local(t)
-            tage: dict[date, dict[int, float]] = {}
-            for offset, haupt, zusatz in ((0, CONF_PROGNOSE_HEUTE, CONF_PROGNOSE2_HEUTE),
-                                          (1, CONF_PROGNOSE_MORGEN, CONF_PROGNOSE2_MORGEN)):
-                z = stand(reihen[haupt], t)
-                # Nur ein Stand vom selben Tag: "heute"/"morgen" wechseln um 00:00
-                if z is None or dt_util.as_local(z.last_changed).date() != lokal.date():
-                    continue
-                z2 = stand(reihen[zusatz], t)
-                werte = pl.stundenwerte(
-                    lp.stunden_aus_solcast(z.attributes.get("detailedHourly")),
-                    zahl(z.state), zahl(z2.state) if z2 is not None else None)
-                if werte:
-                    tage[lokal.date() + timedelta(days=offset)] = werte
-            if tage:
-                ausgaben.append((lokal, tage))
-            t += timedelta(hours=1)
+        def kwh(name: str, t: datetime, gleicher_tag: bool = False) -> float | None:
+            """Wert von ``name`` zur Zeit ``t`` in kWh."""
+            zeiten, liste = reihen[name]
+            i = bisect_right(zeiten, dt_util.as_utc(t))
+            if not i:
+                return None
+            z = liste[i - 1]
+            # "heute"/"morgen" wechseln um 00:00 – kein Stand vom Vortag
+            if gleicher_tag and dt_util.as_local(z.last_changed).date() != t.date():
+                return None
+            wert = zahl(z.state)
+            if wert is None:
+                return None
+            return wert / 1000 if einheit[name] == "Wh" else wert
+
+        # Volle Stunden des Zeitraums (lokal); Stundenwerte je Tag
+        zeiten = []
+        t = dt_util.as_local(start)
+        while t < ende:
+            zeiten.append(t)
+            t = dt_util.as_local(dt_util.as_utc(t) + timedelta(hours=1))
+        diese: dict[date, dict[int, float]] = {}
+        naechste: dict[date, dict[int, float]] = {}
+        etwas = timedelta(seconds=30)        # Stunden-Sensoren springen kurz nach hh:00
+        for t in zeiten:
+            for ziel, a, b in ((diese, "diese", "diese2"), (naechste, "naechste", "naechste2")):
+                wert = kwh(a, t + etwas)
+                if wert is not None:
+                    h = t.hour if ziel is diese else t.hour + 1
+                    if h < 24:
+                        ziel.setdefault(t.date(), {})[h] = wert + (kwh(b, t + etwas) or 0.0)
+
+        def summe(t: datetime, offset: int) -> float | None:
+            haupt = kwh("heute" if offset == 0 else "morgen", t, gleicher_tag=True)
+            if haupt is None:
+                return None
+            return haupt + (kwh("heute2" if offset == 0 else "morgen2", t) or 0.0)
+
+        ausgaben = pl.rekonstruieren(zeiten, summe, diese, naechste)
         return stunden(self._quelle(CONF_VERBRAUCH)), stunden(self._quelle(CONF_PV_IST)), ausgaben

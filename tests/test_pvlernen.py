@@ -173,3 +173,43 @@ class Startwerte(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Rekonstruktion(unittest.TestCase):
+    """Startwerte, wenn Solcast detailedHourly nicht im Recorder steht."""
+
+    TAG = date(2026, 12, 8)
+    # Stundenprognosen mit Vorlauf 0 ("diese Stunde"), kWh – ergeben die Form
+    DIESE = {TAG: {9: 0.2, 10: 0.3, 11: 0.5}}
+    NAECHSTE = {TAG: {10: 0.35, 11: 0.45}}
+
+    def summe(self, t, offset):
+        # Tagessumme: um 05 Uhr 4,0 kWh (optimistisch), ab 09 Uhr 1,0 kWh
+        if offset:
+            return None
+        return 4.0 if t.hour < 9 else 1.0
+
+    def test_frueh_mit_tagesform(self):
+        [(t, tage)] = L.rekonstruieren([datetime(2026, 12, 8, 5)], self.summe,
+                                       self.DIESE, self.NAECHSTE)
+        self.assertEqual(tage[self.TAG], {9: 0.8, 10: 1.2, 11: 2.0})   # 4 kWh nach Form
+
+    def test_kurz_vorher_exakt(self):
+        [(t, tage)] = L.rekonstruieren([datetime(2026, 12, 8, 10)], self.summe,
+                                       self.DIESE, self.NAECHSTE)
+        w = tage[self.TAG]
+        self.assertEqual(w[10], 0.3)                 # diese Stunde
+        self.assertEqual(w[11], 0.45)                # nächste Stunde
+        self.assertAlmostEqual(w[9], 0.2)            # Vergangenheit fällt später weg
+
+    def test_ohne_form_nichts(self):
+        self.assertEqual(L.rekonstruieren([datetime(2026, 12, 9, 5)], self.summe,
+                                          self.DIESE, self.NAECHSTE), [])
+
+    def test_ergibt_archiv(self):
+        a = L.Archiv()
+        L.aus_ausgaben(a, L.rekonstruieren(
+            [datetime(2026, 12, 8, h) for h in (5, 10)], self.summe, self.DIESE, self.NAECHSTE))
+        self.assertEqual(a.prognosen["2026-12-08T11:00:00"],
+                         {"3": {"roh": 2.0}, "1": {"roh": 0.45}})
+        self.assertNotIn("0", a.prognosen["2026-12-08T09:00:00"])   # 10-Uhr-Ausgabe: 9 vorbei
