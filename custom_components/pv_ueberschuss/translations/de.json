@@ -582,14 +582,28 @@
       "akku_voll_um": {
         "name": "Hausakku voll um"
       },
+      "pv_prognose_morgen": {
+        "name": "PV-Prognose morgen (korrigiert)"
+      },
       "pv_vertrauen": {
-        "name": "PV-Vertrauen"
+        "name": "PV-Korrektur nächste Stunde"
+      },
+      "pv_verfahren": {
+        "name": "PV-Korrekturverfahren",
+        "state": {
+          "roh": "Roh (noch nichts gelernt)",
+          "kalibriert": "Kalibriert je Vorlaufzeit",
+          "nowcast": "Kalibriert + Nowcast"
+        }
+      },
+      "pv_fehler": {
+        "name": "PV-Prognosefehler je Stunde"
       },
       "verbrauch_gelernt": {
         "name": "Verbrauch gelernt"
       },
       "pv_kalibriertage": {
-        "name": "PV-Kalibriertage"
+        "name": "PV-Lerntage"
       },
       "soc_effektiv": {
         "name": "SOC effektiv"

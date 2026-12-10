@@ -570,14 +570,28 @@
       "akku_voll_um": {
         "name": "Home battery full at"
       },
+      "pv_prognose_morgen": {
+        "name": "PV forecast tomorrow (corrected)"
+      },
       "pv_vertrauen": {
-        "name": "PV trust factor"
+        "name": "PV correction next hour"
+      },
+      "pv_verfahren": {
+        "name": "PV correction method",
+        "state": {
+          "roh": "Raw (nothing learned yet)",
+          "kalibriert": "Calibrated by lead time",
+          "nowcast": "Calibrated + nowcast"
+        }
+      },
+      "pv_fehler": {
+        "name": "PV forecast error per hour"
       },
       "verbrauch_gelernt": {
         "name": "Consumption learned"
       },
       "pv_kalibriertage": {
-        "name": "PV calibration days"
+        "name": "PV learning days"
       },
       "soc_effektiv": {
         "name": "SOC (effective)"

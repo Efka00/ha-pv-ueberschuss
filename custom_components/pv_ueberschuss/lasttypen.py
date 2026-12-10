@@ -566,7 +566,8 @@ HAUPT_IDS: dict[str, str] = {
     # Tagesbilanz (seit 0.10.0, prognose.py)
     **{s: f"sensor.brain_{s}" for s in (
         "spielraum_heute", "pv_rest_heute", "verbrauch_bis_pv_ende", "akku_fehlt",
-        "akku_voll_um", "pv_vertrauen", "verbrauch_gelernt", "pv_kalibriertage")},
+        "akku_voll_um", "pv_prognose_morgen", "pv_vertrauen", "pv_verfahren",
+        "pv_fehler", "verbrauch_gelernt", "pv_kalibriertage")},
 }
 
 # ALTLAST (Phase 1): Das EV-Budget hieß im Altsystem sensor.brain_ev_budget,

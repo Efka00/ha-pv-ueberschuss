@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.8.0
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -17,6 +17,7 @@ Changelog:
                        „Ladeplan“, Regler und Sensoren des Planers.
     0.7.1  2026-12-05  SOC-Schätzung: Feld Ladezähler, Regler, Sensoren.
     0.8.0  2026-12-10  Tagesbilanz: Quellen, Akku-Kapazität, Sensoren.
+    0.9.0  2026-12-10  Lernende PV-Korrektur: Sensoren, Verfahren.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -357,9 +358,15 @@ def bau(i):
                  "verbrauch_bis_pv_ende": {"name": "Verbrauch bis PV-Ende" if de else "Consumption until PV end"},
                  "akku_fehlt": {"name": "Hausakku fehlt bis voll" if de else "Home battery missing to full"},
                  "akku_voll_um": {"name": "Hausakku voll um" if de else "Home battery full at"},
-                 "pv_vertrauen": {"name": "PV-Vertrauen" if de else "PV trust factor"},
+                 "pv_prognose_morgen": {"name": "PV-Prognose morgen (korrigiert)" if de else "PV forecast tomorrow (corrected)"},
+                 "pv_vertrauen": {"name": "PV-Korrektur nächste Stunde" if de else "PV correction next hour"},
+                 "pv_verfahren": {"name": "PV-Korrekturverfahren" if de else "PV correction method",
+                                  "state": {"roh": "Roh (noch nichts gelernt)" if de else "Raw (nothing learned yet)",
+                                            "kalibriert": "Kalibriert je Vorlaufzeit" if de else "Calibrated by lead time",
+                                            "nowcast": "Kalibriert + Nowcast" if de else "Calibrated + nowcast"}},
+                 "pv_fehler": {"name": "PV-Prognosefehler je Stunde" if de else "PV forecast error per hour"},
                  "verbrauch_gelernt": {"name": "Verbrauch gelernt" if de else "Consumption learned"},
-                 "pv_kalibriertage": {"name": "PV-Kalibriertage" if de else "PV calibration days"},
+                 "pv_kalibriertage": {"name": "PV-Lerntage" if de else "PV learning days"},
                  "soc_effektiv": {"name": "SOC effektiv" if de else "SOC (effective)"},
                  "soc_schaetzfehler": {"name": "SOC-Schätzfehler" if de else "SOC estimation error"},
                  "ladebedarf": {"name": "Ladebedarf bis Ziel" if de else "Energy to target"}},

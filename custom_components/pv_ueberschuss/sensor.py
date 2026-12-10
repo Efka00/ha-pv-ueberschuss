@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.7.0
+Version 0.8.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -21,6 +21,9 @@ Changelog:
     0.7.0  2026-12-10  Tagesbilanz am Hauptgerät: Spielraum heute, PV-Rest,
                        Verbrauch bis PV-Ende, Akku fehlt, voll um, PV-
                        Vertrauen, Lernfortschritt.
+    0.8.0  2026-12-10  Lernende PV-Korrektur: Faktor nächste Stunde,
+                       Verfahren, Prognosefehler, PV-Prognose morgen
+                       (korrigiert), Tage mit Ist.
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -61,6 +64,7 @@ from . import PVConfigEntry
 from .brain import Brain, Last
 from .entity import BrainEntity, LastEntity, nur_freie
 from .ladeplan import ANZEIGE
+from .pvlernen import VERFAHREN
 from .lasttypen import HAUPT_IDS
 from .logik import EvErgebnis, LastErgebnis
 
@@ -477,11 +481,20 @@ BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:battery-arrow-up"),
     ("akku_voll_um", lambda b: b.bilanz.ergebnis and b.bilanz.ergebnis.voll_um,
      None, SensorDeviceClass.TIMESTAMP, None, "mdi:battery-clock"),
-    ("pv_vertrauen", lambda b: None if b.bilanz.faktor is None else round(b.bilanz.faktor, 2),
+    ("pv_prognose_morgen", lambda b: _kwh(b.bilanz.prognose_morgen),
+     UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:weather-partly-cloudy"),
+    # Diagnose der lernenden PV-Korrektur (pvlernen.py)
+    ("pv_vertrauen", lambda b: (None if b.bilanz.faktor_naechste_stunde is None
+                                else round(b.bilanz.faktor_naechste_stunde, 2)),
      None, None, EntityCategory.DIAGNOSTIC, "mdi:tune-variant"),
+    ("pv_verfahren", lambda b: b.bilanz.pruefung.verfahren,
+     None, SensorDeviceClass.ENUM, EntityCategory.DIAGNOSTIC, "mdi:flask-outline"),
+    ("pv_fehler", lambda b: (None if b.bilanz.pruefung.fehler is None
+                             else round(b.bilanz.pruefung.fehler, 3)),
+     UnitOfEnergy.KILO_WATT_HOUR, None, EntityCategory.DIAGNOSTIC, "mdi:target"),
     ("verbrauch_gelernt", lambda b: b.bilanz.profil.gelernt,
      "h", None, EntityCategory.DIAGNOSTIC, "mdi:school"),
-    ("pv_kalibriertage", lambda b: len(b.bilanz.kalibriertage),
+    ("pv_kalibriertage", lambda b: b.bilanz.archiv.tage_mit_ist,
      "d", None, EntityCategory.DIAGNOSTIC, "mdi:calendar-check"),
 )
 
@@ -498,6 +511,8 @@ class BilanzSensor(BrainEntity, SensorEntity):
         self._attr_device_class = klasse
         self._attr_entity_category = kategorie
         self._attr_icon = icon
+        if klasse == SensorDeviceClass.ENUM:
+            self._attr_options = list(VERFAHREN)
 
     @property
     def native_value(self) -> Any:

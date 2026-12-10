@@ -374,3 +374,34 @@ Spielraum heute = PV-Rest (kalibriert) − Verbrauch bis PV-Ende (gelernt)
 
 Keine Migration. Nächster Schritt nach ein paar Tagen Beobachtung:
 dynamischer MinSOC je Last auf Basis des Spielraums.
+
+# Lernende PV-Korrektur (0.11.0)
+
+Anlass: Die Tagesbilanz 0.10.0 kalibrierte mit einem Tagesfaktor gegen die
+Prognose vom Morgen (0,37 im Dezember: Solcast lag morgens beim 3- bis
+6-Fachen des Ist). Solcast zieht die Tagesprognose aber im Lauf des Tages
+kräftig nach (05.12.: 10,9 → 5,6 kWh, Ist 2,7). Auf den nachgezogenen Wert
+angewandt, wertete der Morgenfaktor nachmittags doppelt ab.
+
+Jetzt nach dem Vorbild von Akkudoktor-EOS (lernende PV-Prognose, nur die
+Lernschicht, eigene Umsetzung – die Physik-Prognose aus Wettermodellen
+bleibt bei Solcast und Forecast.Solar):
+
+* **Archiv der ausgegebenen Prognosen:** Jede volle Stunde wird für jede
+  kommende Stunde (heute, morgen) gemerkt, was die Prognose gerade sagt,
+  samt Vorlaufzeit. Gelernt wird nur dagegen.
+* **Faktor je Vorlaufzeit** (0, 1, 2–3, 4–7, 8–15, 16+ h): Summe Ist /
+  Summe Prognose der letzten 21 Tage.
+* **Nowcast:** Was die letzten zwei Stunden im Verhältnis zur Prognose
+  geliefert haben, korrigiert die laufende und die nächste Stunde.
+* **Schattenbetrieb:** Der Nowcast wird erst benutzt, wenn er an mindestens
+  3 abgeschlossenen Tagen nachweislich besser war (Fehler 2 % kleiner, an
+  60 % der Tage besser). Dafür werden die korrigierten Werte bei jeder
+  Ausgabe eingefroren.
+* **Startwerte:** Archiv aus dem Verlauf von Solcast und Forecast.Solar und
+  der Stundenstatistik des PV-Ist der letzten 21 Tage.
+* **Sensoren:** PV-Prognose morgen (korrigiert), PV-Korrektur nächste Stunde,
+  PV-Korrekturverfahren, PV-Prognosefehler je Stunde, PV-Lerntage.
+
+Keine Migration; die Reste des Tagesfaktors aus 0.10.0 werden beim Start
+entfernt. Der Ladeplan nutzt weiterhin die rohe Prognose.

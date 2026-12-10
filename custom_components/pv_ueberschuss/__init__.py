@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.10.0
+Version 0.11.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -37,6 +37,9 @@ Changelog:
     0.10.0 2026-12-10  Tagesbilanz (prognose.py, tagesbilanz.py): gelerntes
                        Verbrauchsprofil, kalibrierte PV-Prognose, Spielraum
                        heute. Nur Anzeige. Idee aus Akkudoktor-EOS.
+    0.11.0 2026-12-10  Lernende PV-Korrektur (pvlernen.py) nach dem Vorbild
+                       von EOS: Archiv ausgegebener Prognosen, Faktor je
+                       Vorlaufzeit, Nowcast, Schattenbetrieb.
 """
 
 from __future__ import annotations

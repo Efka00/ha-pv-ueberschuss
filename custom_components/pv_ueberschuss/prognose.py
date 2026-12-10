@@ -1,12 +1,16 @@
 """Tagesbilanz: Wird der Hausakku heute noch voll? – rein, ohne HA.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung (Idee aus Akkudoktor-EOS, entschieden
                        10.12.2026): gelerntes Verbrauchsprofil, kalibrierte
                        PV-Prognose, Spielraum bis PV-Ende, "voll um".
                        Erst nur Anzeige – noch keine Wirkung auf die Zuteilung.
+    0.2.0  2026-12-10  Kalibrierung zieht nach pvlernen.py um (Faktor je
+                       Vorlaufzeit statt eines Tagesfaktors gegen den
+                       Morgenwert – der wertete nachmittags doppelt ab).
+                       bilanz() bekommt die PV schon korrigiert.
 
 DIE FRAGE
     Ein fester MinSOC (Wallbox 70 %, Entfeuchter 80 %) ist ein Ersatz für
@@ -31,20 +35,9 @@ VERBRAUCHSPROFIL (gelernt, wie EOS LoadAkkudoktorAdjusted)
     ein Ausreißer (Sauna, Gäste) verschwindet nach ein paar Tagen.
     Startwert aus dem Recorder (Mittel der letzten Tage).
 
-KALIBRIERUNG DER PV-PROGNOSE
-    Ist-Ertrag des Tages geteilt durch die Prognose für den Tag, wie sie
-    MORGENS stand (Referenzzeit), nicht wie sie abends nachgezogen ist –
-    Fallstrick aus der Speicher-Nachladung (13.10.2026): Die Prognose wird
-    tagsüber nachgezogen und liegt abends schon nah an der Wirklichkeit;
-    gegen sie gemessen wirkt sie zu gut. Faktor = Median der letzten
-    Tage (robust gegen einen Nebeltag), begrenzt auf GRENZEN.
-    Tage mit Prognose unter MIN_PROGNOSE_KWH zählen nicht (Division durch
-    fast nichts).
-
-FORM × SUMME
-    Solcast liefert Stundenwerte nur für ~ein Array (Fallstrick: absolut
-    unbrauchbar). Verlässlich ist die Form: Anteil der Reststunden an der
-    Tagessumme, mal die Tagessumme beider Prognosen (Dach + Carport).
+PV-PROGNOSE
+    Kommt schon korrigiert herein (pvlernen.py: Archiv der ausgegebenen
+    Prognosen, Faktor je Vorlaufzeit, Nowcast, Schattenbetrieb).
 
 FEHLWERTE
     Fehlt eine Zutat (Prognose, Akku-SOC, Verbrauchsprofil), gibt es keinen
@@ -56,17 +49,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from statistics import median
 from typing import Any, Iterable, Mapping
 
 WERKTAG, WOCHENENDE = "werktag", "wochenende"
 TAGARTEN = (WERKTAG, WOCHENENDE)
 
 ALPHA = 0.2                 # Gewicht einer neuen Stunde im Profil
-MIN_PROGNOSE_KWH = 1.0      # darunter zählt ein Tag nicht für die Kalibrierung
-GRENZEN = (0.3, 3.0)        # Vertrauensfaktor höchstens so weit daneben
-TAGE_KALIBRIERUNG = 14      # so viele Tage gehen in den Median ein
-MIN_TAGE = 3                # vorher kein Faktor (1.0 als Rückfall)
 
 
 def tagart(tag: date) -> str:
@@ -127,42 +115,11 @@ def profil_aus_verlauf(stunden: Iterable[tuple[datetime, float]]) -> Profil:
     return p
 
 
-# ---- Kalibrierung ------------------------------------------------------------------
-
-def vertrauen(tage: Iterable[tuple[float | None, float | None]]) -> float | None:
-    """Median von Ist / Prognose über die übergebenen Tage (Prognose zur
-    Referenzzeit). None, solange zu wenige brauchbare Tage vorliegen."""
-    quoten = [ist / prog for prog, ist in tage
-              if prog is not None and ist is not None and prog >= MIN_PROGNOSE_KWH]
-    if len(quoten) < MIN_TAGE:
-        return None
-    return min(GRENZEN[1], max(GRENZEN[0], median(quoten[-TAGE_KALIBRIERUNG:])))
-
-
 # ---- Reststunden -----------------------------------------------------------------
 
 def _anteil_rest(jetzt: datetime) -> float:
     """Welcher Anteil der laufenden Stunde noch kommt."""
     return 1.0 - (jetzt.minute * 60 + jetzt.second) / 3600.0
-
-
-def pv_reststunden(stunden: list[tuple[int, float]], gesamt: float | None,
-                   zusatz: float | None, jetzt: datetime) -> list[tuple[int, float]] | None:
-    """PV je Reststunde heute (kWh, unkalibriert): Form × Tagessumme.
-    ``stunden``: (Stunde, Schätzwert) aus detailedHourly. None ohne Prognose."""
-    if gesamt is None or not stunden:
-        return None
-    alle = sum(k for _, k in stunden)
-    if alle <= 0:
-        return []
-    summe = gesamt + (zusatz or 0.0)
-    rest: list[tuple[int, float]] = []
-    for h, k in sorted(stunden):
-        if h < jetzt.hour or k <= 0:
-            continue
-        anteil = _anteil_rest(jetzt) if h == jetzt.hour else 1.0
-        rest.append((h, k / alle * summe * anteil))
-    return rest
 
 
 def verbrauch_reststunden(profil: Profil, jetzt: datetime,
@@ -193,22 +150,24 @@ class Bilanz:
 
 
 def bilanz(pv: list[tuple[int, float]] | None, profil: Profil, soc: float | None,
-           kapazitaet_kwh: float, faktor: float, jetzt: datetime) -> Bilanz:
-    """Spielraum bis zum PV-Ende (siehe Kopf)."""
+           kapazitaet_kwh: float, jetzt: datetime) -> Bilanz:
+    """Spielraum bis zum PV-Ende (siehe Kopf). ``pv``: korrigierte kWh je
+    Reststunde heute, die laufende Stunde schon anteilig; None = keine
+    Prognose."""
     akku_fehlt = (None if soc is None
                   else max(0.0, (100.0 - soc) / 100.0 * kapazitaet_kwh))
     if pv is None:
         return Bilanz(None, None, akku_fehlt, None, None, None)
     tag_beginn = jetzt.replace(minute=0, second=0, microsecond=0)
-    if not pv:
+    if not any(k > 0 for _, k in pv):
         # PV für heute vorbei: kein Verbrauch mehr "bis PV-Ende"
         voll = jetzt if akku_fehlt == 0 else None
         return Bilanz(0.0, 0.0, akku_fehlt,
                       None if akku_fehlt is None else -akku_fehlt, voll, None)
-    letzte = max(h for h, _ in pv)
+    letzte = max(h for h, k in pv if k > 0)
     pv_ende = tag_beginn.replace(hour=letzte) + timedelta(hours=1)
     last = verbrauch_reststunden(profil, jetzt, letzte)
-    pv_kal = [(h, k * faktor) for h, k in pv]
+    pv_kal = [(h, k) for h, k in pv if k > 0]
     pv_rest = sum(k for _, k in pv_kal)
     if last is None:
         return Bilanz(pv_rest, None, akku_fehlt, None, None, pv_ende)
