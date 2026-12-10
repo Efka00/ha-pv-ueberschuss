@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.9.2
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -34,6 +34,9 @@ Changelog:
     0.9.2  2026-12-06  Netzbezug aus dem Überschuss herausgerechnet (logik.py)
                        – Netzladung des Hausakkus zählt nicht mehr als
                        Überschuss.
+    0.10.0 2026-12-10  Tagesbilanz (prognose.py, tagesbilanz.py): gelerntes
+                       Verbrauchsprofil, kalibrierte PV-Prognose, Spielraum
+                       heute. Nur Anzeige. Idee aus Akkudoktor-EOS.
 """
 
 from __future__ import annotations

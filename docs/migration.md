@@ -347,3 +347,30 @@ den Bezug schon vorher ab und bleibt unverändert. Im Normalbetrieb ändert
 sich nichts, weil Überschuss und Bezug nicht zugleich anliegen.
 
 Keine Migration und keine neue Quelle: genutzt wird der eingetragene Bezug.
+
+# Tagesbilanz: wird der Hausakku heute noch voll? (0.10.0)
+
+Idee aus Akkudoktor-EOS (Vergleich vom 10.12.2026): Statt fester MinSOC-
+Schwellen die eigentliche Frage beantworten – reicht die PV, die heute noch
+kommt, für Grundverbrauch und vollen Akku? Erste Stufe: **nur Anzeige**,
+noch keine Wirkung auf die Zuteilung.
+
+Spielraum heute = PV-Rest (kalibriert) − Verbrauch bis PV-Ende (gelernt)
+− was dem Akku bis voll fehlt.
+
+* **Verbrauchsprofil:** kWh je Stunde, Werktag und Wochenende getrennt,
+  gelernt aus dem Grundverbrauch (`sensor.hausleistung_basis`, ohne die
+  Lasten des Brains). Startwert aus den Recorder-Statistiken der letzten
+  21 Tage.
+* **Kalibrierung:** Tagesertrag (`sensor.sw_sum_of_all_pv_inputs`) geteilt
+  durch die Prognose, wie sie zwischen 05 und 07 Uhr stand (nicht die
+  nachgezogene), Median der letzten 14 Tage, begrenzt auf 0,3 bis 3,0.
+  Startwert aus dem Verlauf.
+* **Neue Sensoren am PV-Brain:** Spielraum heute, PV-Rest heute, Verbrauch
+  bis PV-Ende, Hausakku fehlt bis voll, Hausakku voll um, dazu als
+  Diagnose PV-Vertrauen, Verbrauch gelernt, PV-Kalibriertage.
+* **Neu unter „Anlage einstellen“:** Grundverbrauch, PV-Erzeugung jetzt
+  (beide vorbelegt), Hausakku nutzbar (12,8 kWh).
+
+Keine Migration. Nächster Schritt nach ein paar Tagen Beobachtung:
+dynamischer MinSOC je Last auf Basis des Spielraums.

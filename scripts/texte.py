@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.7.1
+Version 0.8.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -16,6 +16,7 @@ Changelog:
     0.7.0  2026-12-05  Ladeplan der Wallbox: Prognose-Quellen, Abschnitt
                        „Ladeplan“, Regler und Sensoren des Planers.
     0.7.1  2026-12-05  SOC-Schätzung: Feld Ladezähler, Regler, Sensoren.
+    0.8.0  2026-12-10  Tagesbilanz: Quellen, Akku-Kapazität, Sensoren.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -52,6 +53,15 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
  "engage_confirm": ("Engage-Bestätigung", "Engage confirmation", "", ""),
  "einspeise_minsoc_frei": ("Einspeisung MinSOC frei ab", "Export min-SOC bypass from", "", ""),
  "greedy_verdraengung": ("Greedy-Verdrängung", "Greedy displacement", "", ""),
+ "verbrauch": ("Grundverbrauch", "Base consumption",
+   "Hausverbrauch in W OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Daraus lernt die Integration, wie viel das Haus zu welcher Stunde braucht (Tagesbilanz). Leer = keine Tagesbilanz.",
+   "House consumption in W without the brain's loads. Used to learn the hourly profile."),
+ "pv_ist": ("PV-Erzeugung jetzt", "PV production now",
+   "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
+   "Current power of all modules in W, used to calibrate the forecast."),
+ "akku_kapazitaet": ("Hausakku nutzbar", "Home battery usable",
+   "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
+   "Usable capacity in kWh."),
  "prognose_heute": ("PV-Prognose heute (Dach)", "PV forecast today (roof)",
    "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
    "Solcast daily total with hourly values (detailedHourly)."),
@@ -342,6 +352,14 @@ def bau(i):
                  "nachtziel": {"name": "Nachtziel" if de else "Night target"},
                  "minsoc_wirksam": {"name": "MinSOC Hausakku wirksam" if de else "Home battery min SOC (effective)"},
                  "minsoc_ev_wirksam": {"name": "MinSOC Auto wirksam" if de else "Car min SOC (effective)"},
+                 "spielraum_heute": {"name": "Spielraum heute" if de else "Headroom today"},
+                 "pv_rest_heute": {"name": "PV-Rest heute" if de else "PV remaining today"},
+                 "verbrauch_bis_pv_ende": {"name": "Verbrauch bis PV-Ende" if de else "Consumption until PV end"},
+                 "akku_fehlt": {"name": "Hausakku fehlt bis voll" if de else "Home battery missing to full"},
+                 "akku_voll_um": {"name": "Hausakku voll um" if de else "Home battery full at"},
+                 "pv_vertrauen": {"name": "PV-Vertrauen" if de else "PV trust factor"},
+                 "verbrauch_gelernt": {"name": "Verbrauch gelernt" if de else "Consumption learned"},
+                 "pv_kalibriertage": {"name": "PV-Kalibriertage" if de else "PV calibration days"},
                  "soc_effektiv": {"name": "SOC effektiv" if de else "SOC (effective)"},
                  "soc_schaetzfehler": {"name": "SOC-Schätzfehler" if de else "SOC estimation error"},
                  "ladebedarf": {"name": "Ladebedarf bis Ziel" if de else "Energy to target"}},

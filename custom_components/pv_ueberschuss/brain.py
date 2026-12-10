@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -29,6 +29,8 @@ Changelog:
                        (Vollladen, Master des Ladeplans). MinSOC einer Last
                        kann der Aktor bestimmen (Hausakku-Gate der Wallbox,
                        abgesenkt an sonnigen Spättagen).
+    0.7.0  2026-12-10  Tagesbilanz (tagesbilanz.py) gehört zum Brain:
+                       Start/Stopp, Speicher unter global_werte["bilanz"].
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -117,6 +119,7 @@ from .lasttypen import (
 )
 from .logik import Ergebnis, Global, LastKonfig, LastWerte, Zustand, zuteilen
 from .rangliste import einsortieren, normalisieren
+from .tagesbilanz import Tagesbilanz
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -202,6 +205,8 @@ class Brain:
         self._halte: dict[tuple[str, float, Callable], Haltewert] = {}
         self._listener: list[Callable[[], None]] = []
         self._abmelden: list[CALLBACK_TYPE] = []
+        # Tagesbilanz: wird der Hausakku heute noch voll? (nur Anzeige)
+        self.bilanz = Tagesbilanz(hass, self)
 
     def _aktor_waehlen(self, last: Last) -> Aktor:
         """Aktor laut Lasttyp – mit Übergang für umgestellte Typen.
@@ -376,6 +381,7 @@ class Brain:
             self.hass, quellen + steckt, self._zustand_geaendert))
         for aktor in self.aktoren.values():
             aktor.async_start()
+        self.bilanz.async_start()
         self._zyklus()
 
     @callback
@@ -386,6 +392,7 @@ class Brain:
         # Ein Neustart soll nicht jedes Mal einen Aus/Ein-Zyklus erzeugen.
         for aktor in self.aktoren.values():
             aktor.async_stop()
+        self.bilanz.async_stop()
 
     @callback
     def _takt(self, _jetzt: Any) -> None:

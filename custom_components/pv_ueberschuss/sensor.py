@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -18,6 +18,9 @@ Changelog:
     0.6.0  2026-12-05  Wallbox: SOC effektiv, Schätzfehler, Ladebedarf
                        (ersetzen sensor.ev1_soc_effektiv, input_number.ev1_
                        soc_schaetzfehler, sensor.ev1_ladebedarf).
+    0.7.0  2026-12-10  Tagesbilanz am Hauptgerät: Spielraum heute, PV-Rest,
+                       Verbrauch bis PV-Ende, Akku fehlt, voll um, PV-
+                       Vertrauen, Lernfortschritt.
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -71,7 +74,8 @@ EV_HINWEIS = ("Ueberschuss nach hoeher-prioren Lasten (+ Spaetschicht-Offset im 
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
-    async_add_entities(nur_freie(hass, [RestBudgetSensor(brain)]))
+    async_add_entities(nur_freie(hass, [RestBudgetSensor(brain)] + [
+        BilanzSensor(brain, *b) for b in BILANZ_SENSOREN]))
     for last in brain.lasten:
         entities: list = [StatusSensor(brain, last), GrundSensor(brain, last)]
         if last.typ.ev_budget:
@@ -452,3 +456,51 @@ class LadebedarfSensor(_AktorWert):
 
     def __init__(self, brain: Brain, last: Last) -> None:
         super().__init__(brain, last, "ladebedarf")
+
+
+# ---- Tagesbilanz (Hauptgerät) --------------------------------------------------------
+
+def _kwh(wert: float | None) -> float | None:
+    return None if wert is None else round(wert, 2)
+
+
+# (Schlüssel, Wert aus Brain, Einheit, Geräteklasse, Kategorie, Icon)
+BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
+    ("spielraum_heute", lambda b: _kwh(b.bilanz.ergebnis and b.bilanz.ergebnis.spielraum),
+     UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:scale-balance"),
+    ("pv_rest_heute", lambda b: _kwh(b.bilanz.ergebnis and b.bilanz.ergebnis.pv_rest),
+     UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:solar-power-variant"),
+    ("verbrauch_bis_pv_ende",
+     lambda b: _kwh(b.bilanz.ergebnis and b.bilanz.ergebnis.verbrauch_rest),
+     UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:home-lightning-bolt"),
+    ("akku_fehlt", lambda b: _kwh(b.bilanz.ergebnis and b.bilanz.ergebnis.akku_fehlt),
+     UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:battery-arrow-up"),
+    ("akku_voll_um", lambda b: b.bilanz.ergebnis and b.bilanz.ergebnis.voll_um,
+     None, SensorDeviceClass.TIMESTAMP, None, "mdi:battery-clock"),
+    ("pv_vertrauen", lambda b: None if b.bilanz.faktor is None else round(b.bilanz.faktor, 2),
+     None, None, EntityCategory.DIAGNOSTIC, "mdi:tune-variant"),
+    ("verbrauch_gelernt", lambda b: b.bilanz.profil.gelernt,
+     "h", None, EntityCategory.DIAGNOSTIC, "mdi:school"),
+    ("pv_kalibriertage", lambda b: len(b.bilanz.kalibriertage),
+     "d", None, EntityCategory.DIAGNOSTIC, "mdi:calendar-check"),
+)
+
+
+class BilanzSensor(BrainEntity, SensorEntity):
+    """Ein Wert der Tagesbilanz (tagesbilanz.py). Nur Anzeige – die
+    Zuteilung nutzt ihn (noch) nicht."""
+
+    def __init__(self, brain: Brain, schluessel: str, wert: Any, einheit: str | None,
+                 klasse: Any, kategorie: Any, icon: str) -> None:
+        super().__init__(brain, schluessel, HAUPT_IDS[schluessel])
+        self._wert = wert
+        self._attr_native_unit_of_measurement = einheit
+        self._attr_device_class = klasse
+        self._attr_entity_category = kategorie
+        self._attr_icon = icon
+
+    @property
+    def native_value(self) -> Any:
+        wert = self._wert(self.brain)
+        # "and"-Kette liefert bei fehlendem Ergebnis None statt False
+        return None if wert is False else wert

@@ -1,6 +1,6 @@
 """Config Flow: Hauptentry und Menü (Anlage, Lasten) wie bei der Bewässerung.
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -20,6 +20,7 @@ Changelog:
                        sobald ihre Pflichtfelder einen Wert haben.
     0.5.0  2026-12-05  PV-Prognose (heute/morgen, Dach und Carport) als
                        optionale Quellen unter „Anlage einstellen“.
+    0.6.0  2026-12-10  Tagesbilanz: Grundverbrauch, PV-Ist, Akku-Kapazität.
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Menü: welche Quelle, welche Last mit
@@ -63,7 +64,9 @@ from .const import (
     CONF_KENNUNG,
     CONF_TYP,
     DOMAIN,
-    PROGNOSE_STANDARD,
+    AKKU_KAPAZITAET_STANDARD,
+    CONF_AKKU_KAPAZITAET,
+    OPTIONALE_QUELLEN,
     QUELLEN_STANDARD,
     REGLER_STANDARD,
     SUBENTRY_LAST,
@@ -100,10 +103,14 @@ def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
                 selector.EntitySelectorConfig(domain=list(_QUELLEN_DOMAINS))))
     # Optional: leer = nicht genutzt. Vorschlag statt default, sonst ließe
     # sich ein Feld nicht leeren (HA setzte den default wieder ein).
-    for schluessel, standard in PROGNOSE_STANDARD.items():
+    for schluessel, standard in OPTIONALE_QUELLEN.items():
         felder[vol.Optional(schluessel, description={
             "suggested_value": werte.get(schluessel, standard) or None})] = (
             selector.EntitySelector(selector.EntitySelectorConfig(domain=["sensor"])))
+    felder[vol.Required(CONF_AKKU_KAPAZITAET, default=werte.get(
+        CONF_AKKU_KAPAZITAET, AKKU_KAPAZITAET_STANDARD))] = selector.NumberSelector(
+        selector.NumberSelectorConfig(min=0, max=200, step=0.1, unit_of_measurement="kWh",
+                                      mode=selector.NumberSelectorMode.BOX))
     for schluessel, standard in REGLER_STANDARD.items():
         domain = standard.split(".", 1)[0]
         felder[vol.Required(schluessel, default=werte.get(schluessel, standard))] = (
@@ -114,9 +121,9 @@ def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
 
 
 def _mit_prognose(eingabe: dict[str, Any]) -> dict[str, Any]:
-    """Geleerte Prognose-Felder als "" speichern: Ein FEHLENDER Schlüssel
-    heißt "Entry älter als 0.8.0" und bekommt den Standard (const.py)."""
-    return {**{k: "" for k in PROGNOSE_STANDARD}, **eingabe}
+    """Geleerte optionale Felder als "" speichern: Ein FEHLENDER Schlüssel
+    heißt "Entry älter als diese Quelle" und bekommt den Standard (const.py)."""
+    return {**{k: "" for k in OPTIONALE_QUELLEN}, **eingabe}
 
 
 class PVUeberschussConfigFlow(ConfigFlow, domain=DOMAIN):

@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.4.1
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -10,6 +10,8 @@ Changelog:
     0.3.0  2026-12-05  Wallbox: Lademerker, PV-Freigabe, Brain-Freigabe.
     0.4.0  2026-12-05  PV-Prognose als Quellen (Ladeplan, später Hausakku).
     0.4.1  2026-12-05  Startwerte der SOC-Schätzung (Puffer, Schätzfehler).
+    0.5.0  2026-12-10  Tagesbilanz: Quellen Grundverbrauch und PV-Ist,
+                       Akku-Kapazität.
 """
 
 from __future__ import annotations
@@ -63,6 +65,25 @@ PROGNOSE_STANDARD: dict[str, str] = {
     CONF_PROGNOSE2_HEUTE: "sensor.energy_production_today",
     CONF_PROGNOSE2_MORGEN: "sensor.energy_production_tomorrow",
 }
+
+# ---- Hauptentry: Tagesbilanz (seit 0.5.0) -----------------------------------
+#
+# Optional wie die Prognose (fehlt der Schlüssel -> Standard, "" -> aus).
+# Grundverbrauch = Hausverbrauch OHNE die Lasten des Brains: Daraus lernt
+# die Integration ihr Verbrauchsprofil (prognose.py). PV-Ist = Leistung
+# aller Module; daraus der Tagesertrag für die Kalibrierung der Prognose.
+CONF_VERBRAUCH = "verbrauch"
+CONF_PV_IST = "pv_ist"
+BILANZ_QUELLEN: dict[str, str] = {
+    CONF_VERBRAUCH: "sensor.hausleistung_basis",
+    CONF_PV_IST: "sensor.sw_sum_of_all_pv_inputs",
+}
+# Nutzbarer Inhalt des Hausakkus (BYD, wie sensor.verbleibende_energie)
+CONF_AKKU_KAPAZITAET = "akku_kapazitaet"
+AKKU_KAPAZITAET_STANDARD = 12.8
+
+# Alle optionalen Entity-Quellen des Hauptentry (Formular, Speichern)
+OPTIONALE_QUELLEN: dict[str, str] = {**PROGNOSE_STANDARD, **BILANZ_QUELLEN}
 
 # ---- Hauptentry: globale Regler -------------------------------------------
 #

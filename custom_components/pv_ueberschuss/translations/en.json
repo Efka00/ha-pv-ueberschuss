@@ -21,6 +21,9 @@
           "engage_confirm": "Engage confirmation",
           "einspeise_minsoc_frei": "Export min-SOC bypass from",
           "greedy_verdraengung": "Greedy displacement",
+          "verbrauch": "Base consumption",
+          "pv_ist": "PV production now",
+          "akku_kapazitaet": "Home battery usable",
           "prognose_heute": "PV forecast today (roof)",
           "prognose_morgen": "PV forecast tomorrow (roof)",
           "prognose2_heute": "PV forecast today (additional)",
@@ -31,6 +34,9 @@
           "bezug": "Signal for shedding.",
           "einspeisung": "For the min-SOC bypass while exporting.",
           "tagesmax": "If missing, nothing is blocked (fail-open).",
+          "verbrauch": "House consumption in W without the brain's loads. Used to learn the hourly profile.",
+          "pv_ist": "Current power of all modules in W, used to calibrate the forecast.",
+          "akku_kapazitaet": "Usable capacity in kWh.",
           "prognose_heute": "Solcast daily total with hourly values (detailedHourly).",
           "prognose_morgen": "Same for tomorrow.",
           "prognose2_heute": "Additional array without hourly values; added to the roof forecast.",
@@ -77,6 +83,9 @@
           "engage_confirm": "Engage confirmation",
           "einspeise_minsoc_frei": "Export min-SOC bypass from",
           "greedy_verdraengung": "Greedy displacement",
+          "verbrauch": "Base consumption",
+          "pv_ist": "PV production now",
+          "akku_kapazitaet": "Home battery usable",
           "prognose_heute": "PV forecast today (roof)",
           "prognose_morgen": "PV forecast tomorrow (roof)",
           "prognose2_heute": "PV forecast today (additional)",
@@ -87,6 +96,9 @@
           "bezug": "Signal for shedding.",
           "einspeisung": "For the min-SOC bypass while exporting.",
           "tagesmax": "If missing, nothing is blocked (fail-open).",
+          "verbrauch": "House consumption in W without the brain's loads. Used to learn the hourly profile.",
+          "pv_ist": "Current power of all modules in W, used to calibrate the forecast.",
+          "akku_kapazitaet": "Usable capacity in kWh.",
           "prognose_heute": "Solcast daily total with hourly values (detailedHourly).",
           "prognose_morgen": "Same for tomorrow.",
           "prognose2_heute": "Additional array without hourly values; added to the roof forecast.",
@@ -542,6 +554,30 @@
       },
       "minsoc_ev_wirksam": {
         "name": "Car min SOC (effective)"
+      },
+      "spielraum_heute": {
+        "name": "Headroom today"
+      },
+      "pv_rest_heute": {
+        "name": "PV remaining today"
+      },
+      "verbrauch_bis_pv_ende": {
+        "name": "Consumption until PV end"
+      },
+      "akku_fehlt": {
+        "name": "Home battery missing to full"
+      },
+      "akku_voll_um": {
+        "name": "Home battery full at"
+      },
+      "pv_vertrauen": {
+        "name": "PV trust factor"
+      },
+      "verbrauch_gelernt": {
+        "name": "Consumption learned"
+      },
+      "pv_kalibriertage": {
+        "name": "PV calibration days"
       },
       "soc_effektiv": {
         "name": "SOC (effective)"

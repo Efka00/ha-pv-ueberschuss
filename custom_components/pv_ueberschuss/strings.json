@@ -21,6 +21,9 @@
           "engage_confirm": "Engage-Bestätigung",
           "einspeise_minsoc_frei": "Einspeisung MinSOC frei ab",
           "greedy_verdraengung": "Greedy-Verdrängung",
+          "verbrauch": "Grundverbrauch",
+          "pv_ist": "PV-Erzeugung jetzt",
+          "akku_kapazitaet": "Hausakku nutzbar",
           "prognose_heute": "PV-Prognose heute (Dach)",
           "prognose_morgen": "PV-Prognose morgen (Dach)",
           "prognose2_heute": "PV-Prognose heute (zusätzlich)",
@@ -31,6 +34,9 @@
           "bezug": "Abwurfsignal.",
           "einspeisung": "Für den MinSOC-Bypass bei echter Einspeisung.",
           "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open).",
+          "verbrauch": "Hausverbrauch in W OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Daraus lernt die Integration, wie viel das Haus zu welcher Stunde braucht (Tagesbilanz). Leer = keine Tagesbilanz.",
+          "pv_ist": "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
+          "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
           "prognose_heute": "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
           "prognose_morgen": "Wie oben, für morgen.",
           "prognose2_heute": "Weitere Anlage ohne Stundenwerte, z. B. Carport (Forecast.Solar). Wird zur Dach-Prognose addiert und mit deren Tagesverlauf aufgeteilt. Leer = nicht genutzt.",
@@ -77,6 +83,9 @@
           "engage_confirm": "Engage-Bestätigung",
           "einspeise_minsoc_frei": "Einspeisung MinSOC frei ab",
           "greedy_verdraengung": "Greedy-Verdrängung",
+          "verbrauch": "Grundverbrauch",
+          "pv_ist": "PV-Erzeugung jetzt",
+          "akku_kapazitaet": "Hausakku nutzbar",
           "prognose_heute": "PV-Prognose heute (Dach)",
           "prognose_morgen": "PV-Prognose morgen (Dach)",
           "prognose2_heute": "PV-Prognose heute (zusätzlich)",
@@ -87,6 +96,9 @@
           "bezug": "Abwurfsignal.",
           "einspeisung": "Für den MinSOC-Bypass bei echter Einspeisung.",
           "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open).",
+          "verbrauch": "Hausverbrauch in W OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Daraus lernt die Integration, wie viel das Haus zu welcher Stunde braucht (Tagesbilanz). Leer = keine Tagesbilanz.",
+          "pv_ist": "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
+          "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
           "prognose_heute": "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
           "prognose_morgen": "Wie oben, für morgen.",
           "prognose2_heute": "Weitere Anlage ohne Stundenwerte, z. B. Carport (Forecast.Solar). Wird zur Dach-Prognose addiert und mit deren Tagesverlauf aufgeteilt. Leer = nicht genutzt.",
@@ -554,6 +566,30 @@
       },
       "minsoc_ev_wirksam": {
         "name": "MinSOC Auto wirksam"
+      },
+      "spielraum_heute": {
+        "name": "Spielraum heute"
+      },
+      "pv_rest_heute": {
+        "name": "PV-Rest heute"
+      },
+      "verbrauch_bis_pv_ende": {
+        "name": "Verbrauch bis PV-Ende"
+      },
+      "akku_fehlt": {
+        "name": "Hausakku fehlt bis voll"
+      },
+      "akku_voll_um": {
+        "name": "Hausakku voll um"
+      },
+      "pv_vertrauen": {
+        "name": "PV-Vertrauen"
+      },
+      "verbrauch_gelernt": {
+        "name": "Verbrauch gelernt"
+      },
+      "pv_kalibriertage": {
+        "name": "PV-Kalibriertage"
       },
       "soc_effektiv": {
         "name": "SOC effektiv"

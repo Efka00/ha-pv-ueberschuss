@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.6.1
+Version 0.6.2
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -42,6 +42,7 @@ Changelog:
     0.6.1  2026-12-05  SOC-Schätzung bei Auto offline: Feld "zaehler" (eto),
                        Regler kWh je %, Sensoren SOC effektiv, Schätzfehler,
                        Ladebedarf, SOC geschätzt.
+    0.6.2  2026-12-10  Sensoren der Tagesbilanz am Hauptgerät (HAUPT_IDS).
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -562,6 +563,10 @@ HAUPT_IDS: dict[str, str] = {
     "eingaenge": "binary_sensor.brain_eingaenge_fehlen",
     # Nur angelegt, wenn es eine Klima-Last gibt
     "klima_betriebsart": "select.brain_klima_betriebsart",
+    # Tagesbilanz (seit 0.10.0, prognose.py)
+    **{s: f"sensor.brain_{s}" for s in (
+        "spielraum_heute", "pv_rest_heute", "verbrauch_bis_pv_ende", "akku_fehlt",
+        "akku_voll_um", "pv_vertrauen", "verbrauch_gelernt", "pv_kalibriertage")},
 }
 
 # ALTLAST (Phase 1): Das EV-Budget hieß im Altsystem sensor.brain_ev_budget,
