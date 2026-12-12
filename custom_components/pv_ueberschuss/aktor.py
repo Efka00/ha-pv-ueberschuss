@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -34,6 +34,8 @@ Changelog:
     0.6.0  2026-12-05  Wallbox: SOC-Schätzung bei Auto offline (soc.py),
                        Puffer und Schätzfehler im Speicher, Abgleich bei
                        jeder echten SOC-Meldung.
+    0.7.0  2026-12-12  Wallbox: ziel_naechste_nacht und einstecken_noetig
+                       (Erinnerung "Auto einstecken", wallbox.py).
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -759,6 +761,23 @@ class WallboxAktor(Aktor):
         if self._regler("vollladen"):
             return wb.VOLL_MINSOC
         return self.grenzen()[0]
+
+    def ziel_naechste_nacht(self) -> float | None:
+        """MinSOC, den das NÄCHSTE Nachtfenster hätte: dieselben Vorränge
+        wie im Fenster (lp.grenzen), mit dem Nachtziel des nächsten
+        Fensters. Vollladen zählt wie im Zustandsautomaten als 100 %."""
+        if self._regler("vollladen"):
+            return wb.VOLL_MINSOC
+        return lp.grenzen(self._regler("minsoc_ev"), self._regler("maxsoc_ev"), True,
+                          self.planer.nachtziel_naechstes(),
+                          bool(self._regler("nacht_voll")))[0]
+
+    @property
+    def einstecken_noetig(self) -> bool | None:
+        """Auto steckt nicht, die nächste Nacht würde aber laden."""
+        return wb.einstecken_noetig(self._wert("steckt", schalter), self.soc_effektiv,
+                                    self.ziel_naechste_nacht(),
+                                    self.brain.modus(self.last), self.brain.aktiv)
 
     # -- SOC (mit Schätzung) ----------------------------------------------------
 

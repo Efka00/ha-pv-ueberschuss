@@ -425,3 +425,27 @@ Der Nachbau läuft nach dem Update einmal neu.
 (`estimate90`, optimistisch), die Stundenwerte sind die mittlere Schätzung
 (`estimate`). Die alte Fallstrick-Erklärung „Stundenwerte decken nur ein
 Array ab“ trifft daher vermutlich nicht zu. Die Korrektur lernt das heraus.
+
+## Nachtrag 0.12.0: Einstecken-Erinnerung, kein Fehlalarm beim Start
+
+Anlass: In der Nacht 11./12.12.2026 stand der Plan auf 70 %, das Auto hatte
+35 % – es war aber nicht eingesteckt, also wurde nicht geladen.
+
+* **Neu: `binary_sensor.brain_wallbox_einstecken` („Einstecken nötig“).**
+  An, wenn das Auto nicht an der go-e steckt und die nächste Nacht laden
+  würde: SOC unter dem Ziel des nächsten Nachtfensters (Tages-MinSOC,
+  Nachtziel, Octopus-Nacht, Vollladen – dieselben Vorränge wie beim
+  Laden). Aus bei Modus Aus/Deaktiviert oder „Brain aktiv“ aus. Unbekannt,
+  wenn Steck-Zustand oder SOC fehlen.
+  Die Handy-Nachricht schickt eine eigene Automation (die Integration
+  verschickt nichts): Bewegung im Flur, Martin zuhause, Sensor an,
+  abends höchstens einmal.
+* **„Eingänge fehlen“ erst nach der Anlaufzeit.** Beim HA-Start sind die
+  Quellen noch nicht alle da; die Reparatur kam deshalb bei jedem Neustart.
+  Gemeldet wird jetzt erst, wenn HA fertig gestartet ist und danach die
+  Karenz (60 s) vergangen ist. Entschieden wird weiter sofort in die
+  sichere Richtung; der Diagnose-Sensor zeigt den echten Stand.
+* **„Kalender nicht lesbar“ erst nach dem letzten Nachlese-Versuch** (5 ×
+  60 s) als Warnung, und nur einmal je Störung.
+
+Keine Migration nötig.

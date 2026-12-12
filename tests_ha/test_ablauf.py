@@ -163,3 +163,58 @@ async def test_regler_fehlt_ersatzwert(hass, uhr):
     await _zyklus(hass)
     diag = hass.states.get("binary_sensor.brain_eingaenge_fehlen")
     assert "Regler engage_delay" in diag.attributes["fehlend"]
+
+
+ISSUE = "eingaenge_fehlen"
+MINSOC_POOL = "input_number.at_poolpumpe_minsoc"
+
+
+async def test_start_meldet_erst_nach_anlaufzeit(hass, uhr, monkeypatch):
+    """10.12.2026: Beim HA-Start kam jedes Mal "Eingänge fehlen" – die
+    Quellen waren nur noch nicht da. Gemeldet wird erst nach der Anlaufzeit;
+    der Diagnose-Sensor zeigt den echten Stand sofort."""
+    monkeypatch.setitem(ZUSTAENDE, MINSOC_POOL, "unavailable")
+    await _aufbauen(hass)
+    await _zyklus(hass)
+    assert hass.states.get("binary_sensor.brain_eingaenge_fehlen").state == "on"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is None
+    uhr.t += 61
+    await _zyklus(hass)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
+
+
+async def test_start_quelle_kommt_spaeter_keine_meldung(hass, uhr, monkeypatch):
+    monkeypatch.setitem(ZUSTAENDE, MINSOC_POOL, "unavailable")
+    await _aufbauen(hass)
+    await _zyklus(hass)
+    hass.states.async_set(MINSOC_POOL, "30")
+    uhr.t += 20
+    await _zyklus(hass)
+    uhr.t += 61
+    await _zyklus(hass)
+    assert hass.states.get("binary_sensor.brain_eingaenge_fehlen").state == "off"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is None
+
+
+async def test_anlaufzeit_zaehlt_ab_ha_gestartet(hass, uhr, monkeypatch):
+    """Lädt die Integration, während HA noch startet, beginnt die Uhr erst
+    mit EVENT_HOMEASSISTANT_STARTED (Kostal/Solcast brauchen beim Start)."""
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    from homeassistant.core import CoreState
+
+    monkeypatch.setitem(ZUSTAENDE, MINSOC_POOL, "unavailable")
+    hass.set_state(CoreState.starting)
+    await _aufbauen(hass)
+    await _zyklus(hass)
+    uhr.t += 500
+    await _zyklus(hass)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is None
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    uhr.t += 30
+    await _zyklus(hass)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is None
+    uhr.t += 31
+    await _zyklus(hass)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)

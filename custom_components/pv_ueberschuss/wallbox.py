@@ -1,6 +1,6 @@
 """Ladesteuerung der Wallbox (go-e) – rein, ohne Home Assistant.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-05  Port von automation.ev1_charging (Zustandsautomat
@@ -20,6 +20,10 @@ Changelog:
                        um 10:48 zog den Akku von 51 auf 10 % leer, weil die
                        Sperre nur im Zweig "MinSOC nicht erreicht" gesetzt
                        wurde.
+    0.4.0  2026-12-12  einstecken_noetig: Auto steckt nicht, die nächste
+                       Nacht würde aber laden (SOC unter dem Ziel). Anlass:
+                       Nacht 11./12.12. – Plan stand auf 70 %, das Auto
+                       hatte 35 %, war aber nicht eingesteckt.
 
 MODI (entschieden 05.12.2026)
     Automatik    PV-Laden und Netz-Pflichtladen (früher Ladeeinstellung "PV")
@@ -250,6 +254,32 @@ def akku_soll(merker: str, laedt: bool, modus: str) -> str | None:
     if laedt and not (modus == AUTOMATIK and merker in PV_MERKER):
         return "laden"
     return "normal"
+
+
+def einstecken_noetig(gesteckt: bool | None, soc: float | None,
+                      ziel: float | None, modus: str | None,
+                      brain_aktiv: bool) -> bool | None:
+    """Erinnerung "Auto einstecken": an, wenn das Auto NICHT steckt und die
+    nächste Nacht laden würde, weil der SOC unter ``ziel`` liegt.
+
+    ``ziel`` ist der MinSOC, den das nächste Nachtfenster hätte (Tages-
+    MinSOC, Nachtziel, Octopus, Vollladen – siehe WallboxAktor).
+
+    Aus, wenn ohnehin nichts geladen würde: Modus Aus/Deaktiviert oder
+    Brain aus. Manuell zählt mit: Der tägliche Reset (00:06) stellt vor
+    dem Nachtladen wieder auf Automatik.
+    None (unbekannt), wenn Steck-Zustand oder SOC fehlen – lieber keine
+    Erinnerung als eine falsche.
+    """
+    if gesteckt is True:
+        return False
+    if not brain_aktiv or modus in (AUS, DEAKTIVIERT):
+        return False
+    if gesteckt is None or soc is None:
+        return None
+    if ziel is None:
+        return False
+    return soc < ziel
 
 
 # ---- Ampere und Phasen (PV-Laden) --------------------------------------------

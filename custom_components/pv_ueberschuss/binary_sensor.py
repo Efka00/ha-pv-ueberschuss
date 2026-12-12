@@ -1,6 +1,6 @@
 """Diagnose: fehlen Eingänge?
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  binary_sensor.brain_eingaenge_fehlen.
@@ -10,6 +10,8 @@ Changelog:
                        geschaltete input_boolean.ev1_spatschichtmodus).
     0.4.0  2026-12-05  Wallbox: SOC geschätzt (ersetzt binary_sensor.ev1_soc_
                        geschaetzt).
+    0.5.0  2026-12-12  Wallbox: Einstecken nötig (Erinnerung, wenn das Auto
+                       nicht steckt, die nächste Nacht aber laden würde).
 
 WARUM
     Im Altsystem fiel ein fehlender Eingang nirgends auf – der Default griff
@@ -47,7 +49,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                                config_subentry_id=last.subentry_id)
         if last.typ.aktor == "wallbox":
             async_add_entities(nur_freie(hass, [Spaetschicht(brain, last),
-                                                SocGeschaetzt(brain, last)]),
+                                                SocGeschaetzt(brain, last),
+                                                EinsteckenNoetig(brain, last)]),
                                config_subentry_id=last.subentry_id)
 
 
@@ -111,3 +114,18 @@ class SocGeschaetzt(LastEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         return getattr(self.brain.aktoren[self.last.kennung], "soc_geschaetzt", None)
+
+
+class EinsteckenNoetig(LastEntity, BinarySensorEntity):
+    """An = das Auto steckt nicht, die nächste Nacht würde aber laden (SOC
+    unter dem Ziel). Für eine Erinnerung aufs Handy – die Nachricht selbst
+    schickt eine Automation, die Integration verschickt nichts."""
+
+    _attr_icon = "mdi:ev-plug-type2"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "einstecken")
+
+    @property
+    def is_on(self) -> bool | None:
+        return getattr(self.brain.aktoren[self.last.kennung], "einstecken_noetig", None)

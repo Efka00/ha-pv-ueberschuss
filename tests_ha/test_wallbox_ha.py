@@ -399,3 +399,29 @@ async def test_nachts_kein_pv_laden_durch_akku_netzladung(hass, uhr, monkeypatch
     assert hass.states.get("sensor.brain_wallbox").state == "gesperrt"
     assert hass.states.get("sensor.brain_wallbox_lademerker").state != "PVstart"
     assert hass.states.get(FRC).state == "Don't charge"
+
+
+async def test_einstecken_noetig(hass, uhr, monkeypatch):
+    """Nacht 11./12.12.2026: Plan 70 %, Auto 35 %, aber nicht eingesteckt.
+    Der Sensor ist an, solange die nächste Nacht laden würde."""
+    monkeypatch.setitem(ZUSTAENDE, STECKT, "off")
+    monkeypatch.setitem(ZUSTAENDE, STATUS, "Idle")
+    monkeypatch.setitem(ZUSTAENDE, SOC, "35")
+    entry = await _einrichten(hass, GOE)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    sensor = "binary_sensor.brain_wallbox_einstecken"
+    assert hass.states.get(sensor).state == "off"          # 35 % > MinSOC 20 %, kein Plan
+    brain = entry.runtime_data
+    last = brain.aktoren["wallbox"].last
+    # Direkt über den Brain: _einrichten ersetzt den switch-Dienst (go-e)
+    brain.regler_setzen(last, "nacht_voll", True)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(sensor).state == "on"           # Octopus: Ziel 100 %
+    hass.states.async_set(STECKT, "on")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(sensor).state == "off"          # eingesteckt
+    hass.states.async_set(STECKT, "off")
+    brain.regler_setzen(last, "modus", "Aus")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(sensor).state == "off"          # Aus lädt ohnehin nicht

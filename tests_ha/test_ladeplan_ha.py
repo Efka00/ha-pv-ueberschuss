@@ -234,3 +234,44 @@ async def test_kalender_beim_start_nicht_bereit_wird_nachgelesen(hass, uhr, berl
     await hass.async_block_till_done()
     await _zyklus(hass, uhr)
     assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "spaet"
+
+
+async def test_kalender_warnung_erst_nach_letztem_versuch(hass, uhr, berlin, caplog):
+    """Beim HA-Start ist "Kalender nicht lesbar" normal – gewarnt wird erst,
+    wenn auch alle Nachlese-Versuche scheitern, und nur einmal."""
+    berlin.move_to("2026-12-07T12:00:00+01:00")
+
+    async def kaputt(call):
+        raise RuntimeError("Kalender noch nicht geladen")
+    hass.services.async_register("calendar", "get_events", kaputt,
+                                 supports_response=SupportsResponse.ONLY)
+    await _einrichten(hass, MIT_PLAN)
+
+    def warnungen():
+        return [r for r in caplog.records
+                if r.levelname == "WARNING" and "nicht lesbar" in r.getMessage()]
+
+    berlin.tick(21)                                                # Startlauf
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    for _ in range(4):                                             # Versuche 1-4
+        berlin.tick(61)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert warnungen() == []
+    berlin.tick(61)                                                # Versuch 5 = letzter
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(warnungen()) == 1
+    berlin.tick(601)                                               # Takt: nicht nochmal
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(warnungen()) == 1
+
+    _kalender(hass, {MO: ["S"]})                                   # wieder da
+    berlin.tick(601)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "spaet"
+    assert any("wieder lesbar" in r.getMessage() for r in caplog.records)

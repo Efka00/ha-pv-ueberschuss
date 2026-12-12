@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.9.0
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -18,6 +18,7 @@ Changelog:
     0.7.1  2026-12-05  SOC-Schätzung: Feld Ladezähler, Regler, Sensoren.
     0.8.0  2026-12-10  Tagesbilanz: Quellen, Akku-Kapazität, Sensoren.
     0.9.0  2026-12-10  Lernende PV-Korrektur: Sensoren, Verfahren.
+    0.10.0 2026-12-12  Wallbox: Einstecken nötig.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -385,7 +386,8 @@ def bau(i):
       "binary_sensor": {"eingaenge": {"name": "Eingänge fehlen" if de else "Inputs missing"},
                         "quota_fallback": {"name": "Quota-Fallback" if de else "Quota fallback"},
                         "spaetschicht": {"name": "Spätschicht heute" if de else "Late shift today"},
-                        "soc_geschaetzt": {"name": "SOC geschätzt" if de else "SOC estimated"}}},
+                        "soc_geschaetzt": {"name": "SOC geschätzt" if de else "SOC estimated"},
+                        "einstecken": {"name": "Einstecken nötig" if de else "Plug in needed"}}},
      "issues": {"eingaenge_fehlen": {
       "title": "PV-Brain: Eingänge fehlen" if de else "PV brain: inputs missing",
       "description": ("Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."

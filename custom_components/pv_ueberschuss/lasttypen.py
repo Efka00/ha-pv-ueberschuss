@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.6.2
+Version 0.6.3
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -43,6 +43,7 @@ Changelog:
                        Regler kWh je %, Sensoren SOC effektiv, Schätzfehler,
                        Ladebedarf, SOC geschätzt.
     0.6.2  2026-12-10  Sensoren der Tagesbilanz am Hauptgerät (HAUPT_IDS).
+    0.6.3  2026-12-12  Wallbox: binary_sensor Einstecken nötig.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -600,6 +601,7 @@ def entity_ids(kennung: str, typ: LastTyp) -> dict[str, str]:
             ids[s] = f"sensor.brain_{kennung}_{s}"
         ids["spaetschicht"] = f"binary_sensor.brain_{kennung}_spaetschicht"
         ids["soc_geschaetzt"] = f"binary_sensor.brain_{kennung}_soc_geschaetzt"
+        ids["einstecken"] = f"binary_sensor.brain_{kennung}_einstecken"
     if typ.quota:
         ids["laufzeit_heute"] = f"sensor.brain_{kennung}_laufzeit_heute"
         ids["quota_soll"] = f"sensor.brain_{kennung}_quota_soll"

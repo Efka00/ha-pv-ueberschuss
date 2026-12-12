@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.7.0
+Version 0.8.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -31,6 +31,10 @@ Changelog:
                        abgesenkt an sonnigen Spättagen).
     0.7.0  2026-12-10  Tagesbilanz (tagesbilanz.py) gehört zum Brain:
                        Start/Stopp, Speicher unter global_werte["bilanz"].
+    0.8.0  2026-12-12  "Eingänge fehlen" erst nach der Anlaufzeit melden:
+                       Uhr startet, wenn HA fertig gestartet ist, dann
+                       noch KARENZ_S warten (siehe ANLAUF). Entschieden wird
+                       weiter sofort in die sichere Richtung.
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -55,6 +59,20 @@ SPEICHER (seit 0.3.0)
     abgetippt werden. Fehlt der Helfer, gilt der Standard des Lasttyps,
     bei der Priorität: ans Ende.
 
+ANLAUF (seit 0.8.0)
+    Beim HA-Start kommen die Quellen nacheinander hoch (Kostal, Solcast,
+    go-e ...). Der Haltewert hat dann noch keinen letzten Wert, jeder
+    Eingang galt sofort als fehlend – die Reparatur "Eingänge fehlen" kam
+    bei jedem Neustart und verschwand Sekunden später wieder (Fehlalarm,
+    Hinweis Martin 10.12.2026).
+    Jetzt: Melden (Reparatur + Warnung im Log) erst, wenn HA fertig
+    gestartet ist UND danach KARENZ_S vergangen sind. Wird die Integration
+    bei laufendem HA neu geladen, zählt die Uhr ab sofort. Was danach noch
+    fehlt, fehlt wirklich.
+    Die ENTSCHEIDUNG ändert sich dadurch nicht: Ein fehlender Wert geht
+    vom ersten Zyklus an in die sichere Richtung (logik.py). Der
+    Diagnose-Sensor zeigt weiter den echten Stand.
+
 ZYKLUS SYNCHRON
     Ein Zyklus läuft als @callback ohne await durch. Dadurch können sich
     zwei Zyklen (Takt + Zustandsänderung) nie überlappen – die Timer im
@@ -78,6 +96,7 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
 from .aktor import AKTOREN, Aktor, FreigabeAktor
@@ -202,6 +221,9 @@ class Brain:
         self.stand: str | None = None           # HH:MM:SS des letzten Zyklus
         self.fehlend: list[str] = []            # fehlende Eingänge (nach Karenz)
         self._fehlend_gemeldet: tuple[str, ...] = ()
+        # Monotone Sekunden, ab denen gemeldet wird (ANLAUF); None = HA
+        # startet noch.
+        self._melden_ab: float | None = None
         self._halte: dict[tuple[str, float, Callable], Haltewert] = {}
         self._listener: list[Callable[[], None]] = []
         self._abmelden: list[CALLBACK_TYPE] = []
@@ -368,6 +390,9 @@ class Brain:
 
     @callback
     def async_start(self) -> None:
+        # ANLAUF: läuft HA schon, sofort; sonst sobald HA gestartet ist.
+        self._melden_ab = None
+        self._abmelden.append(async_at_started(self.hass, self._ha_gestartet))
         self._abmelden.append(async_track_time_interval(
             self.hass, self._takt, timedelta(seconds=TAKT_S)))
         # Wie im Altsystem: zusätzlich bei Änderung der Messquellen und der
@@ -383,6 +408,10 @@ class Brain:
             aktor.async_start()
         self.bilanz.async_start()
         self._zyklus()
+
+    @callback
+    def _ha_gestartet(self, _hass: HomeAssistant) -> None:
+        self._melden_ab = time.monotonic() + KARENZ_S
 
     @callback
     def async_stop(self) -> None:
@@ -558,7 +587,13 @@ class Brain:
 
     @callback
     def _fehlend_melden(self, fehlend: list[str]) -> None:
-        """Reparatur nur bei Änderung anlegen/löschen, nicht je Zyklus."""
+        """Reparatur nur bei Änderung anlegen/löschen, nicht je Zyklus.
+
+        In der Anlaufzeit (ANLAUF) gar nicht: Der erste Zyklus danach
+        vergleicht mit dem letzten GEMELDETEN Stand und meldet, was dann
+        noch fehlt."""
+        if self._melden_ab is None or time.monotonic() < self._melden_ab:
+            return
         jetzt = tuple(fehlend)
         if jetzt == self._fehlend_gemeldet:
             return

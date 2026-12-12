@@ -723,6 +723,9 @@
       },
       "soc_geschaetzt": {
         "name": "SOC geschätzt"
+      },
+      "einstecken": {
+        "name": "Einstecken nötig"
       }
     }
   },

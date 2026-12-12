@@ -711,6 +711,9 @@
       },
       "soc_geschaetzt": {
         "name": "SOC estimated"
+      },
+      "einstecken": {
+        "name": "Plug in needed"
       }
     }
   },

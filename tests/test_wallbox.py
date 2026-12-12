@@ -206,3 +206,34 @@ class AkkuSchutz(unittest.TestCase):
 
     def test_deaktiviert_fasst_nichts_an(self):
         self.assertIsNone(W.akku_soll(W.AUTOAUS, True, "Deaktiviert"))
+
+
+class Einstecken(unittest.TestCase):
+    """Erinnerung "Auto einstecken" (Nacht 11./12.12.2026: Plan 70 %, Auto
+    35 %, aber nicht eingesteckt)."""
+
+    def test_nicht_gesteckt_unter_ziel(self):
+        self.assertTrue(W.einstecken_noetig(False, 35, 70, "Automatik", True))
+
+    def test_gesteckt_nie(self):
+        self.assertFalse(W.einstecken_noetig(True, 35, 70, "Automatik", True))
+
+    def test_ziel_erreicht(self):
+        self.assertFalse(W.einstecken_noetig(False, 70, 70, "Automatik", True))
+        self.assertFalse(W.einstecken_noetig(False, 80, 70, "Automatik", True))
+
+    def test_manuell_zaehlt_mit(self):
+        # Der tägliche Reset stellt vor dem Nachtladen auf Automatik
+        self.assertTrue(W.einstecken_noetig(False, 35, 70, "Manuell", True))
+
+    def test_aus_deaktiviert_brain_aus_nie(self):
+        self.assertFalse(W.einstecken_noetig(False, 35, 70, "Aus", True))
+        self.assertFalse(W.einstecken_noetig(False, 35, 70, "Deaktiviert", True))
+        self.assertFalse(W.einstecken_noetig(False, 35, 70, "Automatik", False))
+
+    def test_unbekannt_statt_falsch(self):
+        self.assertIsNone(W.einstecken_noetig(None, 35, 70, "Automatik", True))
+        self.assertIsNone(W.einstecken_noetig(False, None, 70, "Automatik", True))
+
+    def test_ohne_ziel_keine_erinnerung(self):
+        self.assertFalse(W.einstecken_noetig(False, 35, None, "Automatik", True))

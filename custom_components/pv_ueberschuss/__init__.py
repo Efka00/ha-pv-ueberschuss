@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.11.1
+Version 0.12.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -43,6 +43,10 @@ Changelog:
     0.11.1 2026-12-10  Startwerte der PV-Korrektur aus den Stunden-Sensoren
                        rekonstruiert (Solcast speichert detailedHourly nicht
                        im Recorder).
+    0.12.0 2026-12-12  Wallbox: Einstecken nötig (Erinnerung, wenn das Auto
+                       nicht steckt, die nächste Nacht aber laden würde).
+                       Kein Fehlalarm "Eingänge fehlen" / "Kalender nicht
+                       lesbar" mehr beim HA-Start.
 """
 
 from __future__ import annotations

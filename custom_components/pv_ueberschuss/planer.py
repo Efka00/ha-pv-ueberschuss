@@ -1,6 +1,6 @@
 """Ladeplaner der Wallbox: Kalender und Prognose lesen, Tagesgrundlage halten.
 
-Version 0.1.1
+Version 0.1.2
 
 Changelog:
     0.1.0  2026-12-05  Ersatz der AppDaemon-App ev_minsoc_planer und von
@@ -10,6 +10,11 @@ Changelog:
     0.1.1  2026-12-05  Kalender nicht lesbar -> nach 60 s erneut versuchen
                        (bis zu 5-mal), statt erst im 10-Minuten-Takt. Beim
                        HA-Start war der Kalender einmal noch nicht bereit.
+    0.1.2  2026-12-12  "Kalender nicht lesbar" nur noch als debug, solange
+                       Nachlese-Versuche offen sind; Warnung erst, wenn der
+                       letzte gescheitert ist – und nur einmal, bis der
+                       Kalender wieder lesbar ist. Beim HA-Start war die
+                       Warnung ein Fehlalarm (Kalender lädt später).
 
 WAS HIER PASSIERT
     * Alle 10 Minuten, bei jeder Kalenderänderung und beim Start: Kalender
@@ -26,6 +31,7 @@ WAS HIER PASSIERT
     * Ist der Kalender nicht lesbar (z. B. kurz nach dem HA-Start noch
       nicht geladen), bleibt die letzte Schicht stehen und der Planer
       versucht es nach 60 s erneut, bis zu 5-mal; danach wieder im Takt.
+      Gewarnt wird erst nach dem letzten Versuch (einmal je Störung).
     * Zur Abgleich-Zeit (10:00): Nachmittags-PV von heute gegen die
       aktuelle Prognose für heute nachziehen.
 
@@ -85,6 +91,8 @@ class Ladeplaner:
         self._abmelden: list[CALLBACK_TYPE] = []
         self._nachlesen_ab: CALLBACK_TYPE | None = None
         self._nachlesen_rest = NACHLESEN_MAX
+        # Störung schon gewarnt? (einmal je Störung, nicht alle 10 min)
+        self._gestoert_gemeldet = False
 
     # -- Konfiguration ------------------------------------------------------------
 
@@ -274,12 +282,24 @@ class Ladeplaner:
     def _nachlesen_planen(self, gestoert: bool) -> None:
         """Kalender gestört: bald erneut lesen (begrenzt), sonst zurücksetzen."""
         if not gestoert:
+            if self._gestoert_gemeldet:
+                _LOGGER.info("%s: Kalender %s wieder lesbar",
+                             self.last.kennung, self.kalender)
+            self._gestoert_gemeldet = False
             self._nachlesen_rest = NACHLESEN_MAX
             return
-        if self._nachlesen_ab is not None or self._nachlesen_rest <= 0:
+        if self._nachlesen_ab is not None:
             return
-        self._nachlesen_rest -= 1
-        self._nachlesen_ab = async_call_later(self.hass, NACHLESEN_S, self._nachlesen)
+        if self._nachlesen_rest > 0:
+            self._nachlesen_rest -= 1
+            self._nachlesen_ab = async_call_later(self.hass, NACHLESEN_S, self._nachlesen)
+            return
+        # Alle Nachlese-Versuche gescheitert: jetzt ist es eine echte Störung.
+        if not self._gestoert_gemeldet:
+            self._gestoert_gemeldet = True
+            _LOGGER.warning("%s: Kalender %s nicht lesbar (auch nach %d Versuchen) – "
+                            "es gilt die zuletzt bekannte Schicht",
+                            self.last.kennung, self.kalender, NACHLESEN_MAX)
 
     async def _nachlesen(self, _jetzt: Any) -> None:
         self._nachlesen_ab = None
@@ -296,8 +316,11 @@ class Ladeplaner:
                 {"entity_id": self.kalender, "start_date_time": beginn,
                  "end_date_time": beginn + timedelta(days=1)},
                 blocking=True, return_response=True)
-        except Exception:  # noqa: BLE001 – Kalender fehlt / Dienst gestört
-            _LOGGER.warning("%s: Kalender %s nicht lesbar", self.last.kennung, self.kalender)
+        except Exception as err:  # noqa: BLE001 – Kalender fehlt / Dienst gestört
+            # Nur debug: Die Warnung kommt aus _nachlesen_planen, wenn auch
+            # die Nachlese-Versuche scheitern (beim HA-Start normal).
+            _LOGGER.debug("%s: Kalender %s nicht lesbar: %s",
+                          self.last.kennung, self.kalender, err)
             return None
         termine = _termine(antwort)
         return lp.schicht(t.get("summary") for t in termine)
