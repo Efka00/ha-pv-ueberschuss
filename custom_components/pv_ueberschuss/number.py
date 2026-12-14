@@ -1,6 +1,6 @@
 """Zahlen-Entities: Priorität je Last und eigene Regler.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-04  Phase 2: Priorität (Rangliste) für jede Last,
@@ -9,6 +9,10 @@ Changelog:
     0.1.1  2026-12-04  Regler über lasttypen.alle_regler (Pool, Klimas).
     0.2.0  2026-12-05  Icon und Kategorie "Konfiguration" je Regler (Planwerte
                        der Wallbox liegen gesammelt auf der Geräteseite).
+    0.3.0  2026-12-14  Lernende Lasten haben keinen Regler "Einschalten ab"
+                       mehr (jetzt ein Sensor); die alte Number-Entity wird
+                       aus der Registry entfernt, statt verwaist liegen zu
+                       bleiben.
 
 PRIORITÄT
     Jede Last hat number.brain_<kennung>_prioritaet, 1..Anzahl Lasten.
@@ -26,10 +30,12 @@ from __future__ import annotations
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import PVConfigEntry
 from .brain import Brain, Last
+from .const import DOMAIN
 from .entity import LastEntity, nur_freie
 from .lasttypen import REGLER_ZAHL, Regler, alle_regler
 
@@ -37,7 +43,14 @@ from .lasttypen import REGLER_ZAHL, Regler, alle_regler
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
+    registry = er.async_get(hass)
     for last in brain.lasten:
+        if last.typ.lernt:
+            # Seit 0.13.0 gelernt: alte Number "Einschalten ab" entfernen
+            alt = registry.async_get_entity_id(
+                "number", DOMAIN, f"{last.subentry_id}_einschalten_ab")
+            if alt is not None:
+                registry.async_remove(alt)
         entities: list[NumberEntity] = [PrioritaetNumber(brain, last)]
         entities += [ReglerNumber(brain, last, r) for r in alle_regler(last.typ)
                      if r.art == REGLER_ZAHL]

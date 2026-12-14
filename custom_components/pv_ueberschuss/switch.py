@@ -1,6 +1,6 @@
 """Master-Schalter „Brain aktiv“.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst.
@@ -8,6 +8,8 @@ Changelog:
                        ersetzen input_boolean.pool_hand_schalter(_2).
     0.3.0  2026-12-05  Wallbox: Vollladen, Octopus-Nacht und die Master des
                        Ladeplans als Schalter-Regler (Icon je Regler).
+    0.4.0  2026-12-14  Hauptschalter "MinSOC dynamisch" (Tagesbilanz darf das
+                       MinSOC-Gate öffnen), Standard an.
 
 WARUM
     Konvention: Neue Funktionen bekommen einen Master-Schalter. Außerdem
@@ -35,7 +37,8 @@ from .lasttypen import HAUPT_IDS, REGLER_SCHALTER, Regler, alle_regler
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
-    async_add_entities(nur_freie(hass, [BrainAktivSwitch(brain)]))
+    async_add_entities(nur_freie(hass, [BrainAktivSwitch(brain),
+                                        MinsocDynamischSwitch(brain)]))
     for last in brain.lasten:
         entities = [ReglerSwitch(brain, last, r) for r in alle_regler(last.typ)
                     if r.art == REGLER_SCHALTER]
@@ -90,3 +93,25 @@ class ReglerSwitch(LastEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.brain.regler_setzen(self.last, self._regler.schluessel, False)
+
+
+class MinsocDynamischSwitch(BrainEntity, SwitchEntity):
+    """Hauptschalter "MinSOC dynamisch": Lasten dürfen unter ihrem MinSOC
+    laufen, wenn der Akku laut Tagesbilanz trotzdem voll wird (prognose.py).
+    Wert im Speicher des Brains (global_werte), Standard an."""
+
+    _attr_icon = "mdi:battery-sync-outline"
+
+    def __init__(self, brain: Brain) -> None:
+        super().__init__(brain, "minsoc_dynamisch", HAUPT_IDS["minsoc_dynamisch"])
+
+    @property
+    def is_on(self) -> bool:
+        return self.brain.minsoc_dynamisch
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.brain.global_setzen("minsoc_dynamisch", True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.brain.global_setzen("minsoc_dynamisch", False)
+

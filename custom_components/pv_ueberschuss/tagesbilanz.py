@@ -1,6 +1,6 @@
 """Tagesbilanz in Home Assistant: messen, lernen, kalibrieren.
 
-Version 0.2.1
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung. Rechnet in prognose.py (rein,
@@ -16,6 +16,9 @@ Changelog:
                        Solcast schließt detailedHourly vom Recorder aus, das
                        Archiv blieb nach 0.11.0 leer. Neue Markierung
                        startwerte_v3, damit es einmal nachgeholt wird.
+    0.3.0  2026-12-14  Dynamischer MinSOC (prognose.reserve/minsoc_frei):
+                       Reserve, Budget und Freigabe nach jeder Rechnung.
+                       Die Bilanz wirkt damit auf die Zuteilung.
 
 TAKT (jede Minute)
     * Grundverbrauch (W) und PV-Ist (W) werden zur Energie der laufenden
@@ -95,6 +98,10 @@ class Tagesbilanz:
         self._quote: float | None = None              # Nowcast-Quote jetzt
         self._abmelden: list[CALLBACK_TYPE] = []
         self._letzte_messung: float | None = None     # monotone Sekunden
+        # Dynamischer MinSOC (prognose.py): Reserve, Budget, Freigabe
+        self.reserve: float | None = None
+        self.budget: float | None = None
+        self.minsoc_frei = False
 
     # -- Konfiguration --------------------------------------------------------------
 
@@ -284,6 +291,18 @@ class Tagesbilanz:
                   for h, roh in sorted(werte.items()) if h >= jetzt.hour]
         self.ergebnis = pg.bilanz(pv, self.profil, self.brain.quelle_wert("soc"),
                                   self.kapazitaet, jetzt)
+        e = self.ergebnis
+        if e.spielraum is None:
+            self.reserve = self.budget = None
+            self.minsoc_frei = False
+            return
+        self.reserve = pg.reserve(self.pruefung.fehler, e.pv_rest, e.pv_ende, jetzt)
+        self.budget = e.spielraum - self.reserve
+        frei = pg.minsoc_frei(e.spielraum, self.reserve, self.minsoc_frei)
+        if frei != self.minsoc_frei:
+            _LOGGER.info("MinSOC dynamisch %s: Spielraum %.1f kWh, Reserve %.1f kWh",
+                         "frei" if frei else "gesperrt", e.spielraum, self.reserve)
+        self.minsoc_frei = frei
 
     # -- Startwerte aus dem Recorder ------------------------------------------------
 

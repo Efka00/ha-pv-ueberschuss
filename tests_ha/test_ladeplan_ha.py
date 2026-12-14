@@ -109,7 +109,9 @@ async def test_octopus_nacht_laedt_voll(hass, uhr, berlin):
     berlin.move_to("2026-12-07T06:00:00+01:00")
     await _zyklus(hass, uhr)
     assert hass.states.get(FRC).state == "Don't charge"
-    assert hass.states.get("switch.brain_wallbox_nacht_voll").state == "on"   # bleibt
+    # Der Zyklus schaltet Octopus nicht ab; das macht die Ablaufzeit im
+    # 20-s-Takt der Wallbox (test_octopus_gilt_nur_eine_nacht).
+    assert hass.states.get("switch.brain_wallbox_nacht_voll").state == "on"
 
 
 async def test_gate_und_spaetschicht_an_sonnigem_spaettag(hass, uhr, berlin):
@@ -275,3 +277,53 @@ async def test_kalender_warnung_erst_nach_letztem_versuch(hass, uhr, berlin, cap
     await _zyklus(hass, uhr)
     assert hass.states.get("sensor.brain_wallbox_schicht_heute").state == "spaet"
     assert any("wieder lesbar" in r.getMessage() for r in caplog.records)
+
+
+# ---- Ablaufzeiten (0.13.0) ----------------------------------------------------------
+
+async def test_octopus_gilt_nur_eine_nacht(hass, uhr, berlin):
+    berlin.move_to("2026-12-07T22:00:00+01:00")
+    _kalender(hass, {})
+    entry = await _einrichten(hass, MIT_PLAN)
+    _aktiv(entry)
+    _regler(entry, "nacht_voll", True)
+    aktor = entry.runtime_data.aktoren["wallbox"]
+    await aktor._takt(None)                                        # merkt 22:00
+    berlin.move_to("2026-12-08T04:59:00+01:00")
+    await aktor._takt(None)
+    assert hass.states.get("switch.brain_wallbox_nacht_voll").state == "on"
+    berlin.move_to("2026-12-08T05:00:30+01:00")
+    await aktor._takt(None)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.brain_wallbox_nacht_voll").state == "off"
+
+
+async def test_alte_plandaten_vorsichtig_und_gemeldet(hass, uhr, berlin):
+    """Kalender länger als 24 h nicht lesbar: Nachtziel mindestens SRB max,
+    kein Speicher-Support, Reparatur-Meldung."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.pv_ueberschuss.const import DOMAIN
+
+    berlin.move_to("2026-12-07T12:00:00+01:00")
+    _kalender(hass, {MO: ["F"]})
+    entry = await _einrichten(hass, MIT_PLAN)
+    planer = _planer(entry)
+    await planer.async_planen()
+    assert planer.nachtziel_heute() == 50                          # plan_frueh
+
+    async def kaputt(call):
+        raise RuntimeError("Kalender weg")
+    hass.services.async_register("calendar", "get_events", kaputt,
+                                 supports_response=SupportsResponse.ONLY)
+    berlin.move_to("2026-12-08T13:00:00+01:00")                    # 25 h später
+    await planer.async_planen()
+    assert planer.veraltet
+    assert planer.nachtziel(planer.heute()) >= 70                  # plan_srb_max
+    assert not planer.spaetschicht()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "plan_veraltet_wallbox")
+
+    _kalender(hass, {MO: ["F"]})                                   # wieder lesbar
+    await planer.async_planen()
+    assert not planer.veraltet
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "plan_veraltet_wallbox") is None

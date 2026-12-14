@@ -1,6 +1,6 @@
 """Ladesteuerung der Wallbox (go-e) – rein, ohne Home Assistant.
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-05  Port von automation.ev1_charging (Zustandsautomat
@@ -24,6 +24,9 @@ Changelog:
                        Nacht würde aber laden (SOC unter dem Ziel). Anlass:
                        Nacht 11./12.12. – Plan stand auf 70 %, das Auto
                        hatte 35 %, war aber nicht eingesteckt.
+    0.5.0  2026-12-14  Netz-Limit: ampere_netzlimit() – höchster Ladestrom,
+                       bei dem der Netzbezug unter dem Limit bleibt
+                       (Hauptsicherung 3×35 A, zwei Autos + Kochfeld).
 
 MODI (entschieden 05.12.2026)
     Automatik    PV-Laden und Netz-Pflichtladen (früher Ladeeinstellung "PV")
@@ -291,6 +294,21 @@ def ziel_ampere(budget: float | None, phasen: int | None) -> int:
     if budget is None or budget < 0 or phasen not in (1, 3):
         return AMPERE_MIN
     return max(AMPERE_MIN, min(AMPERE_MAX, int(budget / (VOLT * phasen))))
+
+
+def ampere_netzlimit(limit_w: float | None, bezug_w: float | None,
+                     wallbox_w: float | None, phasen: int | None) -> int | None:
+    """Höchster Ladestrom, bei dem der Netzbezug am Zähler unter dem Limit
+    bleibt. None = kein Limit oder Werte fehlen (dann gilt nichts Neues).
+
+    Was die Wallbox gerade zieht, steckt schon im Bezug – es wird
+    herausgerechnet: erlaubt = Limit − (Bezug − Wallbox). Gemessen ist nur
+    die SUMME, nicht je Phase (der KSEM liefert in HA keine Phasenströme).
+    """
+    if not limit_w or bezug_w is None or phasen not in (1, 3):
+        return None
+    erlaubt = limit_w - (bezug_w - (wallbox_w or 0.0))
+    return int(erlaubt // (VOLT * phasen))
 
 
 def begrenzt(ampere: int | None) -> int:

@@ -119,7 +119,10 @@ async def test_startwerte_aus_alten_helfern(hass, uhr):
     assert hass.states.get("number.brain_luftentfeuchter_prioritaet").state == "2"
     # Eigene Regler übernehmen die Helferwerte
     assert hass.states.get("select.brain_luftentfeuchter_modus").state == "Aus"
-    assert float(hass.states.get("number.brain_luftentfeuchter_einschalten_ab").state) == 350
+    # Seit 0.13.0 gelernt: ohne Lernwerte Nennleistung 300 W + 10 %
+    assert hass.states.get("number.brain_luftentfeuchter_einschalten_ab") is None
+    assert float(hass.states.get("sensor.brain_luftentfeuchter_einschalten_ab").state) == 330
+    assert hass.states.get("sensor.brain_luftentfeuchter_leistung_gelernt").state == "unknown"
     assert float(hass.states.get("number.brain_luftentfeuchter_abwerfen_ab").state) == 200
     assert float(hass.states.get("number.brain_luftentfeuchter_minsoc").state) == 80
     # Phase-1-Lasten bekommen keine eigenen Regler
@@ -253,3 +256,112 @@ async def test_reset_und_seed(hass, uhr):
     ent = hass.states.get("sensor.brain_luftentfeuchter")
     assert ent.attributes["grund"].startswith("laeuft")
 
+
+# ---- Leistung lernen (lastlernen.py, seit 0.13.0) -------------------------------
+
+LEISTUNG = "sensor.gosund_s13_energy_power"
+
+
+async def _laufen(hass, uhr, minuten, watt=330):
+    """``minuten`` lang alle 30 s ein Zyklus, Gerät zieht ``watt``."""
+    for _ in range(int(minuten * 2)):
+        uhr.t += 30
+        hass.states.async_set(LEISTUNG, str(watt))
+        await _zyklus(hass, "1000")
+
+
+def _proben(entry):
+    brain = entry.runtime_data
+    last = brain.aktoren["luftentfeuchter"].last
+    return brain.aktordaten.get(last.subentry_id, {}).get("leistung_proben", {})
+
+
+async def test_lernt_leistung_und_schwelle(hass, uhr):
+    hass.states.async_set(LEISTUNG, "0")
+    alt = dict(ENT_NEU)
+    ENT_NEU["leistung"] = LEISTUNG
+    try:
+        entry = await _entfeuchter(hass, uhr)
+    finally:
+        ENT_NEU.clear()
+        ENT_NEU.update(alt)
+    await _laufen(hass, uhr, 0.5)                    # schaltet ein, Anlauf läuft
+    assert hass.states.get(SCHALTER).state == "on"
+    assert not _proben(entry).get("betrieb")          # Anlaufzeit (60 s)
+    await _laufen(hass, uhr, 40)                      # > 30 min Betrieb
+    assert float(hass.states.get(
+        "sensor.brain_luftentfeuchter_leistung_gelernt").state) == 330
+    assert float(hass.states.get(
+        "sensor.brain_luftentfeuchter_einschalten_ab").state) == 360
+    # Übersteht einen Neustart (Speicher)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _zyklus(hass, "1000")
+    assert float(hass.states.get(
+        "sensor.brain_luftentfeuchter_einschalten_ab").state) == 360
+
+
+async def test_lernt_nicht_im_handbetrieb(hass, uhr):
+    """Von Hand (Manuell) zieht ein Gerät oft anders (hoher Sollwert)."""
+    hass.states.async_set(LEISTUNG, "0")
+    alt = dict(ENT_NEU)
+    ENT_NEU["leistung"] = LEISTUNG
+    try:
+        entry = await _entfeuchter(hass, uhr, schalter="on", modus="Manuell")
+    finally:
+        ENT_NEU.clear()
+        ENT_NEU.update(alt)
+    await _laufen(hass, uhr, 40, watt=500)
+    assert not _proben(entry).get("betrieb")
+    assert hass.states.get("sensor.brain_luftentfeuchter_leistung_gelernt").state == "unknown"
+
+
+async def test_geteilter_sensor_lernt_nur_allein(hass, uhr):
+    """Ankleide + Bad an einem Shelly: laufen beide, misst man die Summe."""
+    hass.states.async_set(LEISTUNG, "0")
+    hass.states.async_set(SCHALTER, "off")
+    hass.states.async_set("switch.zweiter", "off")
+    erster = {**ENT_ALT, **ENT_NEU, "leistung": LEISTUNG}
+    zweiter = {**erster, "kennung": "entfeuchter_zwei", "schalter": "switch.zweiter"}
+    entry = await _einrichten(hass, _sub("Luftentfeuchter", erster),
+                              _sub("Entfeuchter zwei", zweiter))
+    for eid in ("select.brain_luftentfeuchter_modus", "select.brain_entfeuchter_zwei_modus"):
+        await hass.services.async_call("select", "select_option", {
+            "entity_id": eid, "option": "Automatik"}, blocking=True)
+    await _aktiv(hass)
+    await _laufen(hass, uhr, 15, watt=660)
+    brain = entry.runtime_data
+    assert brain.aktoren["luftentfeuchter"].frei_ist
+    assert brain.aktoren["entfeuchter_zwei"].frei_ist
+    assert not _proben(entry).get("betrieb")
+
+
+
+# ---- Dynamischer MinSOC (prognose.py 0.3.0) -------------------------------------
+
+async def test_dynamischer_minsoc_oeffnet_gate(hass, uhr):
+    """Akku 50 % < MinSOC 80 %: gesperrt – außer die Tagesbilanz sagt, der
+    Akku wird bis PV-Ende trotzdem voll."""
+    entry = await _entfeuchter(hass, uhr)
+    hass.states.async_set(QUELLEN_STANDARD["soc"], "50")
+    uhr.t += 30
+    await _zyklus(hass, "1000")
+    assert hass.states.get(SCHALTER).state == "off"
+    assert hass.states.get("binary_sensor.brain_minsoc_dynamisch_frei").state == "off"
+    entry.runtime_data.bilanz.minsoc_frei = True
+    uhr.t += 30
+    await _zyklus(hass, "1000")
+    assert hass.states.get(SCHALTER).state == "on"
+    assert hass.states.get("binary_sensor.brain_minsoc_dynamisch_frei").state == "on"
+
+
+async def test_dynamischer_minsoc_hauptschalter(hass, uhr):
+    entry = await _entfeuchter(hass, uhr)
+    hass.states.async_set(QUELLEN_STANDARD["soc"], "50")
+    assert hass.states.get("switch.brain_minsoc_dynamisch").state == "on"   # Standard
+    entry.runtime_data.global_setzen("minsoc_dynamisch", False)
+    entry.runtime_data.bilanz.minsoc_frei = True
+    uhr.t += 30
+    await _zyklus(hass, "1000")
+    assert hass.states.get(SCHALTER).state == "off"
+    assert hass.states.get("switch.brain_minsoc_dynamisch").state == "off"

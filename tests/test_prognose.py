@@ -122,3 +122,40 @@ class Bilanz(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DynamischerMinsoc(unittest.TestCase):
+    """Reserve und Gate des dynamischen MinSOC (prognose.py 0.3.0)."""
+
+    def test_reserve_aus_fehler_und_stunden(self):
+        jetzt = datetime(2026, 12, 14, 10, 0)
+        ende = datetime(2026, 12, 14, 16, 0)
+        self.assertAlmostEqual(P.reserve(0.3, 5.0, ende, jetzt), 1.8)   # 0,3 × 6 h
+        self.assertEqual(P.reserve(0.05, 5.0, ende, jetzt), 1.0)        # Mindestwert
+
+    def test_reserve_ohne_gelernten_fehler(self):
+        jetzt = datetime(2026, 12, 14, 10, 0)
+        self.assertAlmostEqual(P.reserve(None, 10.0, None, jetzt), 3.0)  # 30 % PV-Rest
+        self.assertEqual(P.reserve(None, None, None, jetzt), 1.0)
+
+    def test_hysterese(self):
+        self.assertFalse(P.minsoc_frei(1.5, 2.0, war_frei=False))
+        self.assertTrue(P.minsoc_frei(2.0, 2.0, war_frei=False))
+        self.assertTrue(P.minsoc_frei(1.2, 2.0, war_frei=True))         # bleibt offen
+        self.assertFalse(P.minsoc_frei(0.9, 2.0, war_frei=True))        # unter halber Reserve
+        self.assertFalse(P.minsoc_frei(None, 2.0, war_frei=True))
+
+    def test_auto_verbraucht_das_budget(self):
+        """Frage Martin 14.12.: Das Auto nimmt dem Akku nicht alles. Jede
+        Stunde Laden senkt den Spielraum um das, was ins Auto ging."""
+        spielraum, reserve, frei = 6.0, 2.0, False
+        geladen = 0.0
+        for _ in range(10):                         # Stunden mit 2,5 kWh ins Auto
+            frei = P.minsoc_frei(spielraum, reserve, frei)
+            if not frei:
+                break
+            spielraum -= 2.5
+            geladen += 2.5
+        self.assertFalse(frei)
+        self.assertLessEqual(geladen, 6.0 - reserve / 2 + 2.5)
+        self.assertGreaterEqual(spielraum, 0.0 - 2.5)

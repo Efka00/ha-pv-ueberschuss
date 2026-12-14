@@ -425,3 +425,72 @@ async def test_einstecken_noetig(hass, uhr, monkeypatch):
     brain.regler_setzen(last, "modus", "Aus")
     await _zyklus(hass, uhr)
     assert hass.states.get(sensor).state == "off"          # Aus lädt ohnehin nicht
+
+
+# ---- Netz-Limit und Ablaufzeiten (0.13.0) -----------------------------------------
+
+KSEM = "sensor.ksem_active_power_from_grid"
+NRG = "sensor.go_echarger_208116_nrg_12"
+
+
+async def test_netz_limit_drosselt_pflichtladen(hass, uhr):
+    """3×35 A, Limit 22 kW: Laden zwei Autos und das Kochfeld, wird der
+    Ladestrom gesenkt – und danach wieder auf 16 A."""
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(AMP).state == "16"
+    hass.states.async_set(STATUS, "Charging")
+    aktor = entry.runtime_data.aktoren["wallbox"]
+    hass.states.async_set(NRG, "11000")
+    hass.states.async_set(KSEM, "23000")            # 12 kW ohne Wallbox
+    await aktor._takt(None)
+    await hass.async_block_till_done()
+    assert hass.states.get(AMP).state == "14"       # (22000 - 12000) / 690
+    hass.states.async_set(KSEM, "13000")            # Kochfeld aus
+    await aktor._takt(None)
+    await hass.async_block_till_done()
+    assert hass.states.get(AMP).state == "16"
+
+
+async def test_netz_limit_nie_unter_6a(hass, uhr):
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    hass.states.async_set(STATUS, "Charging")
+    hass.states.async_set(NRG, "11000")
+    hass.states.async_set(KSEM, "40000")
+    await entry.runtime_data.aktoren["wallbox"]._takt(None)
+    await hass.async_block_till_done()
+    assert hass.states.get(AMP).state == "6"
+
+
+async def test_ohne_zaehler_kein_limit(hass, uhr):
+    """Fehlt der Netzbezug am Zähler, gilt nichts Neues (16 A bleiben)."""
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    hass.states.async_set(STATUS, "Charging")
+    hass.states.async_set(KSEM, "unavailable")
+    await entry.runtime_data.aktoren["wallbox"]._takt(None)
+    await hass.async_block_till_done()
+    assert hass.states.get(AMP).state == "16"
+
+
+async def test_vollladen_endet_nach_24_stunden(hass, uhr, freezer):
+    entry = await _einrichten(hass, GOE)
+    brain = entry.runtime_data
+    brain.regler_setzen(brain.last_von("wallbox"), "vollladen", True)
+    _aktiv(entry)
+    aktor = brain.aktoren["wallbox"]
+    await aktor._takt(None)                          # merkt den Beginn
+    freezer.tick(timedelta(hours=23))
+    await aktor._takt(None)
+    assert hass.states.get(VOLL).state == "on"
+    freezer.tick(timedelta(hours=2))
+    await aktor._takt(None)
+    await hass.async_block_till_done()
+    assert hass.states.get(VOLL).state == "off"

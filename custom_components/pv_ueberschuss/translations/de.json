@@ -23,6 +23,8 @@
           "greedy_verdraengung": "Greedy-Verdrängung",
           "verbrauch": "Grundverbrauch",
           "pv_ist": "PV-Erzeugung jetzt",
+          "netz_bezug": "Netzbezug am Zähler",
+          "netz_limit": "Netz-Limit",
           "akku_kapazitaet": "Hausakku nutzbar",
           "prognose_heute": "PV-Prognose heute (Dach)",
           "prognose_morgen": "PV-Prognose morgen (Dach)",
@@ -36,6 +38,8 @@
           "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open).",
           "verbrauch": "Hausverbrauch in W OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Daraus lernt die Integration, wie viel das Haus zu welcher Stunde braucht (Tagesbilanz). Leer = keine Tagesbilanz.",
           "pv_ist": "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
+          "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
+          "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
           "prognose_heute": "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
           "prognose_morgen": "Wie oben, für morgen.",
@@ -85,6 +89,8 @@
           "greedy_verdraengung": "Greedy-Verdrängung",
           "verbrauch": "Grundverbrauch",
           "pv_ist": "PV-Erzeugung jetzt",
+          "netz_bezug": "Netzbezug am Zähler",
+          "netz_limit": "Netz-Limit",
           "akku_kapazitaet": "Hausakku nutzbar",
           "prognose_heute": "PV-Prognose heute (Dach)",
           "prognose_morgen": "PV-Prognose morgen (Dach)",
@@ -98,6 +104,8 @@
           "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open).",
           "verbrauch": "Hausverbrauch in W OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Daraus lernt die Integration, wie viel das Haus zu welcher Stunde braucht (Tagesbilanz). Leer = keine Tagesbilanz.",
           "pv_ist": "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
+          "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
+          "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
           "prognose_heute": "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
           "prognose_morgen": "Wie oben, für morgen.",
@@ -613,6 +621,18 @@
       },
       "ladebedarf": {
         "name": "Ladebedarf bis Ziel"
+      },
+      "leistung_gelernt": {
+        "name": "Leistung gelernt"
+      },
+      "minsoc_budget": {
+        "name": "Budget unter MinSOC"
+      },
+      "minsoc_reserve": {
+        "name": "Reserve MinSOC dynamisch"
+      },
+      "einschalten_ab": {
+        "name": "Einschalten ab"
       }
     },
     "switch": {
@@ -624,6 +644,9 @@
       },
       "boost_morgen": {
         "name": "Boost bis Morgen"
+      },
+      "minsoc_dynamisch": {
+        "name": "MinSOC dynamisch"
       },
       "vollladen": {
         "name": "Vollladen"
@@ -726,6 +749,9 @@
       },
       "einstecken": {
         "name": "Einstecken nötig"
+      },
+      "minsoc_dyn_frei": {
+        "name": "MinSOC dynamisch frei"
       }
     }
   },
@@ -733,6 +759,10 @@
     "eingaenge_fehlen": {
       "title": "PV-Brain: Eingänge fehlen",
       "description": "Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."
+    },
+    "plan_veraltet": {
+      "title": "{last}: Ladeplan ohne Kalender",
+      "description": "Der Kalender {kalender} ist seit über 24 Stunden nicht lesbar. Die gemerkte Schicht ist nicht mehr verlässlich, deshalb plant die Wallbox vorsichtig: Nachtziel mindestens „SRB max“, kein Speicher-Support, kein abgesenktes Hausakku-Gate. Die Meldung verschwindet, sobald der Kalender wieder lesbar ist."
     },
     "id_belegt": {
       "title": "entity_id {entity_id} ist belegt",

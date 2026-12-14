@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.10.0
+Version 0.11.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -19,6 +19,8 @@ Changelog:
     0.8.0  2026-12-10  Tagesbilanz: Quellen, Akku-Kapazität, Sensoren.
     0.9.0  2026-12-10  Lernende PV-Korrektur: Sensoren, Verfahren.
     0.10.0 2026-12-12  Wallbox: Einstecken nötig.
+    0.11.0 2026-12-14  Lernende Lasten: Leistung gelernt, Einschalten ab (Sensoren).
+                       MinSOC dynamisch: Schalter, Budget, Reserve, Freigabe.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -61,6 +63,12 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
  "pv_ist": ("PV-Erzeugung jetzt", "PV production now",
    "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
    "Current power of all modules in W, used to calibrate the forecast."),
+ "netz_bezug": ("Netzbezug am Zähler", "Grid import at the meter",
+   "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
+   "Current grid import at the meter in W. Used to keep below the main fuse."),
+ "netz_limit": ("Netz-Limit", "Grid limit",
+   "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
+   "Maximum grid import in W before the wallboxes are throttled."),
  "akku_kapazitaet": ("Hausakku nutzbar", "Home battery usable",
    "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
    "Usable capacity in kWh."),
@@ -370,10 +378,15 @@ def bau(i):
                  "pv_kalibriertage": {"name": "PV-Lerntage" if de else "PV learning days"},
                  "soc_effektiv": {"name": "SOC effektiv" if de else "SOC (effective)"},
                  "soc_schaetzfehler": {"name": "SOC-Schätzfehler" if de else "SOC estimation error"},
-                 "ladebedarf": {"name": "Ladebedarf bis Ziel" if de else "Energy to target"}},
+                 "ladebedarf": {"name": "Ladebedarf bis Ziel" if de else "Energy to target"},
+                 "leistung_gelernt": {"name": "Leistung gelernt" if de else "Learned power"},
+                 "minsoc_budget": {"name": "Budget unter MinSOC" if de else "Budget below min SOC"},
+                 "minsoc_reserve": {"name": "Reserve MinSOC dynamisch" if de else "Dynamic min SOC reserve"},
+                 "einschalten_ab": {"name": "Einschalten ab" if de else "Switch on from"}},
       "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
                  "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
                  "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"},
+                 "minsoc_dynamisch": {"name": "MinSOC dynamisch" if de else "Dynamic min SOC"},
                  **{k: {"name": v[i]} for k, v in SCHALTER_REGLER.items()}},
       "number": {"prioritaet": {"name": "Priorität" if de else "Priority"},
                  "einschalten_ab": {"name": "Einschalten ab" if de else "Switch on from"},
@@ -387,11 +400,16 @@ def bau(i):
                         "quota_fallback": {"name": "Quota-Fallback" if de else "Quota fallback"},
                         "spaetschicht": {"name": "Spätschicht heute" if de else "Late shift today"},
                         "soc_geschaetzt": {"name": "SOC geschätzt" if de else "SOC estimated"},
-                        "einstecken": {"name": "Einstecken nötig" if de else "Plug in needed"}}},
+                        "einstecken": {"name": "Einstecken nötig" if de else "Plug in needed"},
+                        "minsoc_dyn_frei": {"name": "MinSOC dynamisch frei" if de else "Dynamic min SOC open"}}},
      "issues": {"eingaenge_fehlen": {
       "title": "PV-Brain: Eingänge fehlen" if de else "PV brain: inputs missing",
       "description": ("Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."
                       if de else "These inputs have had no valid value for more than 60 s: {liste}. The brain falls back to the safe side.")},
+      "plan_veraltet": {
+      "title": "{last}: Ladeplan ohne Kalender" if de else "{last}: charging plan without calendar",
+      "description": ("Der Kalender {kalender} ist seit über 24 Stunden nicht lesbar. Die gemerkte Schicht ist nicht mehr verlässlich, deshalb plant die Wallbox vorsichtig: Nachtziel mindestens „SRB max“, kein Speicher-Support, kein abgesenktes Hausakku-Gate. Die Meldung verschwindet, sobald der Kalender wieder lesbar ist."
+                      if de else "The calendar {kalender} has not been readable for more than 24 hours. The wallbox plans on the safe side until it is readable again.")},
       "id_belegt": {
       "title": "entity_id {entity_id} ist belegt" if de else "Entity ID {entity_id} is taken",
       "description": ("Die Integration legt {entity_id} nicht an, weil die ID schon belegt ist – vermutlich läuft die AppDaemon-App pv_allocator noch oder HA wurde danach nicht neu gestartet. App in apps.yaml deaktivieren, Home Assistant neu starten. Angelegt mit Suffix _2 würde die ID dauerhaft falsch bleiben, deshalb wird gewartet."

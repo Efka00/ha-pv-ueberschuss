@@ -1,6 +1,6 @@
 """Ladeplaner der Wallbox: Kalender und Prognose lesen, Tagesgrundlage halten.
 
-Version 0.1.2
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-05  Ersatz der AppDaemon-App ev_minsoc_planer und von
@@ -15,6 +15,10 @@ Changelog:
                        letzte gescheitert ist – und nur einmal, bis der
                        Kalender wieder lesbar ist. Beim HA-Start war die
                        Warnung ein Fehlalarm (Kalender lädt später).
+    0.2.0  2026-12-14  Ablaufzeit der Plandaten: Ist der Kalender länger als
+                       PLAN_MAX_ALTER nicht lesbar, plant der Planer vorsichtig
+                       (Nachtziel mindestens SRB max, kein Speicher-Support,
+                       kein sonniges Gate) und legt eine Reparatur an.
 
 WAS HIER PASSIERT
     * Alle 10 Minuten, bei jeder Kalenderänderung und beim Start: Kalender
@@ -32,6 +36,12 @@ WAS HIER PASSIERT
       nicht geladen), bleibt die letzte Schicht stehen und der Planer
       versucht es nach 60 s erneut, bis zu 5-mal; danach wieder im Takt.
       Gewarnt wird erst nach dem letzten Versuch (einmal je Störung).
+    * Ablaufzeit (seit 0.2.0): Ist der Kalender länger als 24 h nicht
+      lesbar, ist die gemerkte Schicht nicht mehr verlässlich. Dann gilt
+      die vorsichtige Seite – lieber zu voll als zu leer: Nachtziel
+      mindestens der höchste Schichtwert (SRB max), kein Speicher-Support
+      und kein abgesenktes Hausakku-Gate (beides braucht SICHER eine
+      Spätschicht). Dazu eine Reparatur-Meldung.
     * Zur Abgleich-Zeit (10:00): Nachmittags-PV von heute gegen die
       aktuelle Prognose für heute nachziehen.
 
@@ -51,6 +61,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -65,6 +76,7 @@ from .const import (
     CONF_PROGNOSE2_MORGEN,
     CONF_PROGNOSE_HEUTE,
     CONF_PROGNOSE_MORGEN,
+    DOMAIN,
     PROGNOSE_STANDARD,
 )
 from .eingaben import zahl
@@ -79,6 +91,8 @@ START_VERZOEGERUNG_S = 20      # Kalender/Solcast sind beim HA-Start evtl. noch 
 NACHLESEN_S = 60               # Kalender gestört: so schnell erneut versuchen ...
 NACHLESEN_MAX = 5              # ... höchstens so oft, dann wieder im Takt
 SCHLUESSEL = "plaene"          # in den Aktordaten: {datum: Grundlage-Dict}
+KALENDER_OK = "kalender_ok"    # in den Aktordaten: letzte erfolgreiche Lesung (ISO)
+PLAN_MAX_ALTER = timedelta(hours=24)
 
 
 class Ladeplaner:
@@ -175,8 +189,25 @@ class Ladeplaner:
         return lp.im_fenster(uhr, self._zeit("nacht_beginn", "00:00:00"),
                              self._zeit("nacht_ende", "05:00:00"))
 
+    @property
+    def veraltet(self) -> bool:
+        """Kalender länger als PLAN_MAX_ALTER nicht lesbar (siehe Kopf)."""
+        if not self.aktiv:
+            return False
+        ok = self.brain.aktordaten.get(self.last.subentry_id, {}).get(KALENDER_OK)
+        seit = dt_util.parse_datetime(ok) if ok else None
+        return seit is not None and dt_util.now() - seit > PLAN_MAX_ALTER
+
     def nachtziel(self, g: lp.Grundlage | None) -> int | None:
-        return None if g is None else lp.nachtziel(g, self.einstellungen())[0]
+        if g is None:
+            return None
+        ziel = lp.nachtziel(g, self.einstellungen())[0]
+        if self.veraltet:
+            # Vorsichtige Seite: höchster Schichtwert als Untergrenze
+            sicher = self._regler("plan_srb_max")
+            if sicher is not None:
+                ziel = max(ziel, int(sicher))
+        return ziel
 
     def nachtziel_heute(self) -> int | None:
         return self.nachtziel(self.heute())
@@ -201,11 +232,13 @@ class Ladeplaner:
 
     def spaetschicht(self) -> bool:
         """Speicher-Support heute: Master an UND Spät-Fahrtag mit Sonne."""
-        return bool(self._regler("speicher_support")) and self._nachmittag_reicht()
+        return (bool(self._regler("speicher_support")) and not self.veraltet
+                and self._nachmittag_reicht())
 
     def gate_sonnig(self) -> bool:
         """Hausakku-Gate heute abgesenkt: Master an UND Spät-Fahrtag mit Sonne."""
-        return bool(self._regler("gate_dynamik")) and self._nachmittag_reicht()
+        return (bool(self._regler("gate_dynamik")) and not self.veraltet
+                and self._nachmittag_reicht())
 
     def anzeige(self, g: lp.Grundlage | None) -> str | None:
         return None if g is None else lp.anzeige(g.schicht, g.wochenende)
@@ -274,9 +307,30 @@ class Ladeplaner:
             if (nach_h is None or abgleich) and neu_nach is not None:
                 nach_h = neu_nach
         self._merken(lp.Grundlage(heute.isoformat(), schicht_h, vor_h, nach_h))
-        self._nachlesen_planen(gestoert=schicht_m_roh is None or schicht_h_roh is None)
+        gestoert = schicht_m_roh is None or schicht_h_roh is None
+        self._alter_pruefen(gestoert)
+        self._nachlesen_planen(gestoert=gestoert)
         # Anzeige und Wallbox sofort auf den neuen Stand
         self.brain.anstossen()
+
+    @callback
+    def _alter_pruefen(self, gestoert: bool) -> None:
+        """Zeitpunkt der letzten erfolgreichen Lesung merken; Reparatur
+        anlegen/löschen (Ablaufzeit, siehe Kopf)."""
+        daten = self.brain.aktordaten.setdefault(self.last.subentry_id, {})
+        if not gestoert or KALENDER_OK not in daten:
+            # Erste Lesung nach dem Update zählt als Start der Frist
+            daten[KALENDER_OK] = dt_util.now().isoformat()
+            self.brain.speichern()
+        issue_id = f"plan_veraltet_{self.last.kennung}"
+        if self.veraltet:
+            ir.async_create_issue(
+                self.hass, DOMAIN, issue_id, is_fixable=False,
+                severity=ir.IssueSeverity.WARNING, translation_key="plan_veraltet",
+                translation_placeholders={"kalender": self.kalender or "",
+                                          "last": self.last.name})
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     @callback
     def _nachlesen_planen(self, gestoert: bool) -> None:

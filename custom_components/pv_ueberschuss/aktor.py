@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.7.0
+Version 0.8.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -36,6 +36,10 @@ Changelog:
                        jeder echten SOC-Meldung.
     0.7.0  2026-12-12  Wallbox: ziel_naechste_nacht und einstecken_noetig
                        (Erinnerung "Auto einstecken", wallbox.py).
+    0.8.0  2026-12-14  Wallbox: Netz-Limit im 20-s-Takt (auch beim Netz-
+                       Pflichtladen), dynamischer MinSOC öffnet das Hausakku-
+                       Gate fürs PV-Laden, Ablaufzeiten (Octopus-Nacht endet
+                       mit der Nacht, Vollladen nach 24 h).
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -89,6 +93,7 @@ from homeassistant.util import dt as dt_util
 from . import ladeplan as lp
 from . import soc as sc
 from . import wallbox as wb
+from .const import CONF_NETZ_BEZUG, CONF_NETZ_LIMIT, NETZ_LIMIT_STANDARD, NETZ_QUELLEN
 from .eingaben import schalter, text, zahl
 from .lasttypen import BETRIEBSARTEN
 from .planer import Ladeplaner
@@ -720,6 +725,8 @@ class WallboxAktor(Aktor):
         self.planer = Ladeplaner(hass, brain, last)
         # Zuletzt befohlener frc-Wert (Hand-Erkennung über Soll/Ist)
         self._frc_soll: str | None = None
+        # Netz-Limit greift gerade (nur fürs Log: Beginn und Ende melden)
+        self._limit_aktiv = False
 
     # -- Zustand ----------------------------------------------------------------
 
@@ -960,7 +967,8 @@ class WallboxAktor(Aktor):
             vollladen=vollladen,
             modus=self.brain.modus(self.last) or wb.AUTOMATIK,
             akku_soc=self.brain.quelle_wert("soc"),
-            minsoc_akku=self.minsoc_wirksam,
+            # Dynamischer MinSOC: Akku wird laut Bilanz trotzdem voll
+            minsoc_akku=0.0 if self.brain.minsoc_dyn_frei else self.minsoc_wirksam,
             minsoc_akku_speicher=r.get("minsoc_speicher"),
             spaetschicht=self.planer.spaetschicht(),
             restenergie=self._wert("restenergie"),
@@ -1051,21 +1059,101 @@ class WallboxAktor(Aktor):
 
     # -- Ampere und Phasen (20-s-Takt) --------------------------------------------
 
+    # -- Ablaufzeiten (seit 0.8.0) ------------------------------------------------
+
+    VOLLLADEN_MAX = timedelta(hours=24)
+
+    def _ablauf_pruefen(self) -> None:
+        """Schalter, die sonst stehen blieben, bis jemand sie ausschaltet:
+
+        * Octopus-Nacht gilt für EINE Nacht: aus, sobald das Nachtfenster
+          nach dem Einschalten vorbei ist (05:00). Sonst lädt das Auto
+          jede Nacht voll, wenn man das Ausschalten vergisst.
+        * Vollladen höchstens 24 h. Es endet sonst nur beim Ausstecken oder
+          wenn das Auto voll ist – begrenzt das Auto selbst (z. B. 80 %)
+          und bleibt eingesteckt, stünde Vollladen tagelang an.
+        Der Zeitpunkt des Einschaltens liegt in den Aktordaten (übersteht
+        Neustarts).
+        """
+        d = self._daten
+        jetzt = dt_util.now()
+        for schluessel, ende in (("nacht_voll", self._nacht_ende_nach),
+                                 ("vollladen", lambda seit: seit + self.VOLLLADEN_MAX)):
+            merker = f"{schluessel}_seit"
+            if not self._regler(schluessel):
+                if d.pop(merker, None) is not None:
+                    self.brain.speichern()
+                continue
+            seit = dt_util.parse_datetime(d[merker]) if d.get(merker) else None
+            if seit is None:
+                d[merker] = jetzt.isoformat()
+                self.brain.speichern()
+                continue
+            if jetzt >= ende(dt_util.as_local(seit)):
+                _LOGGER.info("%s: %s abgelaufen, aus", self.last.kennung, schluessel)
+                d.pop(merker, None)
+                self.brain.regler_setzen(self.last, schluessel, False)
+
+    def _nacht_ende_nach(self, seit: datetime) -> datetime:
+        """Ende des ersten Nachtfensters nach ``seit`` (lokal)."""
+        t = _uhrzeit(self.last.daten.get("nacht_ende"), "05:00:00")
+        ende = seit.replace(hour=t.hour, minute=t.minute, second=t.second, microsecond=0)
+        return ende if ende > seit else ende + timedelta(days=1)
+
+    def _netzlimit_ampere(self, phasen: int | None) -> int | None:
+        """Höchster Ladestrom wegen des Netz-Limits (wallbox.ampere_netzlimit)."""
+        d = self.brain.entry.data
+        quelle = d.get(CONF_NETZ_BEZUG, NETZ_QUELLEN[CONF_NETZ_BEZUG])
+        if not quelle:
+            return None
+        z = self.hass.states.get(quelle)
+        return wb.ampere_netzlimit(float(d.get(CONF_NETZ_LIMIT, NETZ_LIMIT_STANDARD)),
+                                   zahl(z.state if z else None), self._wert("leistung"),
+                                   phasen)
+
+    def _ampere_mit_limit(self, ziel: int, phasen: int | None) -> int:
+        """Ladestrom auf das Netz-Limit begrenzen, nie unter 6 A (eine Pause
+        kommt erst mit der zweiten Wallbox – mit einem Auto ist das Limit
+        praktisch nicht erreichbar: 11 kW + Kochfeld + Haus ≈ 20 kW)."""
+        grenze = self._netzlimit_ampere(phasen)
+        if grenze is None or grenze >= ziel:
+            if self._limit_aktiv:
+                self._limit_aktiv = False
+                _LOGGER.info("%s: Netz-Limit wieder frei", self.last.kennung)
+            return ziel
+        if not self._limit_aktiv:
+            self._limit_aktiv = True
+            _LOGGER.warning("%s: Netz-Limit erreicht, Ladestrom %d -> %d A",
+                            self.last.kennung, ziel, max(wb.AMPERE_MIN, grenze))
+        return max(wb.AMPERE_MIN, grenze)
+
     async def _takt(self, _jetzt: Any) -> None:
-        if not self.brain.aktiv or self._lock.locked():
+        if not self.brain.aktiv:
+            return
+        # Ablaufzeiten unabhängig davon, ob gerade Befehle laufen
+        self._ablauf_pruefen()
+        if self._lock.locked():
             return
         e = self._eingang()
+        psm = self._wert("psm", text)
+        ist = 1 if psm == wb.EINPHASIG else (3 if psm == wb.DREIPHASIG else None)
         if not (e.modus == wb.AUTOMATIK and e.laedt and e.merker in wb.PV_MERKER):
             self._phase_seit = {1: None, 3: None}
+            # Netz-Pflichtladen/Vollladen laufen mit 16 A – auch hier das
+            # Netz-Limit einhalten (und danach wieder auf 16 A).
+            if e.modus == wb.AUTOMATIK and e.laedt:
+                ziel = self._ampere_mit_limit(wb.AMPERE_MAX, ist)
+                if ziel != self._wert("amp"):
+                    async with self._lock:
+                        await self._dienst("number", "set_value", self.last.daten["amp"],
+                                           value=ziel)
             return
         ev = (self.brain.ergebnis.ev.get(self.last.kennung)
               if self.brain.ergebnis else None)
-        psm = self._wert("psm", text)
-        ist = 1 if psm == wb.EINPHASIG else (3 if psm == wb.DREIPHASIG else None)
         async with self._lock:
             if await self._phasen(ev, ist):
                 return
-            ziel = wb.ziel_ampere(ev.budget if ev else None, ist)
+            ziel = self._ampere_mit_limit(wb.ziel_ampere(ev.budget if ev else None, ist), ist)
             if ziel != self._wert("amp"):
                 await self._dienst("number", "set_value", self.last.daten["amp"], value=ziel)
 

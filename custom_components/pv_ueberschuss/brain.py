@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.8.0
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -35,6 +35,11 @@ Changelog:
                        Uhr startet, wenn HA fertig gestartet ist, dann
                        noch KARENZ_S warten (siehe ANLAUF). Entschieden wird
                        weiter sofort in die sichere Richtung.
+    0.9.0  2026-12-14  Lernende Einschaltschwelle (siehe LEISTUNG LERNEN):
+                       Proben je Zyklus, Schwelle und Reservierung an die
+                       Zuteilung, Proben im Speicher (aktordaten).
+                       Dynamischer MinSOC: Tagesbilanz -> Global.minsoc_dyn_
+                       frei, Hauptschalter global_werte["minsoc_dynamisch"].
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -72,6 +77,21 @@ ANLAUF (seit 0.8.0)
     Die ENTSCHEIDUNG ändert sich dadurch nicht: Ein fehlender Wert geht
     vom ersten Zyklus an in die sichere Richtung (logik.py). Der
     Diagnose-Sensor zeigt weiter den echten Stand.
+
+LEISTUNG LERNEN (seit 0.9.0, lastlernen.py)
+    Lasttypen mit ``lernt`` (Pool, Pool-WP, Klima, Entfeuchter) haben
+    keinen Regler "Einschalten ab" mehr. Je Zyklus:
+    * Probe nehmen, wenn die Last im Modus Automatik vom Brain freigegeben
+      ist, die Anlaufzeit des Typs vorbei ist, der Leistungssensor frisch
+      ist und keine andere Last mit DEMSELBEN Sensor gerade läuft
+      (Ankleide + Bad an einem Shelly). Höchstens eine Probe je 30 s –
+      der Brain rechnet auch bei jeder Änderung des Überschusses.
+    * Klimas lernen je Betriebsart (Kühlen/Heizen ziehen verschieden).
+    * Schwelle = gelernte Leistung + 10 %, bis genug gelernt ist:
+      eingetragene Leistung + 10 %. Dieselbe Leistung reserviert die
+      Zuteilung beim Einschalten (statt der Nennleistung).
+    Proben liegen in aktordaten[<subentry>]["leistung_proben"]; geschrieben
+    wird höchstens alle 10 Minuten (und beim Beenden), nicht je Probe.
 
 ZYKLUS SYNCHRON
     Ein Zyklus läuft als @callback ohne await durch. Dadurch können sich
@@ -126,6 +146,7 @@ from .const import (
     TAKT_S,
 )
 from .eingaben import Haltewert, Lesung, schalter, text, zahl
+from .lastlernen import PROBE_ABSTAND_S, Lerner, schwelle
 from .lasttypen import (
     BETRIEBSARTEN,
     LASTTYPEN,
@@ -229,6 +250,13 @@ class Brain:
         self._abmelden: list[CALLBACK_TYPE] = []
         # Tagesbilanz: wird der Hausakku heute noch voll? (nur Anzeige)
         self.bilanz = Tagesbilanz(hass, self)
+        # Leistung lernen (LEISTUNG LERNEN): seit wann frei in Automatik,
+        # letzte Probe, Stand für die Sensoren {kennung: (gelernt, schwelle)}
+        self._an_seit: dict[str, float] = {}
+        self._probe_zuletzt: dict[str, float] = {}
+        self.lernstand: dict[str, tuple[float | None, float]] = {}
+        self._lern_offen = False
+        self._lern_gespeichert = 0.0
 
     def _aktor_waehlen(self, last: Last) -> Aktor:
         """Aktor laut Lasttyp – mit Übergang für umgestellte Typen.
@@ -256,6 +284,9 @@ class Brain:
 
         for last in self.lasten:
             sid = last.subentry_id
+            if last.typ.lernt:
+                # Seit 0.9.0 kein Regler mehr (gelernt), alten Wert entfernen
+                regler.get(sid, {}).pop("einschalten_ab", None)
             if raenge.get(sid) is None:
                 raenge[sid] = self._helfer_zahl(last.daten.get("prio"))
             if alle_regler(last.typ):
@@ -348,6 +379,16 @@ class Brain:
     def hat_klima(self) -> bool:
         return any(last.typ.aktor == "klima" for last in self.lasten)
 
+    @property
+    def minsoc_dynamisch(self) -> bool:
+        """Hauptschalter "MinSOC dynamisch" (Standard an)."""
+        return bool(self.global_werte.get("minsoc_dynamisch", True))
+
+    @property
+    def minsoc_dyn_frei(self) -> bool:
+        """MinSOC-Gate offen, weil der Akku laut Bilanz trotzdem voll wird."""
+        return self.minsoc_dynamisch and self.bilanz.minsoc_frei
+
     def klima_betriebsart(self) -> str | None:
         return self.global_werte.get("klima_betriebsart")
 
@@ -415,6 +456,9 @@ class Brain:
 
     @callback
     def async_stop(self) -> None:
+        if self._lern_offen:
+            self._lern_offen = False
+            self.speichern()
         while self._abmelden:
             self._abmelden.pop()()
         # Aktoren lassen ihr Gerät, wie es ist (entschieden 04.12.2026):
@@ -479,6 +523,7 @@ class Brain:
             engage_confirm=regler(CONF_ENGAGE_CONFIRM),
             einspeise_minsoc_frei=regler(CONF_EINSPEISE_FREI),
             greedy=bool(regler(CONF_GREEDY, schalter)),
+            minsoc_dyn_frei=self.minsoc_dyn_frei,
             jetzt=jetzt,
             uhrzeit=jetzt_lokal.strftime("%H:%M"),
         )
@@ -522,6 +567,9 @@ class Brain:
 
         modus = wert("modus", "modus", text)
         ein, aus = wert("einschalten_ab", "ein"), wert("abwerfen_ab", "aus")
+        reserve_w = None
+        if last.typ.lernt:
+            ein, reserve_w = self._lernen(last, frei_ist, modus, leistung, jetzt)
         # Wirksames MinSOC vom Aktor (Wallbox: Gate abgesenkt an sonnigen
         # Spättagen), sonst Regler bzw. Helfer.
         minsoc = getattr(aktor, "minsoc_wirksam", None)
@@ -545,7 +593,55 @@ class Brain:
             steckt=lies("steckt", schalter).wert,
             lademerker=lademerker,
             speicher_offset=lies("speicher_offset").wert,
+            reserve_w=reserve_w,
         )
+
+    # -- Leistung lernen (LEISTUNG LERNEN) --------------------------------------
+
+    def _lern_schluessel(self, last: Last) -> str:
+        """Klimas je Betriebsart, alle anderen ein Wert."""
+        if last.typ.aktor != "klima":
+            return "betrieb"
+        if last.daten.get("nur_kuehlen"):
+            return "cool"
+        return BETRIEBSARTEN.get(self.klima_betriebsart() or "", "cool")
+
+    def _sensor_geteilt_laeuft(self, last: Last) -> bool:
+        """Läuft eine ANDERE Last mit demselben Leistungssensor?"""
+        sensor = last.daten.get("leistung")
+        return any(
+            andere is not last and andere.daten.get("leistung") == sensor
+            and bool(self.aktoren[andere.kennung].frei_ist)
+            for andere in self.lasten)
+
+    def _lernen(self, last: Last, frei_ist: bool, modus: str | None,
+                leistung: Lesung, jetzt: float) -> tuple[float, float]:
+        """(Einschalten ab, Reservierung in W) einer lernenden Last; nimmt
+        dabei eine Probe, wenn alle Bedingungen erfüllt sind."""
+        k = last.kennung
+        nominal = float(last.daten.get("nominal_w") or 0)
+        proben = self.aktordaten.setdefault(last.subentry_id, {}).setdefault(
+            "leistung_proben", {})
+        lerner = Lerner(proben)
+        schluessel = self._lern_schluessel(last)
+        if frei_ist and modus == "Automatik":
+            seit = self._an_seit.setdefault(k, jetzt)
+            if (last.daten.get("leistung") and leistung.wert is not None
+                    and not leistung.ueberbrueckt
+                    and jetzt - seit >= last.typ.anlauf_s
+                    and jetzt - self._probe_zuletzt.get(k, -1e12) >= PROBE_ABSTAND_S
+                    and not self._sensor_geteilt_laeuft(last)):
+                self._probe_zuletzt[k] = jetzt
+                bezug = lerner.gelernt(schluessel) or nominal
+                if lerner.probe(schluessel, leistung.wert, bezug):
+                    self._lern_offen = True
+        else:
+            self._an_seit.pop(k, None)
+        gelernt = lerner.gelernt(schluessel)
+        leistung_w = gelernt if gelernt is not None else nominal
+        ein = schwelle(leistung_w)
+        self.lernstand[k] = (gelernt, ein)
+        return ein, leistung_w
 
     # -- Zyklus -----------------------------------------------------------------
 
@@ -560,6 +656,11 @@ class Brain:
         fehlend = [f"Quelle {n}" for n in ergebnis.fehlend] + fehlend
 
         self.ergebnis = ergebnis
+        # Gelernte Proben gebündelt speichern (höchstens alle 10 min)
+        if self._lern_offen and jetzt - self._lern_gespeichert >= 600:
+            self._lern_offen = False
+            self._lern_gespeichert = jetzt
+            self.speichern()
         self.stand = dt_util.now().strftime("%H:%M:%S")
         self.fehlend = fehlend
         self._fehlend_melden(fehlend)

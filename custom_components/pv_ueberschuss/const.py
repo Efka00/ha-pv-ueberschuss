@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -12,6 +12,8 @@ Changelog:
     0.4.1  2026-12-05  Startwerte der SOC-Schätzung (Puffer, Schätzfehler).
     0.5.0  2026-12-10  Tagesbilanz: Quellen Grundverbrauch und PV-Ist,
                        Akku-Kapazität.
+    0.6.0  2026-12-14  Netz-Limit: Quelle Netzbezug am Zähler und Limit in W
+                       (Hauptsicherung 3×35 A, nur die Wallboxen drosseln).
 """
 
 from __future__ import annotations
@@ -82,8 +84,16 @@ BILANZ_QUELLEN: dict[str, str] = {
 CONF_AKKU_KAPAZITAET = "akku_kapazitaet"
 AKKU_KAPAZITAET_STANDARD = 12.8
 
+# Netz-Limit (seit 0.6.0): Bezug AM ZÄHLER (KSEM), nicht der Bezug des
+# Wechselrichters (sensor.plenticore_bezug zeigt auch ohne Netzbezug Werte).
+# Leer = kein Limit. Limit: 3×35 A ≈ 24 kW minus Puffer.
+CONF_NETZ_BEZUG = "netz_bezug"
+NETZ_QUELLEN: dict[str, str] = {CONF_NETZ_BEZUG: "sensor.ksem_active_power_from_grid"}
+CONF_NETZ_LIMIT = "netz_limit"
+NETZ_LIMIT_STANDARD = 22000
+
 # Alle optionalen Entity-Quellen des Hauptentry (Formular, Speichern)
-OPTIONALE_QUELLEN: dict[str, str] = {**PROGNOSE_STANDARD, **BILANZ_QUELLEN}
+OPTIONALE_QUELLEN: dict[str, str] = {**PROGNOSE_STANDARD, **BILANZ_QUELLEN, **NETZ_QUELLEN}
 
 # ---- Hauptentry: globale Regler -------------------------------------------
 #

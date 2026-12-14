@@ -1,6 +1,6 @@
 """Diagnose: fehlen Eingänge?
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  binary_sensor.brain_eingaenge_fehlen.
@@ -12,6 +12,7 @@ Changelog:
                        geschaetzt).
     0.5.0  2026-12-12  Wallbox: Einstecken nötig (Erinnerung, wenn das Auto
                        nicht steckt, die nächste Nacht aber laden würde).
+    0.6.0  2026-12-14  Hauptgerät: MinSOC dynamisch frei (Tagesbilanz).
 
 WARUM
     Im Altsystem fiel ein fehlender Eingang nirgends auf – der Default griff
@@ -42,7 +43,7 @@ from .lasttypen import HAUPT_IDS
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
-    async_add_entities(nur_freie(hass, [EingaengeFehlen(brain)]))
+    async_add_entities(nur_freie(hass, [EingaengeFehlen(brain), MinsocDynFrei(brain)]))
     for last in brain.lasten:
         if last.typ.quota:
             async_add_entities(nur_freie(hass, [QuotaFallback(brain, last)]),
@@ -129,3 +130,18 @@ class EinsteckenNoetig(LastEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         return getattr(self.brain.aktoren[self.last.kennung], "einstecken_noetig", None)
+
+
+class MinsocDynFrei(BrainEntity, BinarySensorEntity):
+    """An = Lasten dürfen gerade unter ihrem MinSOC laufen: Der Akku wird
+    laut Tagesbilanz bis PV-Ende trotzdem voll (prognose.minsoc_frei)."""
+
+    _attr_icon = "mdi:battery-check-outline"
+
+    def __init__(self, brain: Brain) -> None:
+        super().__init__(brain, "minsoc_dyn_frei", HAUPT_IDS["minsoc_dyn_frei"])
+
+    @property
+    def is_on(self) -> bool:
+        return self.brain.minsoc_dyn_frei
+

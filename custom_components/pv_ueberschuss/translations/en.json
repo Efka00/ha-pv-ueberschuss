@@ -23,6 +23,8 @@
           "greedy_verdraengung": "Greedy displacement",
           "verbrauch": "Base consumption",
           "pv_ist": "PV production now",
+          "netz_bezug": "Grid import at the meter",
+          "netz_limit": "Grid limit",
           "akku_kapazitaet": "Home battery usable",
           "prognose_heute": "PV forecast today (roof)",
           "prognose_morgen": "PV forecast tomorrow (roof)",
@@ -36,6 +38,8 @@
           "tagesmax": "If missing, nothing is blocked (fail-open).",
           "verbrauch": "House consumption in W without the brain's loads. Used to learn the hourly profile.",
           "pv_ist": "Current power of all modules in W, used to calibrate the forecast.",
+          "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
+          "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
           "akku_kapazitaet": "Usable capacity in kWh.",
           "prognose_heute": "Solcast daily total with hourly values (detailedHourly).",
           "prognose_morgen": "Same for tomorrow.",
@@ -85,6 +89,8 @@
           "greedy_verdraengung": "Greedy displacement",
           "verbrauch": "Base consumption",
           "pv_ist": "PV production now",
+          "netz_bezug": "Grid import at the meter",
+          "netz_limit": "Grid limit",
           "akku_kapazitaet": "Home battery usable",
           "prognose_heute": "PV forecast today (roof)",
           "prognose_morgen": "PV forecast tomorrow (roof)",
@@ -98,6 +104,8 @@
           "tagesmax": "If missing, nothing is blocked (fail-open).",
           "verbrauch": "House consumption in W without the brain's loads. Used to learn the hourly profile.",
           "pv_ist": "Current power of all modules in W, used to calibrate the forecast.",
+          "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
+          "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
           "akku_kapazitaet": "Usable capacity in kWh.",
           "prognose_heute": "Solcast daily total with hourly values (detailedHourly).",
           "prognose_morgen": "Same for tomorrow.",
@@ -601,6 +609,18 @@
       },
       "ladebedarf": {
         "name": "Energy to target"
+      },
+      "leistung_gelernt": {
+        "name": "Learned power"
+      },
+      "minsoc_budget": {
+        "name": "Budget below min SOC"
+      },
+      "minsoc_reserve": {
+        "name": "Dynamic min SOC reserve"
+      },
+      "einschalten_ab": {
+        "name": "Switch on from"
       }
     },
     "switch": {
@@ -612,6 +632,9 @@
       },
       "boost_morgen": {
         "name": "Boost until morning"
+      },
+      "minsoc_dynamisch": {
+        "name": "Dynamic min SOC"
       },
       "vollladen": {
         "name": "Charge to full"
@@ -714,6 +737,9 @@
       },
       "einstecken": {
         "name": "Plug in needed"
+      },
+      "minsoc_dyn_frei": {
+        "name": "Dynamic min SOC open"
       }
     }
   },
@@ -721,6 +747,10 @@
     "eingaenge_fehlen": {
       "title": "PV brain: inputs missing",
       "description": "These inputs have had no valid value for more than 60 s: {liste}. The brain falls back to the safe side."
+    },
+    "plan_veraltet": {
+      "title": "{last}: charging plan without calendar",
+      "description": "The calendar {kalender} has not been readable for more than 24 hours. The wallbox plans on the safe side until it is readable again."
     },
     "id_belegt": {
       "title": "Entity ID {entity_id} is taken",

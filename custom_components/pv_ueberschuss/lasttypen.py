@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.6.3
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -44,6 +44,12 @@ Changelog:
                        Ladebedarf, SOC geschätzt.
     0.6.2  2026-12-10  Sensoren der Tagesbilanz am Hauptgerät (HAUPT_IDS).
     0.6.3  2026-12-12  Wallbox: binary_sensor Einstecken nötig.
+    0.7.0  2026-12-14  Lernende Einschaltschwelle (lastlernen.py): Pool,
+                       Pool-WP, Klima und Entfeuchter haben keinen Regler
+                       "Einschalten ab" mehr, sondern die Sensoren "Leistung
+                       gelernt" und "Einschalten ab". Anlaufzeit je Typ.
+                       Hauptgerät: MinSOC dynamisch (Schalter, Budget,
+                       Reserve, Freigabe).
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -332,6 +338,11 @@ WALLBOX_ZUSATZ: tuple[Regler, ...] = (
 
 # Boost der Pool-Wärmepumpe: heizt unabhängig von Modus und Freigabe bis
 # zur Endzeit (Flow), dann schaltet er sich selbst aus.
+# Lernende Lasten (seit 0.7.0): "Einschalten ab" ist kein Regler mehr,
+# sondern gelernte Leistung + 10 % (lastlernen.py). Abwerfen ab bleibt.
+LERN_REGLER: tuple[Regler, ...] = tuple(
+    r for r in EIGENE_REGLER if r.schluessel != "einschalten_ab")
+
 BOOST_REGLER: tuple[Regler, ...] = (
     Regler("boost_abend", REGLER_SCHALTER, "", False),
     Regler("boost_morgen", REGLER_SCHALTER, "", False),
@@ -360,6 +371,11 @@ class LastTyp:
     zusatz_regler: tuple[Regler, ...] = ()
     # Filtrations-Quota mit Sensoren (Pool-Pumpe)
     quota: bool = False
+    # Leistung lernen, Einschaltschwelle daraus (lastlernen.py, seit 0.7.0)
+    lernt: bool = False
+    # So lange nach dem Einschalten wird nicht gelernt (Anlaufspitze,
+    # Kompressor der Klima zieht erst nach einigen Minuten).
+    anlauf_s: float = 60
 
 
 # ---- Zusätzliche Felder der Wallbox ---------------------------------------
@@ -432,16 +448,16 @@ LASTTYPEN: dict[str, LastTyp] = {
             POOL_PUMPE + GEMEINSAM,
             {"nominal_w": 200, "min_laufzeit": 10, "einschalten_ab": 200,
              "abwerfen_ab": 200, "minsoc": 30},
-            aktor="pool_pumpe", eigene_regler=EIGENE_REGLER, geraet_feld="schalter",
-            quota=True,
+            aktor="pool_pumpe", eigene_regler=LERN_REGLER, geraet_feld="schalter",
+            quota=True, lernt=True, anlauf_s=60,
         ),
         LastTyp(
             "pool_waermepumpe",
             POOL_WP + GEMEINSAM,
             {"nominal_w": 1400, "min_laufzeit": 30, "min_pause": 10,
              "einschalten_ab": 1400, "abwerfen_ab": 450, "minsoc": 48},
-            aktor="waermepumpe", eigene_regler=EIGENE_REGLER, geraet_feld="schalter",
-            zusatz_regler=BOOST_REGLER,
+            aktor="waermepumpe", eigene_regler=LERN_REGLER, geraet_feld="schalter",
+            zusatz_regler=BOOST_REGLER, lernt=True, anlauf_s=120,
         ),
         LastTyp(
             "klima",
@@ -449,14 +465,16 @@ LASTTYPEN: dict[str, LastTyp] = {
             {"nominal_w": 500, "min_laufzeit": 10, "einschalten_ab": 600,
              "abwerfen_ab": 450, "minsoc": 60, "startzeit": "08:00:00",
              "min_tagesmax": 23},
-            aktor="klima", eigene_regler=EIGENE_REGLER, geraet_feld="klima",
+            aktor="klima", eigene_regler=LERN_REGLER, geraet_feld="klima",
+            lernt=True, anlauf_s=600,
         ),
         LastTyp(
             "entfeuchter",
             SCHALTER + GEMEINSAM,
             {"nominal_w": 300, "einschalten_ab": 350, "abwerfen_ab": 200,
              "minsoc": 80},
-            aktor="schalter", eigene_regler=EIGENE_REGLER, geraet_feld="schalter",
+            aktor="schalter", eigene_regler=LERN_REGLER, geraet_feld="schalter",
+            lernt=True, anlauf_s=60,
         ),
         LastTyp(
             "wallbox",
@@ -568,7 +586,11 @@ HAUPT_IDS: dict[str, str] = {
     **{s: f"sensor.brain_{s}" for s in (
         "spielraum_heute", "pv_rest_heute", "verbrauch_bis_pv_ende", "akku_fehlt",
         "akku_voll_um", "pv_prognose_morgen", "pv_vertrauen", "pv_verfahren",
-        "pv_fehler", "verbrauch_gelernt", "pv_kalibriertage")},
+        "pv_fehler", "verbrauch_gelernt", "pv_kalibriertage",
+        # Dynamischer MinSOC (seit 0.7.0)
+        "minsoc_budget", "minsoc_reserve")},
+    "minsoc_dynamisch": "switch.brain_minsoc_dynamisch",
+    "minsoc_dyn_frei": "binary_sensor.brain_minsoc_dynamisch_frei",
 }
 
 # ALTLAST (Phase 1): Das EV-Budget hieß im Altsystem sensor.brain_ev_budget,
@@ -602,6 +624,9 @@ def entity_ids(kennung: str, typ: LastTyp) -> dict[str, str]:
         ids["spaetschicht"] = f"binary_sensor.brain_{kennung}_spaetschicht"
         ids["soc_geschaetzt"] = f"binary_sensor.brain_{kennung}_soc_geschaetzt"
         ids["einstecken"] = f"binary_sensor.brain_{kennung}_einstecken"
+    if typ.lernt:
+        ids["leistung_gelernt"] = f"sensor.brain_{kennung}_leistung_gelernt"
+        ids["einschalten_ab"] = f"sensor.brain_{kennung}_einschalten_ab"
     if typ.quota:
         ids["laufzeit_heute"] = f"sensor.brain_{kennung}_laufzeit_heute"
         ids["quota_soll"] = f"sensor.brain_{kennung}_quota_soll"

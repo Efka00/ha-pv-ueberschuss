@@ -87,7 +87,10 @@ class Phase2(unittest.TestCase):
     def test_entfeuchter_ids(self):
         ids = T.entity_ids("luftentfeuchter", T.LASTTYPEN["entfeuchter"])
         self.assertEqual(ids["modus"], "select.brain_luftentfeuchter_modus")
-        self.assertEqual(ids["einschalten_ab"], "number.brain_luftentfeuchter_einschalten_ab")
+        # Seit 0.13.0 gelernt: Sensor statt Regler
+        self.assertEqual(ids["einschalten_ab"], "sensor.brain_luftentfeuchter_einschalten_ab")
+        self.assertEqual(ids["leistung_gelernt"],
+                         "sensor.brain_luftentfeuchter_leistung_gelernt")
         self.assertEqual(ids["abwerfen_ab"], "number.brain_luftentfeuchter_abwerfen_ab")
         self.assertEqual(ids["minsoc"], "number.brain_luftentfeuchter_minsoc")
 

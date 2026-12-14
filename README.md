@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.12.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 0.13.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -19,6 +19,9 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > gelernt (nach dem Vorbild der lernenden Prognose von Akkudoktor-EOS).
 > Seit 0.12.0 meldet die Wallbox „Einstecken nötig“, wenn das Auto nicht
 > steckt, die nächste Nacht aber laden würde (Erinnerung per Automation).
+> Seit 0.13.0 lernt jede Last ihre Leistung (Einschalten ab = gelernt + 10 %),
+> der MinSOC gibt nach, wenn der Akku laut Bilanz trotzdem voll wird, die
+> Wallbox hält das Netz-Limit ein, und Octopus-Nacht/Vollladen laufen ab.
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau

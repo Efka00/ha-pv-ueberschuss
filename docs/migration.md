@@ -449,3 +449,41 @@ Anlass: In der Nacht 11./12.12.2026 stand der Plan auf 70 %, das Auto hatte
   60 s) als Warnung, und nur einmal je Störung.
 
 Keine Migration nötig.
+
+## Nachtrag 0.13.0: Lernen, dynamischer MinSOC, Netz-Limit, Ablaufzeiten
+
+**Lernende Einschaltschwelle** (Pool, Pool-WP, Klimas, Entfeuchter; nicht die
+Wallbox)
+* Der Regler `number.brain_<last>_einschalten_ab` entfällt und wird aus der
+  Registry entfernt. Neu je Last: `sensor.brain_<last>_leistung_gelernt` und
+  `sensor.brain_<last>_einschalten_ab` (gelernt + 10 %; bis genug gelernt
+  ist: eingetragene Leistung + 10 %). **Dashboards anpassen.**
+* Gelernt wird nur in Automatik, nach der Anlaufzeit (Klima 10 min, Pool-WP
+  2 min, sonst 1 min), oberhalb eines Drittels der Leistung (kein Leerlauf),
+  bei geteiltem Sensor nur, wenn die Last allein läuft. Klimas je
+  Betriebsart. Wert: 80-%-Quantil der letzten ~6 h Betrieb, ab 30 min.
+* Die gelernte Leistung reserviert die Zuteilung auch beim Einschalten.
+
+**Dynamischer MinSOC**
+* Neu: `switch.brain_minsoc_dynamisch` (Standard an),
+  `binary_sensor.brain_minsoc_dynamisch_frei`, `sensor.brain_minsoc_budget`,
+  `sensor.brain_minsoc_reserve`.
+* Unter dem MinSOC darf eine Last laufen, wenn der Spielraum der
+  Tagesbilanz über der Reserve liegt (gelernter Prognosefehler × Stunden bis
+  PV-Ende, mindestens 1 kWh); gesperrt wird erst unter der halben Reserve.
+  Gilt auch fürs PV-Laden der Wallbox; das Budget sinkt mit dem, was die
+  Lasten nehmen.
+
+**Netz-Limit**
+* Neu unter „Anlage einstellen“: „Netzbezug am Zähler“ (Standard
+  `sensor.ksem_active_power_from_grid`) und „Netz-Limit“ (Standard 22000 W,
+  3×35 A mit Puffer). Gilt ohne Neu-Einstellen mit diesen Standardwerten.
+* Nur die Wallbox wird gedrosselt, im 20-s-Takt, auch beim Netz-Pflichtladen;
+  nie unter 6 A. Gemessen wird die Summe, nicht je Phase.
+
+**Ablaufzeiten**
+* Octopus-Nacht gilt für eine Nacht (aus nach dem Nachtfenster, 05:00).
+* Vollladen endet spätestens nach 24 h.
+* Kalender länger als 24 h nicht lesbar: Nachtziel mindestens „SRB max“,
+  kein Speicher-Support, kein abgesenktes Gate, Reparatur-Meldung.
+

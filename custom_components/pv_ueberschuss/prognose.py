@@ -1,6 +1,6 @@
 """Tagesbilanz: Wird der Hausakku heute noch voll? – rein, ohne HA.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung (Idee aus Akkudoktor-EOS, entschieden
@@ -11,6 +11,9 @@ Changelog:
                        Vorlaufzeit statt eines Tagesfaktors gegen den
                        Morgenwert – der wertete nachmittags doppelt ab).
                        bilanz() bekommt die PV schon korrigiert.
+    0.3.0  2026-12-14  Dynamischer MinSOC: reserve() und minsoc_frei() (siehe
+                       DYNAMISCHER MINSOC). Die Bilanz wirkt jetzt auf die
+                       Zuteilung.
 
 DIE FRAGE
     Ein fester MinSOC (Wallbox 70 %, Entfeuchter 80 %) ist ein Ersatz für
@@ -43,6 +46,25 @@ FEHLWERTE
     Fehlt eine Zutat (Prognose, Akku-SOC, Verbrauchsprofil), gibt es keinen
     Spielraum (None) – nie eine geschätzte Zahl, auf die später eine
     Entscheidung baut.
+
+DYNAMISCHER MINSOC (seit 0.3.0, entschieden 14.12.2026)
+    Liegt der Hausakku unter dem MinSOC einer Last, darf sie trotzdem
+    einschalten, wenn der Spielraum über einer Reserve liegt: Der Akku wird
+    bis PV-Ende auch dann voll. Gilt für alle Lasten, auch die Wallbox.
+
+    Reserve = gelernter Prognosefehler (kWh je Stunde, pvlernen.py) × Stunden
+    bis PV-Ende, mindestens RESERVE_MIN_KWH. Solange der Fehler nicht gelernt
+    ist: RESERVE_OHNE_FEHLER des PV-Rests. Wieder gesperrt wird erst, wenn der
+    Spielraum unter die Hälfte der Reserve fällt (kein Pendeln).
+
+    WARUM DAS AUTO DEM AKKU NICHT ALLES NIMMT (Frage Martin 14.12.2026)
+    Der Spielraum wird jede Minute neu gerechnet. Lädt das Auto, sinkt der
+    PV-Rest, während der Akku nicht voller wird – der Spielraum sinkt genau
+    um das, was ins Auto ging. Ist das Budget (Spielraum − Reserve) weg,
+    schließt das Gate wieder; der Rest geht in den Akku. Doppelt gezählt
+    wird nichts, weil der gelernte Verbrauch die Lasten des Brains nicht
+    enthält (sensor.hausleistung_basis).
+
 """
 
 from __future__ import annotations
@@ -200,3 +222,27 @@ def _voll_um(pv: list[tuple[int, float]], last: list[tuple[int, float]],
             return start + dauer * (fehlt / netto)
         fehlt -= netto
     return None
+
+
+# ---- Dynamischer MinSOC (seit 0.3.0) ------------------------------------------
+
+RESERVE_MIN_KWH = 1.0
+RESERVE_OHNE_FEHLER = 0.3      # Anteil des PV-Rests, solange kein Fehler gelernt ist
+
+
+def reserve(fehler_kwh_h: float | None, pv_rest: float | None,
+            pv_ende: datetime | None, jetzt: datetime) -> float:
+    """Sicherheitsabstand in kWh (siehe DYNAMISCHER MINSOC)."""
+    if fehler_kwh_h is None:
+        return max(RESERVE_MIN_KWH, RESERVE_OHNE_FEHLER * (pv_rest or 0.0))
+    stunden = 0.0 if pv_ende is None else max(0.0, (pv_ende - jetzt).total_seconds() / 3600)
+    return max(RESERVE_MIN_KWH, fehler_kwh_h * stunden)
+
+
+def minsoc_frei(spielraum: float | None, reserve_kwh: float, war_frei: bool) -> bool:
+    """Darf eine Last unter ihrem MinSOC einschalten bzw. weiterlaufen?
+    Öffnen ab der Reserve, schließen erst unter der halben Reserve."""
+    if spielraum is None:
+        return False
+    return spielraum >= (reserve_kwh / 2 if war_frei else reserve_kwh)
+

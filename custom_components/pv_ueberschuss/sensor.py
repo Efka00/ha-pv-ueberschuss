@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.8.0
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -24,6 +24,9 @@ Changelog:
     0.8.0  2026-12-10  Lernende PV-Korrektur: Faktor nächste Stunde,
                        Verfahren, Prognosefehler, PV-Prognose morgen
                        (korrigiert), Tage mit Ist.
+    0.9.0  2026-12-14  Lernende Lasten: Leistung gelernt, Einschalten ab
+                       (lastlernen.py; ersetzen den Regler "Einschalten ab").
+                       Hauptgerät: Budget und Reserve des dynamischen MinSOC.
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -88,6 +91,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                          VorschauAmpereSensor(brain, last)]
         if last.typ.quota:
             entities += [LaufzeitSensor(brain, last), QuotaSollSensor(brain, last)]
+        if last.typ.lernt:
+            entities += [LeistungGelerntSensor(brain, last), EinschaltenAbSensor(brain, last)]
         if last.typ.aktor == "wallbox":
             entities += [LademerkerSensor(brain, last),
                          SchichtSensor(brain, last, "schicht_heute"),
@@ -496,6 +501,12 @@ BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
      "h", None, EntityCategory.DIAGNOSTIC, "mdi:school"),
     ("pv_kalibriertage", lambda b: b.bilanz.archiv.tage_mit_ist,
      "d", None, EntityCategory.DIAGNOSTIC, "mdi:calendar-check"),
+    # Dynamischer MinSOC (prognose.py): was Lasten heute noch unter MinSOC
+    # nehmen dürfen, und der Sicherheitsabstand dafür
+    ("minsoc_budget", lambda b: _kwh(b.bilanz.budget),
+     UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:battery-plus-variant"),
+    ("minsoc_reserve", lambda b: _kwh(b.bilanz.reserve),
+     UnitOfEnergy.KILO_WATT_HOUR, None, EntityCategory.DIAGNOSTIC, "mdi:shield-half-full"),
 )
 
 
@@ -519,3 +530,41 @@ class BilanzSensor(BrainEntity, SensorEntity):
         wert = self._wert(self.brain)
         # "and"-Kette liefert bei fehlendem Ergebnis None statt False
         return None if wert is False else wert
+
+
+# ---- Lernende Lasten (lastlernen.py) -----------------------------------------
+
+class _LernSensor(LastEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+
+class LeistungGelerntSensor(_LernSensor):
+    """Gelernte Leistung im Betrieb (80-%-Quantil). Unbekannt, solange noch
+    zu wenig gelernt ist – dann gilt die eingetragene Leistung."""
+
+    _attr_icon = "mdi:school-outline"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "leistung_gelernt")
+
+    @property
+    def native_value(self) -> float | None:
+        stand = self.brain.lernstand.get(self.last.kennung)
+        return None if stand is None else stand[0]
+
+
+class EinschaltenAbSensor(_LernSensor):
+    """Einschaltschwelle = gelernte (sonst eingetragene) Leistung + 10 %."""
+
+    _attr_icon = "mdi:transmission-tower-import"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "einschalten_ab")
+
+    @property
+    def native_value(self) -> float | None:
+        stand = self.brain.lernstand.get(self.last.kennung)
+        return None if stand is None else stand[1]
+

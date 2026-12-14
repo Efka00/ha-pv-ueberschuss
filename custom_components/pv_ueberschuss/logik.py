@@ -1,6 +1,6 @@
 """Zuteilungslogik (Allokator) – rein, ohne Home Assistant.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Platzhalter.
@@ -18,6 +18,11 @@ Changelog:
                        Anlass: Nacht 05./06.12., Netzladung des Hausakkus
                        (3 kW) erschien in pv_reserve_total als 2700 W
                        Überschuss, die Wallbox startete viermal PV-Laden.
+    0.3.1  2026-12-14  Reservierung beim Einschalten = LastWerte.reserve_w
+                       (gelernte Leistung, lastlernen.py), sonst Nennleistung.
+    0.4.0  2026-12-14  Dynamischer MinSOC: Global.minsoc_dyn_frei hebt das
+                       MinSOC-Gate auf wie die Einspeisung – der Akku wird
+                       laut Tagesbilanz trotzdem voll (prognose.py).
                        Gab es schon im Altsystem. Idee Martin: was aus dem
                        Netz kommt, ist kein Überschuss.
 
@@ -126,6 +131,9 @@ class LastWerte:
     steckt: bool | None = None
     lademerker: str | None = None
     speicher_offset: float | None = None
+    # Reservierung beim Einschalten (gelernte Leistung, lastlernen.py);
+    # None = Nennleistung aus dem Subentry
+    reserve_w: float | None = None
 
 
 @dataclass(frozen=True)
@@ -148,6 +156,8 @@ class Global:
     engage_confirm: float = 60.0
     einspeise_minsoc_frei: float = 300.0
     greedy: bool = True
+    # Tagesbilanz: Akku wird trotz Last bis PV-Ende voll (prognose.minsoc_frei)
+    minsoc_dyn_frei: bool = False
     jetzt: float = 0.0              # monotone Sekunden
     uhrzeit: str = "12:00"          # "HH:MM"
 
@@ -265,6 +275,8 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
     # MinSOC-Bypass: wird wirklich eingespeist, darf eine Last trotz
     # SOC < MinSOC laufen – sie frisst Export statt den Akku zu leeren.
     einspeise_frei = export > g.einspeise_minsoc_frei
+    # MinSOC-Gate offen: Einspeisung ODER Bilanz sagt "wird trotzdem voll"
+    minsoc_offen = einspeise_frei or g.minsoc_dyn_frei
 
     def w(last: LastKonfig) -> LastWerte:
         return werte[last.kennung]
@@ -383,7 +395,7 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
             # Läuft. Rückweg zum MinSOC-Bypass (v1.9): SOC unter MinSOC und
             # keine ausreichende Einspeisung -> nach Ride-through raus.
             # Jede Ausnahme braucht einen Rückweg.
-            if soc < minsoc and not einspeise_frei:
+            if soc < minsoc and not minsoc_offen:
                 t0 = prev_bypass_t0 if prev_bypass_t0 is not None else jetzt
                 z.bypass_since[k] = t0
                 held = jetzt - t0
@@ -400,7 +412,7 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
         elif bezug_fehlt:
             # Fehlwert-Politik: ohne Bezug kein Abwurfsignal -> nichts Neues.
             ok, gr = False, "Bezug fehlt - kein Einschalten"
-        elif soc < minsoc and not einspeise_frei:  # type: ignore[operator]
+        elif soc < minsoc and not minsoc_offen:  # type: ignore[operator]
             ok, gr = False, "SOC %.0f%% < MinSOC %.0f%% (Einschalten)" % (soc, minsoc)
         elif remaining >= on_thr:  # type: ignore[operator]
             # Einschalt-Bestätigung: der Überschuss muss DURCHGEHEND reichen.
@@ -431,7 +443,8 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
         if ok:
             if not currently:
                 # Neu: gierige Last reserviert den ganzen Headroom.
-                remaining -= g.ev_headroom if last.gierig else last.nominal_w
+                remaining -= (g.ev_headroom if last.gierig
+                              else _oder(lw.reserve_w, last.nominal_w))
             else:
                 ist = leistung(last)
                 if last.gierig and ist > g.ev_laedt_ab:

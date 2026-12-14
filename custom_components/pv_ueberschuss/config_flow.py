@@ -1,6 +1,6 @@
 """Config Flow: Hauptentry und Menü (Anlage, Lasten) wie bei der Bewässerung.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -21,6 +21,8 @@ Changelog:
     0.5.0  2026-12-05  PV-Prognose (heute/morgen, Dach und Carport) als
                        optionale Quellen unter „Anlage einstellen“.
     0.6.0  2026-12-10  Tagesbilanz: Grundverbrauch, PV-Ist, Akku-Kapazität.
+    0.7.0  2026-12-14  Netz-Limit: Netzbezug am Zähler (optional) und Limit
+                       in W (Hauptsicherung).
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Menü: welche Quelle, welche Last mit
@@ -66,6 +68,8 @@ from .const import (
     DOMAIN,
     AKKU_KAPAZITAET_STANDARD,
     CONF_AKKU_KAPAZITAET,
+    CONF_NETZ_LIMIT,
+    NETZ_LIMIT_STANDARD,
     OPTIONALE_QUELLEN,
     QUELLEN_STANDARD,
     REGLER_STANDARD,
@@ -110,6 +114,10 @@ def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
     felder[vol.Required(CONF_AKKU_KAPAZITAET, default=werte.get(
         CONF_AKKU_KAPAZITAET, AKKU_KAPAZITAET_STANDARD))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=200, step=0.1, unit_of_measurement="kWh",
+                                      mode=selector.NumberSelectorMode.BOX))
+    felder[vol.Required(CONF_NETZ_LIMIT, default=werte.get(
+        CONF_NETZ_LIMIT, NETZ_LIMIT_STANDARD))] = selector.NumberSelector(
+        selector.NumberSelectorConfig(min=0, max=100000, step=100, unit_of_measurement="W",
                                       mode=selector.NumberSelectorMode.BOX))
     for schluessel, standard in REGLER_STANDARD.items():
         domain = standard.split(".", 1)[0]

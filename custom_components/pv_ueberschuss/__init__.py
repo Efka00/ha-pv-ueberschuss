@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.12.0
+Version 0.13.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -47,6 +47,9 @@ Changelog:
                        nicht steckt, die nächste Nacht aber laden würde).
                        Kein Fehlalarm "Eingänge fehlen" / "Kalender nicht
                        lesbar" mehr beim HA-Start.
+    0.13.0 2026-12-14  Lernende Einschaltschwelle (lastlernen.py), dynamischer
+                       MinSOC aus der Tagesbilanz, Netz-Limit für die Wallbox,
+                       Ablaufzeiten (Octopus-Nacht, Vollladen, Plandaten).
 """
 
 from __future__ import annotations
