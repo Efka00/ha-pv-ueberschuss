@@ -50,7 +50,10 @@
     }
   },
   "options": {
-    "abort": {},
+    "abort": {
+      "kennung_kollision": "Die Kennung „hausakku“ ist schon von einer Last belegt.",
+      "kennung_vergeben": "Die Kennung „hausakku“ ist schon von einer Last belegt."
+    },
     "error": {
       "kennung_ungueltig": "Nur Kleinbuchstaben, Ziffern und _, Beginn mit Buchstabe.",
       "kennung_vergeben": "Diese Kennung gibt es schon.",
@@ -67,7 +70,8 @@
           "anlage": "Anlage einstellen",
           "last_neu": "Last hinzufügen",
           "last_bearbeiten": "Last bearbeiten",
-          "lasten_loeschen": "Lasten löschen"
+          "lasten_loeschen": "Lasten löschen",
+          "hausakku": "Hausakku"
         }
       },
       "anlage": {
@@ -249,16 +253,52 @@
               "abgleich_zeit": "Zu dieser Uhrzeit wird die Nachmittags-PV von heute gegen die aktuelle Prognose nachgezogen (Spätschicht, Hausakku-Gate)."
             }
           },
-          "hausakku": {
-            "name": "Hausakku",
-            "description": "Schutz des Hausakkus beim Netzladen des Autos.",
+          "modbus": {
+            "name": "Wechselrichter (Modbus)",
+            "description": "Wie die Integration den Akku ansteuert – wie die frühere Automation.",
             "data": {
-              "akku_sperre": "Akku-Sperre (Kostal)",
+              "hub": "Modbus-Hub",
+              "slave": "Modbus-Slave",
+              "register": "Register Ladeleistung",
+              "modus_sensor": "Batteriemodus",
+              "modus_extern": "Wert für extern"
+            },
+            "data_description": {
+              "hub": "Name des Modbus-Hubs des Wechselrichters (wie in der alten Automation: kostal_wr).",
+              "slave": "Geräteadresse, Kostal: 71.",
+              "register": "Kostal 1034: DC-Ladeleistung absolut, Float32, negativ = laden. Wird alle 60 s neu geschrieben, Stopp mit 0.",
+              "modus_sensor": "Zeigt, ob der Wechselrichter externe Steuerung annimmt (z. B. sensor.kostal_batteriemodus). Nur dann wird geladen; ist er länger als 10 min weg, kommt eine Reparatur-Meldung.",
+              "modus_extern": "Kostal: 2."
+            }
+          },
+          "nachtladung": {
+            "name": "Nachtladung",
+            "description": "Günstiges Fenster, Ladeende, Reserve, Zähler. Ziel-SOC, Max-SOC und Ladeleistung sind Entities des Hausakkus.",
+            "data": {
+              "nachtladung_beginn": "Netzladung frühestens ab",
+              "nachtladung_ende": "Netzladung spätestens bis",
+              "ladeende": "Fertig geladen um",
+              "min_soc_wr": "Min-SOC des Wechselrichters",
+              "netzladung_zaehler": "Zähler Netzladung"
+            },
+            "data_description": {
+              "nachtladung_beginn": "Beginn des günstigen Fensters, z. B. 00:05.",
+              "nachtladung_ende": "Ende des Fensters, z. B. 05:00. Hier wird spätestens gestoppt.",
+              "ladeende": "Der Start wird so spät gelegt, dass der Akku zu dieser Uhrzeit fertig ist (z. B. 04:30). Die Zeit bis zum Fensterende ist Puffer.",
+              "min_soc_wr": "Reserve, unter die der Akku nicht fällt (z. B. number.plenticore_battery_min_soc). Nur gelesen.",
+              "netzladung_zaehler": "Kostal-Tageszähler „Batterieladung aus dem Netz“ in kWh, für „Netzladung letzte Nacht“. Leer = 0."
+            }
+          },
+          "hausakku": {
+            "name": "Entladesperre",
+            "description": "Schutz des Hausakkus, wenn das Auto lädt.",
+            "data": {
+              "akku_sperre": "Entladesperre (Kostal)",
               "akku_sperre_laden": "Wert beim Netzladen",
               "akku_sperre_normal": "Wert sonst"
             },
             "data_description": {
-              "akku_sperre": "Kostal „min home consumption“. Beim Netzladen des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt.",
+              "akku_sperre": "Kostal „min home consumption“. Beim Laden des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt (außer PV-Laden in Automatik und PVmitSpeicher).",
               "akku_sperre_laden": "In W, z. B. 15000.",
               "akku_sperre_normal": "In W, z. B. 50."
             }
@@ -435,16 +475,52 @@
               "abgleich_zeit": "Zu dieser Uhrzeit wird die Nachmittags-PV von heute gegen die aktuelle Prognose nachgezogen (Spätschicht, Hausakku-Gate)."
             }
           },
-          "hausakku": {
-            "name": "Hausakku",
-            "description": "Schutz des Hausakkus beim Netzladen des Autos.",
+          "modbus": {
+            "name": "Wechselrichter (Modbus)",
+            "description": "Wie die Integration den Akku ansteuert – wie die frühere Automation.",
             "data": {
-              "akku_sperre": "Akku-Sperre (Kostal)",
+              "hub": "Modbus-Hub",
+              "slave": "Modbus-Slave",
+              "register": "Register Ladeleistung",
+              "modus_sensor": "Batteriemodus",
+              "modus_extern": "Wert für extern"
+            },
+            "data_description": {
+              "hub": "Name des Modbus-Hubs des Wechselrichters (wie in der alten Automation: kostal_wr).",
+              "slave": "Geräteadresse, Kostal: 71.",
+              "register": "Kostal 1034: DC-Ladeleistung absolut, Float32, negativ = laden. Wird alle 60 s neu geschrieben, Stopp mit 0.",
+              "modus_sensor": "Zeigt, ob der Wechselrichter externe Steuerung annimmt (z. B. sensor.kostal_batteriemodus). Nur dann wird geladen; ist er länger als 10 min weg, kommt eine Reparatur-Meldung.",
+              "modus_extern": "Kostal: 2."
+            }
+          },
+          "nachtladung": {
+            "name": "Nachtladung",
+            "description": "Günstiges Fenster, Ladeende, Reserve, Zähler. Ziel-SOC, Max-SOC und Ladeleistung sind Entities des Hausakkus.",
+            "data": {
+              "nachtladung_beginn": "Netzladung frühestens ab",
+              "nachtladung_ende": "Netzladung spätestens bis",
+              "ladeende": "Fertig geladen um",
+              "min_soc_wr": "Min-SOC des Wechselrichters",
+              "netzladung_zaehler": "Zähler Netzladung"
+            },
+            "data_description": {
+              "nachtladung_beginn": "Beginn des günstigen Fensters, z. B. 00:05.",
+              "nachtladung_ende": "Ende des Fensters, z. B. 05:00. Hier wird spätestens gestoppt.",
+              "ladeende": "Der Start wird so spät gelegt, dass der Akku zu dieser Uhrzeit fertig ist (z. B. 04:30). Die Zeit bis zum Fensterende ist Puffer.",
+              "min_soc_wr": "Reserve, unter die der Akku nicht fällt (z. B. number.plenticore_battery_min_soc). Nur gelesen.",
+              "netzladung_zaehler": "Kostal-Tageszähler „Batterieladung aus dem Netz“ in kWh, für „Netzladung letzte Nacht“. Leer = 0."
+            }
+          },
+          "hausakku": {
+            "name": "Entladesperre",
+            "description": "Schutz des Hausakkus, wenn das Auto lädt.",
+            "data": {
+              "akku_sperre": "Entladesperre (Kostal)",
               "akku_sperre_laden": "Wert beim Netzladen",
               "akku_sperre_normal": "Wert sonst"
             },
             "data_description": {
-              "akku_sperre": "Kostal „min home consumption“. Beim Netzladen des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt.",
+              "akku_sperre": "Kostal „min home consumption“. Beim Laden des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt (außer PV-Laden in Automatik und PVmitSpeicher).",
               "akku_sperre_laden": "In W, z. B. 15000.",
               "akku_sperre_normal": "In W, z. B. 50."
             }
@@ -507,7 +583,8 @@
         "pool_waermepumpe": "Pool-Wärmepumpe",
         "klima": "Klimaanlage",
         "entfeuchter": "Luftentfeuchter",
-        "wallbox": "Wallbox"
+        "wallbox": "Wallbox",
+        "hausakku": "Hausakku"
       }
     }
   },
@@ -633,6 +710,30 @@
       },
       "einschalten_ab": {
         "name": "Einschalten ab"
+      },
+      "ziel_soc": {
+        "name": "Ziel-SOC Nacht"
+      },
+      "ziel_herleitung": {
+        "name": "Ziel-Herleitung"
+      },
+      "ladestart": {
+        "name": "Ladestart"
+      },
+      "ladestatus": {
+        "name": "Lade-Status"
+      },
+      "nacht_kwh": {
+        "name": "Netzladung letzte Nacht"
+      },
+      "nacht_start_soc": {
+        "name": "Start-SOC letzte Nacht"
+      },
+      "nacht_ziel_soc": {
+        "name": "Ziel-SOC letzte Nacht"
+      },
+      "letzte_vollladung": {
+        "name": "Letzte Vollladung"
       }
     },
     "switch": {
@@ -662,6 +763,12 @@
       },
       "wintermodus": {
         "name": "Wintermodus"
+      },
+      "netzladung": {
+        "name": "Netzladung"
+      },
+      "vollladung": {
+        "name": "Winter-Vollladung"
       }
     },
     "number": {
@@ -724,6 +831,21 @@
       },
       "kwh_pro_prozent": {
         "name": "kWh je %"
+      },
+      "max_soc": {
+        "name": "Max-SOC Netzladung"
+      },
+      "ladeleistung": {
+        "name": "Ladeleistung Netz"
+      },
+      "hysterese": {
+        "name": "Hysterese"
+      },
+      "sicherheitsfaktor": {
+        "name": "Sicherheitsfaktor Verbrauch"
+      },
+      "vollladung_tage": {
+        "name": "Vollladung alle"
       }
     },
     "select": {
@@ -752,6 +874,12 @@
       },
       "minsoc_dyn_frei": {
         "name": "MinSOC dynamisch frei"
+      },
+      "vollladung_faellig": {
+        "name": "Vollladung fällig"
+      },
+      "laedt": {
+        "name": "Netzladung läuft"
       }
     }
   },
@@ -759,6 +887,10 @@
     "eingaenge_fehlen": {
       "title": "PV-Brain: Eingänge fehlen",
       "description": "Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."
+    },
+    "hausakku_modus": {
+      "title": "Hausakku: externe Steuerung fehlt",
+      "description": "Der Batteriemodus steht seit über 10 Minuten auf „{modus}“ statt „{erwartet}“ – z. B. nach einem Update des Wechselrichters oder einem Verbindungsabriss. Solange lädt die Integration den Akku nachts nicht aus dem Netz. Externe Batteriesteuerung am Wechselrichter prüfen."
     },
     "plan_veraltet": {
       "title": "{last}: Ladeplan ohne Kalender",

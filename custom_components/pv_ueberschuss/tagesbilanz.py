@@ -1,6 +1,6 @@
 """Tagesbilanz in Home Assistant: messen, lernen, kalibrieren.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung. Rechnet in prognose.py (rein,
@@ -19,6 +19,9 @@ Changelog:
     0.3.0  2026-12-14  Dynamischer MinSOC (prognose.reserve/minsoc_frei):
                        Reserve, Budget und Freigabe nach jeder Rechnung.
                        Die Bilanz wirkt damit auf die Zuteilung.
+    0.4.0  2026-12-15  stunden(tag): korrigierte PV und gelernter Verbrauch je
+                       Stunde eines Tags – für das Ziel der Nachladung
+                       (speicher.py).
 
 TAKT (jede Minute)
     * Grundverbrauch (W) und PV-Ist (W) werden zur Energie der laufenden
@@ -251,6 +254,27 @@ class Tagesbilanz:
                 vorlauf = int((ziel - beginn).total_seconds() // 3600)
                 a.merken(ziel, vorlauf, pl.korrigiert(roh, vorlauf, self.faktoren, self._quote))
         self._archiv_merken(a)
+
+    def stunden(self, tag: date) -> tuple[dict[int, float] | None, dict[int, float] | None]:
+        """(PV korrigiert, Verbrauch gelernt) je Stunde des Tags in kWh.
+        PV None = keine Prognose für diesen Tag (nur heute/morgen bekannt),
+        Verbrauch None = Profil noch nicht vollständig gelernt."""
+        jetzt = dt_util.now()
+        offset = (tag - jetzt.date()).days
+        pv: dict[int, float] | None = None
+        werte = self._tageswerte(offset) if offset in (0, 1) else None
+        if werte is not None:
+            beginn = dt_util.start_of_local_day(tag)
+            pv = {}
+            for h, roh in werte.items():
+                vorlauf = int(max(0.0, (beginn + timedelta(hours=h) - jetzt).total_seconds())
+                              // 3600)
+                pv[h] = self.wirksam(roh, vorlauf)
+        art = pg.tagart(tag)
+        verbrauch = {h: self.profil.wert(art, h) for h in range(24)}
+        if any(v is None for v in verbrauch.values()):
+            return pv, None
+        return pv, verbrauch  # type: ignore[return-value]
 
     def wirksam(self, roh: float, vorlauf_h: int) -> float:
         """Korrigierte kWh nach dem gewählten Verfahren."""

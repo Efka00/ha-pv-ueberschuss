@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.9.0
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -40,6 +40,9 @@ Changelog:
                        Zuteilung, Proben im Speicher (aktordaten).
                        Dynamischer MinSOC: Tagesbilanz -> Global.minsoc_dyn_
                        frei, Hauptschalter global_werte["minsoc_dynamisch"].
+    0.10.0 2026-12-15  Hausakku (hausakku.py) als eigenes Gerät: kein Teil der
+                       Zuteilung (self.lasten), aber Regler und Aktordaten im
+                       Speicher wie eine Last (self.geraete).
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -146,6 +149,7 @@ from .const import (
     TAKT_S,
 )
 from .eingaben import Haltewert, Lesung, schalter, text, zahl
+from .hausakku import Hausakku
 from .lastlernen import PROBE_ABSTAND_S, Lerner, schwelle
 from .lasttypen import (
     BETRIEBSARTEN,
@@ -211,6 +215,8 @@ class Brain:
         # Device-ID des Hauptgeräts, setzt __init__.py (via_device_id der Lasten)
         self.geraet_id: str | None = None
         self.lasten: list[Last] = []
+        # Hausakku: eigenes Gerät, nicht in der Zuteilung (LastTyp.zuteilung)
+        self.hausakku_last: Last | None = None
         for sub_id, sub in entry.subentries.items():
             if sub.subentry_type != SUBENTRY_LAST:
                 continue
@@ -222,8 +228,15 @@ class Brain:
                               sub.title, sub.data.get(CONF_TYP))
                 continue
             kennung = sub.data[CONF_KENNUNG]
-            self.lasten.append(Last(sub_id, sub.title, kennung, typ,
-                                    dict(sub.data), entity_ids(kennung, typ)))
+            last = Last(sub_id, sub.title, kennung, typ, dict(sub.data),
+                        entity_ids(kennung, typ))
+            if typ.zuteilung:
+                self.lasten.append(last)
+            else:
+                self.hausakku_last = last
+        # Alles mit Reglern/Aktordaten im Speicher: Lasten + Hausakku
+        self.geraete: list[Last] = self.lasten + (
+            [self.hausakku_last] if self.hausakku_last else [])
         self.konfigs = [last.konfig() for last in self.lasten]
         self.aktoren: dict[str, Aktor] = {
             last.kennung: self._aktor_waehlen(last) for last in self.lasten}
@@ -250,6 +263,8 @@ class Brain:
         self._abmelden: list[CALLBACK_TYPE] = []
         # Tagesbilanz: wird der Hausakku heute noch voll? (nur Anzeige)
         self.bilanz = Tagesbilanz(hass, self)
+        self.hausakku: Hausakku | None = (
+            Hausakku(hass, self, self.hausakku_last) if self.hausakku_last else None)
         # Leistung lernen (LEISTUNG LERNEN): seit wann frei in Automatik,
         # letzte Probe, Stand für die Sensoren {kennung: (gelernt, schwelle)}
         self._an_seit: dict[str, float] = {}
@@ -282,8 +297,15 @@ class Brain:
         regler: dict[str, dict[str, Any]] = {
             k: dict(v) for k, v in gespeichert.get("regler", {}).items()}
 
-        for last in self.lasten:
+        for last in self.geraete:
             sid = last.subentry_id
+            if not last.typ.zuteilung:
+                # Hausakku: nur Regler, keine Rangliste
+                werte = regler.setdefault(sid, {})
+                for r in alle_regler(last.typ):
+                    if r.schluessel not in werte:
+                        werte[r.schluessel] = self._regler_startwert(last, r)
+                continue
             if last.typ.lernt:
                 # Seit 0.9.0 kein Regler mehr (gelernt), alten Wert entfernen
                 regler.get(sid, {}).pop("einschalten_ab", None)
@@ -298,10 +320,10 @@ class Brain:
         # Nur aktuelle Lasten behalten; gelöschte hinterlassen keine Lücke.
         self.raenge = normalisieren(raenge, [last.subentry_id for last in self.lasten])
         self.regler = {last.subentry_id: regler[last.subentry_id]
-                       for last in self.lasten if last.subentry_id in regler}
+                       for last in self.geraete if last.subentry_id in regler}
         aktordaten = gespeichert.get("aktordaten", {})
         self.aktordaten = {last.subentry_id: dict(aktordaten[last.subentry_id])
-                           for last in self.lasten if last.subentry_id in aktordaten}
+                           for last in self.geraete if last.subentry_id in aktordaten}
         self.global_werte = dict(gespeichert.get("global", {}))
         if self.hat_klima and "klima_betriebsart" not in self.global_werte:
             alt = self.hass.states.get(ALT_KLIMA_BETRIEBSART)
@@ -353,7 +375,7 @@ class Brain:
     # -- Einstellen über Entities -------------------------------------------------
 
     def last_von(self, kennung: str) -> Last:
-        return next(last for last in self.lasten if last.kennung == kennung)
+        return next(last for last in self.geraete if last.kennung == kennung)
 
     @callback
     def prio_setzen(self, last: Last, wert: float) -> None:
@@ -367,9 +389,17 @@ class Brain:
         alt = self.regler[last.subentry_id].get(schluessel)
         self.regler[last.subentry_id][schluessel] = wert
         self.speichern()
-        if schluessel == "modus" and alt != wert:
+        if schluessel == "modus" and alt != wert and last.kennung in self.aktoren:
             self.aktoren[last.kennung].modus_geaendert(alt, wert)
+        if self.hausakku is not None and last is self.hausakku_last:
+            self.hausakku.rechnen()
         self._zyklus()
+
+    @callback
+    def melden(self) -> None:
+        """Entities neu schreiben lassen (z. B. nach einem Hausakku-Takt)."""
+        for cb in list(self._listener):
+            cb()
 
     def modus(self, last: Last) -> str | None:
         """Aktueller Modus einer Last mit eigenen Reglern."""
@@ -448,6 +478,8 @@ class Brain:
         for aktor in self.aktoren.values():
             aktor.async_start()
         self.bilanz.async_start()
+        if self.hausakku is not None:
+            self.hausakku.async_start()
         self._zyklus()
 
     @callback
@@ -466,6 +498,8 @@ class Brain:
         for aktor in self.aktoren.values():
             aktor.async_stop()
         self.bilanz.async_stop()
+        if self.hausakku is not None:
+            self.hausakku.async_stop()
 
     @callback
     def _takt(self, _jetzt: Any) -> None:

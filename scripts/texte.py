@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.11.0
+Version 0.12.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -21,6 +21,7 @@ Changelog:
     0.10.0 2026-12-12  Wallbox: Einstecken nötig.
     0.11.0 2026-12-14  Lernende Lasten: Leistung gelernt, Einschalten ab (Sensoren).
                        MinSOC dynamisch: Schalter, Budget, Reserve, Freigabe.
+    0.12.0 2026-12-15  Hausakku: Felder, Regler, Sensoren, Menü, Reparatur.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -197,9 +198,29 @@ L = {
    "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget.",
    "Helper in W: battery discharge added to the EV budget in late shift."),
  # -- Hausakku -------------------------------------------------------------------
- "akku_sperre": ("Akku-Sperre (Kostal)", "Battery lock (Kostal)",
-   "Kostal „min home consumption“. Beim Netzladen des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt.",
-   "Raised while grid charging so the battery does not discharge into the car."),
+ "hub": ("Modbus-Hub", "Modbus hub", "Name des Modbus-Hubs des Wechselrichters (wie in der alten Automation: kostal_wr).", "Modbus hub of the inverter."),
+ "slave": ("Modbus-Slave", "Modbus slave", "Geräteadresse, Kostal: 71.", "Device address, Kostal: 71."),
+ "register": ("Register Ladeleistung", "Charge power register",
+   "Kostal 1034: DC-Ladeleistung absolut, Float32, negativ = laden. Wird alle 60 s neu geschrieben, Stopp mit 0.",
+   "Kostal 1034: absolute DC charge power, negative = charge."),
+ "modus_sensor": ("Batteriemodus", "Battery mode",
+   "Zeigt, ob der Wechselrichter externe Steuerung annimmt (z. B. sensor.kostal_batteriemodus). Nur dann wird geladen; ist er länger als 10 min weg, kommt eine Reparatur-Meldung.",
+   "Shows whether the inverter accepts external control."),
+ "modus_extern": ("Wert für extern", "Value for external", "Kostal: 2.", "Kostal: 2."),
+ "nachtladung_beginn": ("Netzladung frühestens ab", "Grid charging from", "Beginn des günstigen Fensters, z. B. 00:05.", "Start of the cheap window."),
+ "nachtladung_ende": ("Netzladung spätestens bis", "Grid charging until", "Ende des Fensters, z. B. 05:00. Hier wird spätestens gestoppt.", "End of the window; charging stops at the latest here."),
+ "ladeende": ("Fertig geladen um", "Charged by",
+   "Der Start wird so spät gelegt, dass der Akku zu dieser Uhrzeit fertig ist (z. B. 04:30). Die Zeit bis zum Fensterende ist Puffer.",
+   "Start is placed so charging finishes at this time."),
+ "min_soc_wr": ("Min-SOC des Wechselrichters", "Inverter min SOC",
+   "Reserve, unter die der Akku nicht fällt (z. B. number.plenticore_battery_min_soc). Nur gelesen.",
+   "Reserve the battery does not go below. Read only."),
+ "netzladung_zaehler": ("Zähler Netzladung", "Grid charge counter",
+   "Kostal-Tageszähler „Batterieladung aus dem Netz“ in kWh, für „Netzladung letzte Nacht“. Leer = 0.",
+   "Daily counter of battery charging from grid."),
+ "akku_sperre": ("Entladesperre (Kostal)", "Discharge lock (Kostal)",
+   "Kostal „min home consumption“. Beim Laden des Autos hochgesetzt, damit der Hausakku nicht ins Auto entlädt (außer PV-Laden in Automatik und PVmitSpeicher).",
+   "Raised while the car charges so the battery does not discharge into the car."),
  "akku_sperre_laden": ("Wert beim Netzladen", "Value while grid charging",
    "In W, z. B. 15000.", "In W."),
  "akku_sperre_normal": ("Wert sonst", "Value otherwise",
@@ -234,14 +255,17 @@ ABSCHNITTE = {
  "schutz": ("Geräteschutz", "Device protection", "Takten vermeiden, Handbetrieb, Nachtruhe, Durchfluss.", "Anti-cycling, manual mode, protection."),
  "auto": ("Spätschicht", "Late shift", "PV-Laden mit Hausakku (PVmitSpeicher). Ob heute Spätschicht ist, entscheidet der Ladeplan.", "PV charging using the home battery."),
  "ladeplan": ("Ladeplan", "Charging plan", "Nachtziel aus Schichtkalender und PV-Prognose. Die Prozentwerte je Schicht und die Schalter sind Entities der Wallbox.", "Night target from shift calendar and PV forecast."),
- "hausakku": ("Hausakku", "Home battery", "Schutz des Hausakkus beim Netzladen des Autos.", "Protect the home battery while grid charging."),
+ "modbus": ("Wechselrichter (Modbus)", "Inverter (Modbus)", "Wie die Integration den Akku ansteuert – wie die frühere Automation.", "How the battery is controlled."),
+ "nachtladung": ("Nachtladung", "Night charging", "Günstiges Fenster, Ladeende, Reserve, Zähler. Ziel-SOC, Max-SOC und Ladeleistung sind Entities des Hausakkus.", "Cheap window, end time, reserve, counter."),
+ "hausakku": ("Entladesperre", "Discharge lock", "Schutz des Hausakkus, wenn das Auto lädt.", "Protect the home battery while the car charges."),
  "quota": ("Filtrations-Quota", "Filtration quota", "Netz-Garantie: Reicht die Zeit bis zur Nachtruhe nicht für die Soll-Laufzeit, läuft die Pumpe auch ohne Überschuss.", "Grid guarantee for daily filtration."),
  "extras": ("Turbo und Boost", "Turbo and boost", "Zusätzliche Funktionen der Pool-Wärmepumpe.", "Extra functions of the pool heat pump."),
 }
 
 TYPEN = {"generisch": ("Generisch", "Generic"), "pool_pumpe": ("Pool-Pumpe", "Pool pump"),
  "pool_waermepumpe": ("Pool-Wärmepumpe", "Pool heat pump"), "klima": ("Klimaanlage", "Air conditioner"),
- "entfeuchter": ("Luftentfeuchter", "Dehumidifier"), "wallbox": ("Wallbox", "Wallbox")}
+ "entfeuchter": ("Luftentfeuchter", "Dehumidifier"), "wallbox": ("Wallbox", "Wallbox"),
+ "hausakku": ("Hausakku", "Home battery")}
 
 # Regler der Wallbox (Ladeplan): Name de, en
 ZAHL_REGLER = {
@@ -260,6 +284,12 @@ ZAHL_REGLER = {
  "pv_viel": ("PV vormittags viel ab", "Morning PV high from"),
  "pv_nachmittag": ("PV nachmittags genug ab", "Afternoon PV enough from"),
  "kwh_pro_prozent": ("kWh je %", "kWh per %"),
+ # Hausakku
+ "max_soc": ("Max-SOC Netzladung", "Grid charge max SOC"),
+ "ladeleistung": ("Ladeleistung Netz", "Grid charge power"),
+ "hysterese": ("Hysterese", "Hysteresis"),
+ "sicherheitsfaktor": ("Sicherheitsfaktor Verbrauch", "Consumption safety factor"),
+ "vollladung_tage": ("Vollladung alle", "Full charge every"),
 }
 SCHALTER_REGLER = {
  "vollladen": ("Vollladen", "Charge to full"),
@@ -267,6 +297,8 @@ SCHALTER_REGLER = {
  "speicher_support": ("Spätschicht-Support", "Late shift support"),
  "gate_dynamik": ("Hausakku-Gate dynamisch", "Dynamic home battery gate"),
  "wintermodus": ("Wintermodus", "Winter mode"),
+ "netzladung": ("Netzladung", "Grid charging"),
+ "vollladung": ("Winter-Vollladung", "Winter full charge"),
 }
 SCHICHT = (
  {"urlaub": "Urlaub", "srb": "Spät + Rufbereitschaft", "srb_we": "Rufbereitschaft (Wochenende)",
@@ -298,7 +330,9 @@ def bau(i):
                   else "Sources and global controls. Add loads afterwards via the gear icon."),
                  haupt, haupt_b)}},
      "options": {
-      "abort": {},
+      "abort": {
+        "kennung_kollision": "Die Kennung „hausakku“ ist schon von einer Last belegt." if de else "Identifier hausakku is taken.",
+        "kennung_vergeben": "Die Kennung „hausakku“ ist schon von einer Last belegt." if de else "Identifier hausakku is taken."},
       "error": {
         "kennung_ungueltig": "Nur Kleinbuchstaben, Ziffern und _, Beginn mit Buchstabe." if de else "Lowercase letters, digits and _ only.",
         "kennung_vergeben": "Diese Kennung gibt es schon." if de else "Identifier already used.",
@@ -317,7 +351,8 @@ def bau(i):
                    "anlage": "Anlage einstellen" if de else "Configure system",
                    "last_neu": "Last hinzufügen" if de else "Add load",
                    "last_bearbeiten": "Last bearbeiten" if de else "Edit load",
-                   "lasten_loeschen": "Lasten löschen" if de else "Delete loads"}},
+                   "lasten_loeschen": "Lasten löschen" if de else "Delete loads",
+                   "hausakku": "Hausakku" if de else "Home battery"}},
        "anlage": s("Anlage einstellen" if de else "Configure system",
                    ("Messquellen und globale Regler des Brains. Speichern lädt die Integration neu; "
                     "laufende Wartezeiten (Bestätigung, Abwurf) beginnen dann von vorn." if de
@@ -382,7 +417,15 @@ def bau(i):
                  "leistung_gelernt": {"name": "Leistung gelernt" if de else "Learned power"},
                  "minsoc_budget": {"name": "Budget unter MinSOC" if de else "Budget below min SOC"},
                  "minsoc_reserve": {"name": "Reserve MinSOC dynamisch" if de else "Dynamic min SOC reserve"},
-                 "einschalten_ab": {"name": "Einschalten ab" if de else "Switch on from"}},
+                 "einschalten_ab": {"name": "Einschalten ab" if de else "Switch on from"},
+                 "ziel_soc": {"name": "Ziel-SOC Nacht" if de else "Night target SOC"},
+                 "ziel_herleitung": {"name": "Ziel-Herleitung" if de else "Target derivation"},
+                 "ladestart": {"name": "Ladestart" if de else "Charge start"},
+                 "ladestatus": {"name": "Lade-Status" if de else "Charge status"},
+                 "nacht_kwh": {"name": "Netzladung letzte Nacht" if de else "Grid charge last night"},
+                 "nacht_start_soc": {"name": "Start-SOC letzte Nacht" if de else "Start SOC last night"},
+                 "nacht_ziel_soc": {"name": "Ziel-SOC letzte Nacht" if de else "Target SOC last night"},
+                 "letzte_vollladung": {"name": "Letzte Vollladung" if de else "Last full charge"}},
       "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
                  "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
                  "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"},
@@ -401,11 +444,17 @@ def bau(i):
                         "spaetschicht": {"name": "Spätschicht heute" if de else "Late shift today"},
                         "soc_geschaetzt": {"name": "SOC geschätzt" if de else "SOC estimated"},
                         "einstecken": {"name": "Einstecken nötig" if de else "Plug in needed"},
-                        "minsoc_dyn_frei": {"name": "MinSOC dynamisch frei" if de else "Dynamic min SOC open"}}},
+                        "minsoc_dyn_frei": {"name": "MinSOC dynamisch frei" if de else "Dynamic min SOC open"},
+                        "vollladung_faellig": {"name": "Vollladung fällig" if de else "Full charge due"},
+                        "laedt": {"name": "Netzladung läuft" if de else "Grid charging"}}},
      "issues": {"eingaenge_fehlen": {
       "title": "PV-Brain: Eingänge fehlen" if de else "PV brain: inputs missing",
       "description": ("Diese Eingänge liefern länger als 60 s keinen gültigen Wert: {liste}. Der Brain nimmt dafür die sichere Richtung (Last gesperrt, Abwurf, Ersatzwert für Regler). Prüfe, ob ein Helfer umbenannt oder eine Integration ausgefallen ist."
                       if de else "These inputs have had no valid value for more than 60 s: {liste}. The brain falls back to the safe side.")},
+      "hausakku_modus": {
+      "title": "Hausakku: externe Steuerung fehlt" if de else "Home battery: external control missing",
+      "description": ("Der Batteriemodus steht seit über 10 Minuten auf „{modus}“ statt „{erwartet}“ – z. B. nach einem Update des Wechselrichters oder einem Verbindungsabriss. Solange lädt die Integration den Akku nachts nicht aus dem Netz. Externe Batteriesteuerung am Wechselrichter prüfen."
+                      if de else "The battery mode has been {modus} instead of {erwartet} for more than 10 minutes. Night charging is paused.")},
       "plan_veraltet": {
       "title": "{last}: Ladeplan ohne Kalender" if de else "{last}: charging plan without calendar",
       "description": ("Der Kalender {kalender} ist seit über 24 Stunden nicht lesbar. Die gemerkte Schicht ist nicht mehr verlässlich, deshalb plant die Wallbox vorsichtig: Nachtziel mindestens „SRB max“, kein Speicher-Support, kein abgesenktes Hausakku-Gate. Die Meldung verschwindet, sobald der Kalender wieder lesbar ist."

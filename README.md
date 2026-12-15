@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.13.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 0.14.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -12,7 +12,7 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > Nachtziel, Spätschicht, Hausakku-Gate) – ersetzt `ev_minsoc_planer` und
 > `ev1_soc_einstellen`. Seit 0.9.0 auch die SOC-Schätzung bei Auto offline
 > und ein fester Akku-Schutz (der Hausakku lädt das Auto nur beim PV-Laden).
-> Außen bleiben die Ladekosten und die Speicher-Nachladung (kommt zuletzt).
+> Außen bleiben die Ladekosten.
 > Seit 0.10.0 rechnet eine Tagesbilanz aus gelerntem Verbrauch und
 > kalibrierter Prognose, ob der Hausakku heute noch voll wird (erst Anzeige).
 > Die PV-Prognose wird seit 0.11.0 je Vorlaufzeit gegen den echten Ertrag
@@ -22,6 +22,8 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > Seit 0.13.0 lernt jede Last ihre Leistung (Einschalten ab = gelernt + 10 %),
 > der MinSOC gibt nach, wenn der Akku laut Bilanz trotzdem voll wird, die
 > Wallbox hält das Netz-Limit ein, und Octopus-Nacht/Vollladen laufen ab.
+> Seit 0.14.0 steuert die Integration auch die Nachladung des Hausakkus
+> (eigenes Gerät „Hausakku“, Ziel aus gelerntem Verbrauch und korrigierter PV).
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau

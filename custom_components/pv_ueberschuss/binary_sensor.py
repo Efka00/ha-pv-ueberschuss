@@ -1,6 +1,6 @@
 """Diagnose: fehlen Eingänge?
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  binary_sensor.brain_eingaenge_fehlen.
@@ -13,6 +13,7 @@ Changelog:
     0.5.0  2026-12-12  Wallbox: Einstecken nötig (Erinnerung, wenn das Auto
                        nicht steckt, die nächste Nacht aber laden würde).
     0.6.0  2026-12-14  Hauptgerät: MinSOC dynamisch frei (Tagesbilanz).
+    0.7.0  2026-12-15  Hausakku: Vollladung fällig, Netzladung läuft.
 
 WARUM
     Im Altsystem fiel ein fehlender Eingang nirgends auf – der Default griff
@@ -44,6 +45,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
     async_add_entities(nur_freie(hass, [EingaengeFehlen(brain), MinsocDynFrei(brain)]))
+    if brain.hausakku_last is not None:
+        h = brain.hausakku_last
+        async_add_entities(nur_freie(hass, [HausakkuBinaer(brain, h, "vollladung_faellig"),
+                                            HausakkuBinaer(brain, h, "laedt")]),
+                           config_subentry_id=h.subentry_id)
     for last in brain.lasten:
         if last.typ.quota:
             async_add_entities(nur_freie(hass, [QuotaFallback(brain, last)]),
@@ -144,4 +150,24 @@ class MinsocDynFrei(BrainEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         return self.brain.minsoc_dyn_frei
+
+
+class HausakkuBinaer(LastEntity, BinarySensorEntity):
+    """Hausakku: Vollladung fällig / Netzladung läuft."""
+
+    def __init__(self, brain: Brain, last: Last, schluessel: str) -> None:
+        super().__init__(brain, last, schluessel)
+        self._attr_icon = ("mdi:battery-sync" if schluessel == "vollladung_faellig"
+                           else "mdi:battery-charging-high")
+
+    @property
+    def is_on(self) -> bool | None:
+        h = self.brain.hausakku
+        if h is None:
+            return None
+        return h.faellig if self._schluessel == "vollladung_faellig" else h.laedt
+
+    @property
+    def _schluessel(self) -> str:
+        return self._attr_translation_key or ""
 

@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.9.0
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -27,6 +27,8 @@ Changelog:
     0.9.0  2026-12-14  Lernende Lasten: Leistung gelernt, Einschalten ab
                        (lastlernen.py; ersetzen den Regler "Einschalten ab").
                        Hauptgerät: Budget und Reserve des dynamischen MinSOC.
+    0.10.0 2026-12-15  Hausakku: Ziel-SOC, Herleitung, Ladestart, Status,
+                       letzte Nacht (kWh, Start-SOC, Ziel), letzte Vollladung.
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -103,6 +105,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                          LadebedarfSensor(brain, last)]
         async_add_entities(nur_freie(hass, entities),
                            config_subentry_id=last.subentry_id)
+    if brain.hausakku_last is not None:
+        h = brain.hausakku_last
+        async_add_entities(nur_freie(hass, [HausakkuSensor(brain, h, *d) for d in HAUSAKKU]),
+                           config_subentry_id=h.subentry_id)
 
 
 # ---- Hauptgerät ---------------------------------------------------------------
@@ -567,4 +573,46 @@ class EinschaltenAbSensor(_LernSensor):
     def native_value(self) -> float | None:
         stand = self.brain.lernstand.get(self.last.kennung)
         return None if stand is None else stand[1]
+
+
+# ---- Hausakku (hausakku.py) -------------------------------------------------------
+
+def _nacht(b: Brain, feld: str) -> Any:
+    return b.hausakku.nacht.get(feld) if b.hausakku else None
+
+
+# (Schlüssel, Wert, Einheit, Geräteklasse, Icon)
+HAUSAKKU: tuple[tuple[str, Any, Any, Any, str], ...] = (
+    ("ziel_soc", lambda b: b.hausakku.ziel.soc if b.hausakku and b.hausakku.ziel else None,
+     PERCENTAGE, None, "mdi:battery-arrow-up"),
+    ("ziel_herleitung", lambda b: (b.hausakku.ziel.herleitung[:255]
+                                   if b.hausakku and b.hausakku.ziel else None),
+     None, None, "mdi:calculator-variant-outline"),
+    ("ladestart", lambda b: b.hausakku.start if b.hausakku else None,
+     None, SensorDeviceClass.TIMESTAMP, "mdi:clock-start"),
+    ("ladestatus", lambda b: b.hausakku.status if b.hausakku else None,
+     None, None, "mdi:information-outline"),
+    ("nacht_kwh", lambda b: _nacht(b, "kwh"),
+     UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, "mdi:transmission-tower-import"),
+    ("nacht_start_soc", lambda b: _nacht(b, "start_soc"), PERCENTAGE, None, "mdi:battery-low"),
+    ("nacht_ziel_soc", lambda b: _nacht(b, "ziel_soc"), PERCENTAGE, None, "mdi:battery-high"),
+    ("letzte_vollladung", lambda b: b.hausakku.letzte_voll if b.hausakku else None,
+     None, SensorDeviceClass.DATE, "mdi:calendar-check"),
+)
+
+
+class HausakkuSensor(LastEntity, SensorEntity):
+    """Ein Wert der Nachladung (hausakku.py)."""
+
+    def __init__(self, brain: Brain, last: Last, schluessel: str, wert: Any,
+                 einheit: Any, klasse: Any, icon: str) -> None:
+        super().__init__(brain, last, schluessel)
+        self._wert = wert
+        self._attr_native_unit_of_measurement = einheit
+        self._attr_device_class = klasse
+        self._attr_icon = icon
+
+    @property
+    def native_value(self) -> Any:
+        return self._wert(self.brain)
 

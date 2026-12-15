@@ -487,3 +487,44 @@ Wallbox)
 * Kalender länger als 24 h nicht lesbar: Nachtziel mindestens „SRB max“,
   kein Speicher-Support, kein abgesenktes Gate, Reparatur-Meldung.
 
+## Nachtrag 0.14.0: Hausakku als eigenes Gerät
+
+Ersetzt `automation.speicher_netzladung_00_05_uhr`,
+`automation.speicher_watchdog_batteriemodus` und die Template-Helfer
+Ziel-SOC, Ziel oben/unten, Ladestart, Startzeit erreicht, Lade-Status,
+Morgenpuffer, PV-Start, Ziel-Rechnung, Nachladebedarf, Ladewörter,
+VF-Vorschlag; dazu `automation.prognose_treffer_erfassen_23_55`
+(Vertrauensfaktor – das macht jetzt die lernende PV-Korrektur).
+
+**Einrichten:** Zahnrad → „Hausakku“. Standardwerte = Werte der alten
+Automation (Hub `kostal_wr`, Slave 71, Register 1034, Batteriemodus „2“,
+00:05–05:00, fertig 04:30, Entladesperre 15000/50 W). Die Regler (Max-SOC,
+Ladeleistung, Hysterese, Sicherheitsfaktor, Netzladung an/aus) übernehmen
+beim ersten Start die Werte der Helfer.
+
+**Ansteuerung unverändert:** `modbus.write_register`, Float32 CDAB, negativ =
+laden (−2500 W → [16384, 50460]), alle 60 s neu, Stopp einmal [0, 0], nur
+bei externem Batteriemodus.
+
+**Ziel neu:** Stunde für Stunde ab dem Ladeende bis Mitternacht mit dem
+gelernten Verbrauch (× Sicherheitsfaktor) und der gelernt korrigierten PV:
+der kleinste Akkustand, mit dem der Akku nie unter den Min-SOC des
+Wechselrichters fällt, begrenzt auf Max-SOC. Ohne gelerntes Profil: Max-SOC.
+
+**Winter-Vollladung:** Sep–März alle 14 Tage eine Nacht auf 100 % (Regler
+„Vollladung alle“, Schalter „Winter-Vollladung“). Zähler neu bei 100 %.
+
+**Entladesperre:** gehört jetzt dem Hausakku; die Wallbox entscheidet,
+der Hausakku schreibt. Ohne Hausakku-Gerät nutzt die Wallbox ihre alten
+Felder weiter.
+
+**Doppelbetrieb ausgeschlossen:** Solange die alte Netzladungs-Automation an
+ist, lädt die Integration nicht (Lade-Status „Alte Automation aktiv“).
+
+**Umstieg:**
+1. Update, Neustart, Zahnrad → „Hausakku“ → Speichern.
+2. Alte Netzladung, Watchdog und Prognose-Treffer-Automation deaktivieren
+   (nicht löschen). Die 05:10-Meldung auf die neuen Sensoren umstellen
+   (`sensor.brain_hausakku_nacht_kwh`, `_nacht_start_soc`, `_nacht_ziel_soc`).
+3. Nach der ersten Nacht prüfen; Helfer und Automationen erst dann löschen.
+

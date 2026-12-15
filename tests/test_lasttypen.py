@@ -296,6 +296,8 @@ class TypenVollstaendig(unittest.TestCase):
     def test_jeder_typ_hat_die_gemeinsamen_felder(self):
         gemeinsam = {f.schluessel for f in T.GEMEINSAM}
         for typ in T.LASTTYPEN.values():
+            if not typ.zuteilung:
+                continue                 # Hausakku ist keine Last der Zuteilung
             self.assertLessEqual(gemeinsam, {f.schluessel for f in typ.felder})
 
     def test_jeder_typ_und_jedes_feld_ist_uebersetzt(self):
@@ -327,11 +329,12 @@ class TypenVollstaendig(unittest.TestCase):
         # aktor.py importiert HA, daher nur gegen die bekannten Schlüssel.
         for typ in T.LASTTYPEN.values():
             self.assertIn(typ.aktor, {"freigabe", "schalter", "pool_pumpe",
-                                      "waermepumpe", "klima", "wallbox"}, typ.schluessel)
+                                      "waermepumpe", "klima", "wallbox", "hausakku"},
+                          typ.schluessel)
 
     def test_selbst_schaltende_typen_nennen_ihr_geraet(self):
         for typ in T.LASTTYPEN.values():
-            if typ.aktor != "freigabe":
+            if typ.aktor != "freigabe" and typ.zuteilung:
                 self.assertIn(typ.geraet_feld, {f.schluessel for f in typ.felder},
                               typ.schluessel)
 
@@ -345,3 +348,33 @@ class TypenVollstaendig(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Hausakku(unittest.TestCase):
+    """Gerät Hausakku (seit 0.8.0): keine Last der Zuteilung."""
+
+    def test_kein_platz_in_der_zuteilung(self):
+        typ = T.LASTTYPEN["hausakku"]
+        self.assertFalse(typ.zuteilung)
+        self.assertEqual(typ.aktor, "hausakku")
+
+    def test_ansteuerung_wie_die_alte_automation(self):
+        typ = T.LASTTYPEN["hausakku"]
+        std = {f.schluessel: T.standardwert(typ, f) for f in typ.felder}
+        self.assertEqual((std["hub"], std["slave"], std["register"]), ("kostal_wr", 71, 1034))
+        self.assertEqual(std["modus_extern"], "2")
+        self.assertEqual((std["nachtladung_beginn"], std["nachtladung_ende"], std["ladeende"]),
+                         ("00:05:00", "05:00:00", "04:30:00"))
+
+    def test_entladesperre_gehoert_dem_hausakku(self):
+        felder = {f.schluessel for f in T.LASTTYPEN["hausakku"].felder}
+        self.assertLessEqual({"akku_sperre", "akku_sperre_laden", "akku_sperre_normal"}, felder)
+        wallbox = {f.schluessel for f in T.LASTTYPEN["wallbox"].felder}
+        self.assertNotIn("akku_sperre", wallbox)
+
+    def test_regler_startwerte_aus_den_helfern(self):
+        alt = {r.schluessel: r.alt_entity for r in T.LASTTYPEN["hausakku"].eigene_regler}
+        self.assertEqual(alt["ladeleistung"], "input_number.speicher_ladeleistung")
+        self.assertEqual(alt["max_soc"], "input_number.speicher_netzladung_max_soc")
+        self.assertEqual(alt["netzladung"], "input_boolean.speicher_netzladung_aktiv")
+

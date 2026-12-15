@@ -13,7 +13,8 @@ HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
 WALLBOX = {"frc": "select.go_echarger_208116_frc", "psm": "select.go_echarger_208116_psm",
   "amp": "number.go_echarger_208116_amp", "acs": "switch.go_echarger_208116_acs",
   "auto_status": "sensor.go_echarger_208116_car", "soc_auto": "sensor.ev1_soc_effektiv",
-  "akku_sperre_laden": 15000, "akku_sperre_normal": 50, "phasen_hysterese": 120,
+  # Entladesperre seit 0.14.0 beim Hausakku (test_hausakku_ha.py)
+  "phasen_hysterese": 120,
   "nominal_w": 11000, "steckt": "binary_sensor.go_echarger_208116_car", "gierig": True}
 # Generische Last mit Helfern (Phase-1-Form)
 GENERISCH = {"freigabe": "input_boolean.freigabe_poolpumpe",

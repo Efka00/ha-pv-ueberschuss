@@ -1,6 +1,6 @@
 """Zahlen-Entities: Priorität je Last und eigene Regler.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-04  Phase 2: Priorität (Rangliste) für jede Last,
@@ -13,6 +13,8 @@ Changelog:
                        mehr (jetzt ein Sensor); die alte Number-Entity wird
                        aus der Registry entfernt, statt verwaist liegen zu
                        bleiben.
+    0.4.0  2026-12-15  Regler des Hausakkus (Max-SOC, Ladeleistung, Hysterese,
+                       Sicherheitsfaktor, Vollladung alle … Tage).
 
 PRIORITÄT
     Jede Last hat number.brain_<kennung>_prioritaet, 1..Anzahl Lasten.
@@ -56,6 +58,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                      if r.art == REGLER_ZAHL]
         async_add_entities(nur_freie(hass, entities),
                            config_subentry_id=last.subentry_id)
+    if brain.hausakku_last is not None:
+        h = brain.hausakku_last
+        async_add_entities(nur_freie(hass, [ReglerNumber(brain, h, r)
+                                            for r in alle_regler(h.typ)
+                                            if r.art == REGLER_ZAHL]),
+                           config_subentry_id=h.subentry_id)
 
 
 class PrioritaetNumber(LastEntity, NumberEntity):

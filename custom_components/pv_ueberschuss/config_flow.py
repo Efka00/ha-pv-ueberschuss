@@ -1,6 +1,6 @@
 """Config Flow: Hauptentry und Menü (Anlage, Lasten) wie bei der Bewässerung.
 
-Version 0.7.0
+Version 0.8.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -23,6 +23,9 @@ Changelog:
     0.6.0  2026-12-10  Tagesbilanz: Grundverbrauch, PV-Ist, Akku-Kapazität.
     0.7.0  2026-12-14  Netz-Limit: Netzbezug am Zähler (optional) und Limit
                        in W (Hauptsicherung).
+    0.8.0  2026-12-15  Menüpunkt "Hausakku": legt das Gerät Hausakku an bzw.
+                       bearbeitet es. Er steht nicht unter "Last hinzufügen"
+                       und nicht in den Listen der Lasten (keine Zuteilung).
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Menü: welche Quelle, welche Last mit
@@ -157,17 +160,27 @@ class PVUeberschussConfigFlow(ConfigFlow, domain=DOMAIN):
 
 # ---- Lasten ----------------------------------------------------------------
 
-def _andere_lasten(entry: ConfigEntry,
-                   ausser: str | None = None) -> dict[str, LastTyp]:
-    """Vorhandene Lasten {kennung: typ}, optional ohne eine Subentry-ID."""
+def _andere_lasten(entry: ConfigEntry, ausser: str | None = None,
+                   nur_lasten: bool = False) -> dict[str, LastTyp]:
+    """Vorhandene Geräte {kennung: typ}, optional ohne eine Subentry-ID.
+    ``nur_lasten``: ohne Hausakku (z. B. für "Nur zusammen mit")."""
     andere: dict[str, LastTyp] = {}
     for sub_id, sub in entry.subentries.items():
         if sub.subentry_type != SUBENTRY_LAST or sub_id == ausser:
             continue
         typ = LASTTYPEN.get(sub.data.get(CONF_TYP, ""))
-        if typ is not None:
+        if typ is not None and (typ.zuteilung or not nur_lasten):
             andere[sub.data[CONF_KENNUNG]] = typ
     return andere
+
+
+def _hausakku(entry: ConfigEntry) -> ConfigSubentry | None:
+    """Das Gerät Hausakku, falls eingerichtet."""
+    for sub in entry.subentries.values():
+        typ = LASTTYPEN.get(sub.data.get(CONF_TYP, ""))
+        if sub.subentry_type == SUBENTRY_LAST and typ is not None and not typ.zuteilung:
+            return sub
+    return None
 
 
 def _selector(feld: Feld, andere_kennungen: list[str]) -> Any:
@@ -252,9 +265,10 @@ def _bereinigen(daten: dict[str, Any]) -> dict[str, Any]:
 
 
 def _lasten(entry: ConfigEntry) -> list[ConfigSubentry]:
-    """Lasten nach Name sortiert."""
+    """Lasten nach Name sortiert (ohne Hausakku, der hat sein Menü)."""
     return sorted((sub for sub in entry.subentries.values()
-                   if sub.subentry_type == SUBENTRY_LAST),
+                   if sub.subentry_type == SUBENTRY_LAST
+                   and getattr(LASTTYPEN.get(sub.data.get(CONF_TYP, "")), "zuteilung", True)),
                   key=lambda sub: sub.title.lower())
 
 
@@ -293,7 +307,26 @@ class PVOptionsFlow(OptionsFlow):
         menue = ["anlage", "last_neu"]
         if _lasten(self.config_entry):
             menue += ["last_bearbeiten", "lasten_loeschen"]
+        menue.append("hausakku")
         return self.async_show_menu(step_id="init", menu_options=menue)
+
+    # -- Hausakku (eigenes Gerät, seit 0.8.0) ----------------------------------------
+
+    async def async_step_hausakku(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Einrichten (erstes Mal) oder bearbeiten – dieselben Formulare wie
+        bei den Lasten, mit festem Typ und fester Kennung."""
+        vorhanden = _hausakku(self.config_entry)
+        if vorhanden is not None:
+            self._sub_id = vorhanden.subentry_id
+            return await self.async_step_last_daten()
+        typ = LASTTYPEN["hausakku"]
+        problem = kennung_pruefen("hausakku", typ, _andere_lasten(self.config_entry))
+        if problem:
+            return self.async_abort(reason=problem)
+        self._name, self._kennung, self._typ = "Hausakku", "hausakku", typ
+        return await self.async_step_last_einstellungen()
 
     # -- Anlage (Quellen und Regler) ----------------------------------------------
 
@@ -330,7 +363,7 @@ class PVOptionsFlow(OptionsFlow):
             vol.Optional(CONF_KENNUNG): selector.TextSelector(),
             vol.Required(CONF_TYP, default="generisch"): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=list(LASTTYPEN),
+                    options=[k for k, t in LASTTYPEN.items() if t.zuteilung],
                     translation_key="lasttyp",
                     mode=selector.SelectSelectorMode.DROPDOWN)),
         })
@@ -343,7 +376,7 @@ class PVOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         assert self._typ is not None
-        andere = sorted(_andere_lasten(self.config_entry))
+        andere = sorted(_andere_lasten(self.config_entry, nur_lasten=True))
         fehler: dict[str, str] = {}
         if user_input is not None:
             user_input = _flach(user_input)
@@ -390,7 +423,7 @@ class PVOptionsFlow(OptionsFlow):
         sub = entry.subentries[self._sub_id]
         typ = LASTTYPEN[sub.data[CONF_TYP]]
         kennung = sub.data[CONF_KENNUNG]
-        andere = sorted(_andere_lasten(entry, ausser=sub.subentry_id))
+        andere = sorted(_andere_lasten(entry, ausser=sub.subentry_id, nur_lasten=True))
         fehler: dict[str, str] = {}
         if user_input is not None:
             user_input = _flach(user_input)

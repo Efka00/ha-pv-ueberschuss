@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.13.0
+Version 0.14.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -50,6 +50,9 @@ Changelog:
     0.13.0 2026-12-14  Lernende Einschaltschwelle (lastlernen.py), dynamischer
                        MinSOC aus der Tagesbilanz, Netz-Limit für die Wallbox,
                        Ablaufzeiten (Octopus-Nacht, Vollladen, Plandaten).
+    0.14.0 2026-12-15  Hausakku als eigenes Gerät: Nachladung aus dem Netz
+                       (ersetzt die Automation samt Helfern), Winter-
+                       Vollladung, Entladesperre zieht von der Wallbox um.
 """
 
 from __future__ import annotations

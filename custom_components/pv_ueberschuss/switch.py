@@ -1,6 +1,6 @@
 """Master-Schalter „Brain aktiv“.
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst.
@@ -10,6 +10,7 @@ Changelog:
                        Ladeplans als Schalter-Regler (Icon je Regler).
     0.4.0  2026-12-14  Hauptschalter "MinSOC dynamisch" (Tagesbilanz darf das
                        MinSOC-Gate öffnen), Standard an.
+    0.5.0  2026-12-15  Hausakku: Netzladung, Winter-Vollladung.
 
 WARUM
     Konvention: Neue Funktionen bekommen einen Master-Schalter. Außerdem
@@ -39,7 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
     brain = entry.runtime_data
     async_add_entities(nur_freie(hass, [BrainAktivSwitch(brain),
                                         MinsocDynamischSwitch(brain)]))
-    for last in brain.lasten:
+    for last in brain.geraete:
         entities = [ReglerSwitch(brain, last, r) for r in alle_regler(last.typ)
                     if r.art == REGLER_SCHALTER]
         if entities:

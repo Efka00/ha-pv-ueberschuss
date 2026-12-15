@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.8.0
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -40,6 +40,10 @@ Changelog:
                        Pflichtladen), dynamischer MinSOC öffnet das Hausakku-
                        Gate fürs PV-Laden, Ablaufzeiten (Octopus-Nacht endet
                        mit der Nacht, Vollladen nach 24 h).
+    0.9.0  2026-12-15  Wallbox: Die Entladesperre gehört dem Hausakku
+                       (hausakku.py). Die Wallbox entscheidet weiter nach
+                       wallbox.akku_soll, geschrieben wird über den Hausakku.
+                       Ohne Hausakku-Gerät gelten die alten Wallbox-Felder.
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -1008,16 +1012,25 @@ class WallboxAktor(Aktor):
         async with self._lock:
             await self._akku_pruefen()
 
+    def _hausakku_sperrt(self) -> bool:
+        """Entladesperre über das Gerät Hausakku (seit 0.9.0)?"""
+        h = self.brain.hausakku
+        return h is not None and h.hat_sperre()
+
     async def _akku_pruefen(self) -> None:
         """Sperre mit der Regel abgleichen (wallbox.akku_soll), nur bei
         Abweichung schreiben. Kostal nicht lesbar -> nichts tun."""
         d = self.last.daten
-        if not d.get("akku_sperre"):
+        if not d.get("akku_sperre") and not self._hausakku_sperrt():
             return
         soll = wb.akku_soll(self._daten.get("merker", wb.AUTOAUS),
                             self._wert("auto_status", text) == wb.STATUS_LAEDT,
                             self.brain.modus(self.last) or wb.AUTOMATIK)
         if soll is None:
+            return
+        if self._hausakku_sperrt():
+            assert self.brain.hausakku is not None
+            await self.brain.hausakku.async_sperre(soll)
             return
         watt = float(d.get("akku_sperre_laden" if soll == "laden" else "akku_sperre_normal")
                      or (15000 if soll == "laden" else 50))
@@ -1044,6 +1057,9 @@ class WallboxAktor(Aktor):
             elif was == "vollladen":
                 # Eigener Regler: ausschalten = Vorrang endet
                 self.brain.regler_setzen(self.last, "vollladen", bool(wert))
+            elif was == "akku" and self._hausakku_sperrt():
+                assert self.brain.hausakku is not None
+                await self.brain.hausakku.async_sperre(str(wert), nur_abweichung=False)
             elif was == "akku" and d.get("akku_sperre"):
                 watt = d.get("akku_sperre_laden" if wert == "laden" else "akku_sperre_normal")
                 await self._dienst("number", "set_value", d["akku_sperre"],

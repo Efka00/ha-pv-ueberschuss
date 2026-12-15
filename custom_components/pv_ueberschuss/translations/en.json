@@ -50,7 +50,10 @@
     }
   },
   "options": {
-    "abort": {},
+    "abort": {
+      "kennung_kollision": "Identifier hausakku is taken.",
+      "kennung_vergeben": "Identifier hausakku is taken."
+    },
     "error": {
       "kennung_ungueltig": "Lowercase letters, digits and _ only.",
       "kennung_vergeben": "Identifier already used.",
@@ -67,7 +70,8 @@
           "anlage": "Configure system",
           "last_neu": "Add load",
           "last_bearbeiten": "Edit load",
-          "lasten_loeschen": "Delete loads"
+          "lasten_loeschen": "Delete loads",
+          "hausakku": "Home battery"
         }
       },
       "anlage": {
@@ -249,16 +253,52 @@
               "abgleich_zeit": "Afternoon PV of today is rechecked against the forecast."
             }
           },
-          "hausakku": {
-            "name": "Home battery",
-            "description": "Protect the home battery while grid charging.",
+          "modbus": {
+            "name": "Inverter (Modbus)",
+            "description": "How the battery is controlled.",
             "data": {
-              "akku_sperre": "Battery lock (Kostal)",
+              "hub": "Modbus hub",
+              "slave": "Modbus slave",
+              "register": "Charge power register",
+              "modus_sensor": "Battery mode",
+              "modus_extern": "Value for external"
+            },
+            "data_description": {
+              "hub": "Modbus hub of the inverter.",
+              "slave": "Device address, Kostal: 71.",
+              "register": "Kostal 1034: absolute DC charge power, negative = charge.",
+              "modus_sensor": "Shows whether the inverter accepts external control.",
+              "modus_extern": "Kostal: 2."
+            }
+          },
+          "nachtladung": {
+            "name": "Night charging",
+            "description": "Cheap window, end time, reserve, counter.",
+            "data": {
+              "nachtladung_beginn": "Grid charging from",
+              "nachtladung_ende": "Grid charging until",
+              "ladeende": "Charged by",
+              "min_soc_wr": "Inverter min SOC",
+              "netzladung_zaehler": "Grid charge counter"
+            },
+            "data_description": {
+              "nachtladung_beginn": "Start of the cheap window.",
+              "nachtladung_ende": "End of the window; charging stops at the latest here.",
+              "ladeende": "Start is placed so charging finishes at this time.",
+              "min_soc_wr": "Reserve the battery does not go below. Read only.",
+              "netzladung_zaehler": "Daily counter of battery charging from grid."
+            }
+          },
+          "hausakku": {
+            "name": "Discharge lock",
+            "description": "Protect the home battery while the car charges.",
+            "data": {
+              "akku_sperre": "Discharge lock (Kostal)",
               "akku_sperre_laden": "Value while grid charging",
               "akku_sperre_normal": "Value otherwise"
             },
             "data_description": {
-              "akku_sperre": "Raised while grid charging so the battery does not discharge into the car.",
+              "akku_sperre": "Raised while the car charges so the battery does not discharge into the car.",
               "akku_sperre_laden": "In W.",
               "akku_sperre_normal": "In W."
             }
@@ -429,16 +469,52 @@
               "abgleich_zeit": "Afternoon PV of today is rechecked against the forecast."
             }
           },
-          "hausakku": {
-            "name": "Home battery",
-            "description": "Protect the home battery while grid charging.",
+          "modbus": {
+            "name": "Inverter (Modbus)",
+            "description": "How the battery is controlled.",
             "data": {
-              "akku_sperre": "Battery lock (Kostal)",
+              "hub": "Modbus hub",
+              "slave": "Modbus slave",
+              "register": "Charge power register",
+              "modus_sensor": "Battery mode",
+              "modus_extern": "Value for external"
+            },
+            "data_description": {
+              "hub": "Modbus hub of the inverter.",
+              "slave": "Device address, Kostal: 71.",
+              "register": "Kostal 1034: absolute DC charge power, negative = charge.",
+              "modus_sensor": "Shows whether the inverter accepts external control.",
+              "modus_extern": "Kostal: 2."
+            }
+          },
+          "nachtladung": {
+            "name": "Night charging",
+            "description": "Cheap window, end time, reserve, counter.",
+            "data": {
+              "nachtladung_beginn": "Grid charging from",
+              "nachtladung_ende": "Grid charging until",
+              "ladeende": "Charged by",
+              "min_soc_wr": "Inverter min SOC",
+              "netzladung_zaehler": "Grid charge counter"
+            },
+            "data_description": {
+              "nachtladung_beginn": "Start of the cheap window.",
+              "nachtladung_ende": "End of the window; charging stops at the latest here.",
+              "ladeende": "Start is placed so charging finishes at this time.",
+              "min_soc_wr": "Reserve the battery does not go below. Read only.",
+              "netzladung_zaehler": "Daily counter of battery charging from grid."
+            }
+          },
+          "hausakku": {
+            "name": "Discharge lock",
+            "description": "Protect the home battery while the car charges.",
+            "data": {
+              "akku_sperre": "Discharge lock (Kostal)",
               "akku_sperre_laden": "Value while grid charging",
               "akku_sperre_normal": "Value otherwise"
             },
             "data_description": {
-              "akku_sperre": "Raised while grid charging so the battery does not discharge into the car.",
+              "akku_sperre": "Raised while the car charges so the battery does not discharge into the car.",
               "akku_sperre_laden": "In W.",
               "akku_sperre_normal": "In W."
             }
@@ -495,7 +571,8 @@
         "pool_waermepumpe": "Pool heat pump",
         "klima": "Air conditioner",
         "entfeuchter": "Dehumidifier",
-        "wallbox": "Wallbox"
+        "wallbox": "Wallbox",
+        "hausakku": "Home battery"
       }
     }
   },
@@ -621,6 +698,30 @@
       },
       "einschalten_ab": {
         "name": "Switch on from"
+      },
+      "ziel_soc": {
+        "name": "Night target SOC"
+      },
+      "ziel_herleitung": {
+        "name": "Target derivation"
+      },
+      "ladestart": {
+        "name": "Charge start"
+      },
+      "ladestatus": {
+        "name": "Charge status"
+      },
+      "nacht_kwh": {
+        "name": "Grid charge last night"
+      },
+      "nacht_start_soc": {
+        "name": "Start SOC last night"
+      },
+      "nacht_ziel_soc": {
+        "name": "Target SOC last night"
+      },
+      "letzte_vollladung": {
+        "name": "Last full charge"
       }
     },
     "switch": {
@@ -650,6 +751,12 @@
       },
       "wintermodus": {
         "name": "Winter mode"
+      },
+      "netzladung": {
+        "name": "Grid charging"
+      },
+      "vollladung": {
+        "name": "Winter full charge"
       }
     },
     "number": {
@@ -712,6 +819,21 @@
       },
       "kwh_pro_prozent": {
         "name": "kWh per %"
+      },
+      "max_soc": {
+        "name": "Grid charge max SOC"
+      },
+      "ladeleistung": {
+        "name": "Grid charge power"
+      },
+      "hysterese": {
+        "name": "Hysteresis"
+      },
+      "sicherheitsfaktor": {
+        "name": "Consumption safety factor"
+      },
+      "vollladung_tage": {
+        "name": "Full charge every"
       }
     },
     "select": {
@@ -740,6 +862,12 @@
       },
       "minsoc_dyn_frei": {
         "name": "Dynamic min SOC open"
+      },
+      "vollladung_faellig": {
+        "name": "Full charge due"
+      },
+      "laedt": {
+        "name": "Grid charging"
       }
     }
   },
@@ -747,6 +875,10 @@
     "eingaenge_fehlen": {
       "title": "PV brain: inputs missing",
       "description": "These inputs have had no valid value for more than 60 s: {liste}. The brain falls back to the safe side."
+    },
+    "hausakku_modus": {
+      "title": "Home battery: external control missing",
+      "description": "The battery mode has been {modus} instead of {erwartet} for more than 10 minutes. Night charging is paused."
     },
     "plan_veraltet": {
       "title": "{last}: charging plan without calendar",

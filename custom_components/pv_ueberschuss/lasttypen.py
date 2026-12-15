@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.7.0
+Version 0.8.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -50,6 +50,11 @@ Changelog:
                        gelernt" und "Einschalten ab". Anlaufzeit je Typ.
                        Hauptgerät: MinSOC dynamisch (Schalter, Budget,
                        Reserve, Freigabe).
+    0.8.0  2026-12-15  Gerätetyp "hausakku" (speicher.py, hausakku.py):
+                       Nachladung aus dem Netz, Winter-Vollladung, Entlade-
+                       sperre. Kein Platz in der Rangliste (zuteilung=False).
+                       Die Felder der Entladesperre ziehen von der Wallbox
+                       hierher.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -373,6 +378,9 @@ class LastTyp:
     quota: bool = False
     # Leistung lernen, Einschaltschwelle daraus (lastlernen.py, seit 0.7.0)
     lernt: bool = False
+    # False = keine Last der Zuteilung (Hausakku): keine Rangliste, kein
+    # Status/Grund, eigenes Menü statt "Last hinzufügen"
+    zuteilung: bool = True
     # So lange nach dem Einschalten wird nicht gelernt (Anlaufspitze,
     # Kompressor der Klima zieht erst nach einigen Minuten).
     anlauf_s: float = 60
@@ -419,18 +427,70 @@ GOE: tuple[Feld, ...] = (
     Feld("zaehler", ART_ENTITY, ("sensor",), pflicht=False),
     # Akku-Inhalt + restliche PV-Prognose heute (kWh), für die Spätschicht
     Feld("restenergie", ART_ENTITY, ("sensor",), pflicht=False),
-    # Hausakku beim Netz-Pflichtladen sperren (Kostal "min home consumption")
-    Feld("akku_sperre", ART_ENTITY, ("number",), pflicht=False),
-    Feld("akku_sperre_laden", ART_ZAHL, standard=15000, minimum=0, maximum=40000,
-         schritt=50, einheit="W"),
-    Feld("akku_sperre_normal", ART_ZAHL, standard=50, minimum=0, maximum=40000,
-         schritt=50, einheit="W"),
+    # Entladesperre (Kostal "min home consumption") gehört seit 0.8.0 dem
+    # Hausakku (HAUSAKKU unten). Alte Wallbox-Subentries tragen die Felder
+    # noch; die Wallbox nutzt sie, bis ein Hausakku eingerichtet ist.
     # Täglich Manuell -> Automatik (wie bei den anderen Lasten)
     _RESET,
     # Hysterese der Phasenumschaltung: Vorschau muss so lange stehen
     Feld("phasen_hysterese", ART_ZAHL, standard=120, minimum=0, maximum=1800,
          schritt=10, einheit="s"),
 )
+
+# Hausakku (seit 0.8.0): Nachladung aus dem Netz wie die frühere Automation
+# "Speicher Netzladung (00-05 Uhr)", Kostal per Modbus. Siehe speicher.py.
+ENTLADESPERRE: tuple[Feld, ...] = (
+    # Kostal "min home consumption": beim Laden des Autos hochgesetzt, damit
+    # der Hausakku nicht ins Auto entlädt (Regel in wallbox.akku_soll).
+    Feld("akku_sperre", ART_ENTITY, ("number",), pflicht=False),
+    Feld("akku_sperre_laden", ART_ZAHL, standard=15000, minimum=0, maximum=40000,
+         schritt=50, einheit="W"),
+    Feld("akku_sperre_normal", ART_ZAHL, standard=50, minimum=0, maximum=40000,
+         schritt=50, einheit="W"),
+)
+
+HAUSAKKU: tuple[Feld, ...] = (
+    # Modbus wie in automation.speicher_netzladung_00_05_uhr
+    Feld("hub", ART_TEXT, standard="kostal_wr"),
+    Feld("slave", ART_ZAHL, standard=71, minimum=1, maximum=255, schritt=1),
+    Feld("register", ART_ZAHL, standard=1034, minimum=0, maximum=65535, schritt=1),
+    # Nur bei externem Batteriemodus laden (Kostal: "2")
+    Feld("modus_sensor", ART_ENTITY, ("sensor",)),
+    Feld("modus_extern", ART_TEXT, standard="2"),
+    # Nachtfenster und Ladeende (Rest bis Fensterende = Puffer)
+    Feld("nachtladung_beginn", ART_ZEIT, standard="00:05:00"),
+    Feld("nachtladung_ende", ART_ZEIT, standard="05:00:00"),
+    Feld("ladeende", ART_ZEIT, standard="04:30:00"),
+    # Reserve = Min-SOC des Wechselrichters (nur gelesen)
+    Feld("min_soc_wr", ART_ENTITY, ("number", "sensor"), pflicht=False),
+    # Kostal-Tageszähler Batterieladung aus dem Netz (Bericht der Nacht)
+    Feld("netzladung_zaehler", ART_ENTITY, ("sensor",), pflicht=False),
+) + ENTLADESPERRE
+
+# Regler des Hausakkus. Startwerte aus den Helfern der alten Automation.
+HAUSAKKU_REGLER: tuple[Regler, ...] = (
+    Regler("netzladung", REGLER_SCHALTER, "", True,
+           alt_entity="input_boolean.speicher_netzladung_aktiv",
+           icon="mdi:transmission-tower-export"),
+    Regler("vollladung", REGLER_SCHALTER, "", True, icon="mdi:battery-sync"),
+    Regler("max_soc", REGLER_ZAHL, "", 90, maximum=100, schritt=5, einheit="%",
+           alt_entity="input_number.speicher_netzladung_max_soc", icon="mdi:battery-90"),
+    Regler("ladeleistung", REGLER_ZAHL, "", 2500, minimum=500, maximum=10000, schritt=100,
+           einheit="W", alt_entity="input_number.speicher_ladeleistung", konfig=True,
+           icon="mdi:battery-charging"),
+    Regler("hysterese", REGLER_ZAHL, "", 5, maximum=20, schritt=1, einheit="%",
+           alt_entity="input_number.speicher_hysterese", konfig=True,
+           icon="mdi:arrow-expand-vertical"),
+    Regler("sicherheitsfaktor", REGLER_ZAHL, "", 1.15, minimum=1, maximum=2, schritt=0.05,
+           alt_entity="input_number.speicher_sicherheitsfaktor", konfig=True,
+           icon="mdi:shield-plus-outline"),
+    Regler("vollladung_tage", REGLER_ZAHL, "", 14, minimum=1, maximum=60, schritt=1,
+           einheit="d", konfig=True, icon="mdi:calendar-sync"),
+)
+
+# Anzeige-Sensoren des Hausakkus (sensor.brain_<kennung>_<schluessel>)
+HAUSAKKU_SENSOREN = ("ziel_soc", "ziel_herleitung", "ladestart", "ladestatus",
+                     "nacht_kwh", "nacht_start_soc", "nacht_ziel_soc", "letzte_vollladung")
 
 # ---- Die Typen ------------------------------------------------------------
 #
@@ -484,6 +544,15 @@ LASTTYPEN: dict[str, LastTyp] = {
             aktor="wallbox", ev_budget=True, geraet_feld="frc",
             eigene_regler=WALLBOX_REGLER, zusatz_regler=WALLBOX_ZUSATZ,
         ),
+        LastTyp(
+            "hausakku",
+            HAUSAKKU,
+            {"modus_sensor": "sensor.kostal_batteriemodus",
+             "min_soc_wr": "number.plenticore_battery_min_soc",
+             "netzladung_zaehler": "sensor.plenticore_battery_charge_from_grid_day",
+             "akku_sperre": "number.plenticore_battery_min_home_consumption"},
+            aktor="hausakku", eigene_regler=HAUSAKKU_REGLER, zuteilung=False,
+        ),
     )
 }
 
@@ -519,6 +588,9 @@ GRUPPEN: dict[str, tuple[bool, tuple[str, ...]]] = {
     "auto": (True, ("restenergie", "speicher_offset")),
     "ladeplan": (True, (
         "kalender", "nacht_beginn", "nacht_ende", "fenster_ende", "abgleich_zeit")),
+    "modbus": (False, ("hub", "slave", "register", "modus_sensor", "modus_extern")),
+    "nachtladung": (False, ("nachtladung_beginn", "nachtladung_ende", "ladeende", "min_soc_wr",
+                            "netzladung_zaehler")),
     "hausakku": (True, ("akku_sperre", "akku_sperre_laden", "akku_sperre_normal")),
     "quota": (True, (
         "temperatur", "volumen_l", "foerderleistung_lh", "grad_je_umwaelzung",
@@ -624,6 +696,11 @@ def entity_ids(kennung: str, typ: LastTyp) -> dict[str, str]:
         ids["spaetschicht"] = f"binary_sensor.brain_{kennung}_spaetschicht"
         ids["soc_geschaetzt"] = f"binary_sensor.brain_{kennung}_soc_geschaetzt"
         ids["einstecken"] = f"binary_sensor.brain_{kennung}_einstecken"
+    if typ.aktor == "hausakku":
+        for s in HAUSAKKU_SENSOREN:
+            ids[s] = f"sensor.brain_{kennung}_{s}"
+        ids["vollladung_faellig"] = f"binary_sensor.brain_{kennung}_vollladung_faellig"
+        ids["laedt"] = f"binary_sensor.brain_{kennung}_laedt"
     if typ.lernt:
         ids["leistung_gelernt"] = f"sensor.brain_{kennung}_leistung_gelernt"
         ids["einschalten_ab"] = f"sensor.brain_{kennung}_einschalten_ab"
