@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.14.0
+Version 0.15.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -31,6 +31,7 @@ Changelog:
     0.14.0 2026-12-16  PV-Prognose heute/morgen als Liste (alle Anlagen), Felder
                        "zusätzlich" entfallen. Sensoren PV-Prognose heute,
                        Verbleibende Energie, Prognose-Treffer gestern/Schnitt.
+    0.15.0 2026-12-16  Sensoren PV-Prognose Tag 3 bis 7.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -420,6 +421,8 @@ def bau(i):
                  "akku_voll_um": {"name": "Hausakku voll um" if de else "Home battery full at"},
                  "pv_prognose_morgen": {"name": "PV-Prognose morgen (korrigiert)" if de else "PV forecast tomorrow (corrected)"},
                  "pv_prognose_heute": {"name": "PV-Prognose heute (korrigiert)" if de else "PV forecast today (corrected)"},
+                 **{f"pv_prognose_tag_{n}": {"name": f"PV-Prognose Tag {n}" if de else f"PV forecast day {n}"}
+                    for n in range(3, 8)},
                  "verbleibende_energie": {"name": "Verbleibende Energie" if de else "Remaining energy"},
                  "pv_treffer_gestern": {"name": "PV-Prognose Treffer gestern" if de else "PV forecast accuracy yesterday"},
                  "pv_treffer_schnitt": {"name": "PV-Prognose Treffer Schnitt" if de else "PV forecast accuracy average"},

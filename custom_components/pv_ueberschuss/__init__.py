@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 1.0.0
+Version 1.0.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -73,6 +73,15 @@ Changelog:
                        Ladeplan mit korrigierter Prognose. Neue Sensoren:
                        PV-Prognose heute, Verbleibende Energie, Prognose-
                        Treffer gestern/Schnitt. Eigenes Symbol (brand/).
+    1.0.1  2026-12-16  PV-Prognose Tag 3 bis 7 (roh, Summe aller Anlagen aus
+                       den Folge-Sensoren von Open-Meteo) – die Uhr-Karte
+                       braucht Solcast nicht mehr. Prognose-, Verbleibende-
+                       Energie- und Treffer-Sensoren schreiben Langzeit-
+                       Statistik (Tageswerte "Prognose vs. Ist"). Hausakku
+                       voll um: hält "voll seit" fest statt jede Minute neu
+                       zu schreiben, Attribut "stand" sagt in Worten, warum
+                       keine Uhrzeit dasteht. Dasselbe Attribut an PV-
+                       Korrektur nächste Stunde und PV-Prognosefehler.
 """
 
 from __future__ import annotations

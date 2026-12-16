@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 1.0.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 1.0.1:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -38,6 +38,10 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > Neu sind PV-Prognose heute, Verbleibende Energie und der Prognose-Treffer
 > (gestern, Schnitt 14 Tage) – sie ersetzen die Helfer und die Treffer-
 > Automation. Dazu ein eigenes Symbol.
+> 1.0.1 ergänzt PV-Prognose Tag 3 bis 7 (Summe aller Anlagen) und
+> Langzeit-Statistik für Prognose und Treffer – Solcast wird nicht mehr gebraucht.
+> „Hausakku voll um“ zeigt „voll seit“ und sagt im Attribut `stand`, warum
+> sonst keine Uhrzeit dasteht; ebenso PV-Korrektur und Prognosefehler.
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau

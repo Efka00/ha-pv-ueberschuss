@@ -1,6 +1,6 @@
 """Tagesbilanz in Home Assistant: messen, lernen, kalibrieren.
 
-Version 0.7.0
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung. Rechnet in prognose.py (rein,
@@ -38,6 +38,15 @@ Changelog:
                        Prognose-Treffer je Tag (ersetzt die Automation
                        "Prognose-Treffer erfassen"), Tagessummen roh/
                        korrigiert für heute und morgen.
+    0.8.0  2026-12-16  prognose_spaeter(offset): rohe Tagessumme für Tag 3
+                       bis 7 aus den Folge-Sensoren der Anlagen
+                       (pvprognose.tages_id).
+    0.9.0  2026-12-16  "Voll um" für die Anzeige: Der Zeitpunkt, an dem der
+                       Akku voll wurde, wird gemerkt (auch über einen Neustart)
+                       statt jede Minute "jetzt"; voll_stand in Worten
+                       (prognose.voll_seit/voll_stand).
+                       Stand der Korrektur und des Prognosefehlers in Worten
+                       (pvlernen.stand_korrektur/stand_fehler).
 
 TAKT (jede Minute)
     * Grundverbrauch (W) und PV-Ist (W) werden zur Energie der laufenden
@@ -373,9 +382,34 @@ class Tagesbilanz:
         return self.wirksam(1.0, 1)
 
     @property
+    def stand_korrektur(self) -> str:
+        """Korrekturfaktor der nächsten Stunde in Worten (Attribut "stand")."""
+        return pl.stand_korrektur(self.pruefung, self.archiv.tage_mit_ist,
+                                  self.faktor_naechste_stunde)
+
+    @property
+    def stand_fehler(self) -> str:
+        """Prognosefehler je Stunde in Worten (Attribut "stand")."""
+        return pl.stand_fehler(self.pruefung)
+
+    @property
     def prognose_morgen(self) -> float | None:
         """Korrigierte Tagessumme für morgen (ohne Nowcast, zu weit weg)."""
         return self._summe_korrigiert(1, dt_util.now())
+
+    def prognose_spaeter(self, tag_offset: int) -> float | None:
+        """Rohe Tagessumme für einen späteren Tag (2 = übermorgen = "Tag 3"
+        bis 6 = "Tag 7"). Die Sensoren kommen aus den Anlagen von "heute"
+        (pvprognose.tages_id). Passt eine Anlage nicht oder fehlt ihr Wert:
+        None. Nicht korrigiert – siehe pvprognose, SPÄTERE TAGE."""
+        anlagen = []
+        for heute_id in self.prognose_ids(0):
+            eid = pp.tages_id(heute_id, tag_offset)
+            z = self.hass.states.get(eid) if eid else None
+            if z is None:
+                return None
+            anlagen.append((z.state, z.attributes))
+        return pp.tagessumme(anlagen)
 
     @property
     def verbleibend(self) -> float | None:
@@ -386,6 +420,27 @@ class Tagesbilanz:
         if soc is None or e is None or e.pv_rest is None:
             return None
         return soc / 100 * self.kapazitaet + e.pv_rest
+
+    # -- "Voll um" für die Anzeige -----------------------------------------------------
+
+    @property
+    def voll_seit(self) -> datetime | None:
+        """Seit wann der Hausakku voll ist (gemerkt, siehe prognose.voll_seit)."""
+        wert = self._daten.get("voll_seit")
+        return dt_util.parse_datetime(wert) if wert else None
+
+    @property
+    def voll_um(self) -> datetime | None:
+        """Für den Sensor: voll seit … oder wird voll um …, sonst None."""
+        seit = self.voll_seit
+        if seit is not None:
+            return seit
+        return self.ergebnis.voll_um if self.ergebnis else None
+
+    @property
+    def voll_stand(self) -> str:
+        """Warum "voll um" gerade so aussieht, in Worten."""
+        return pg.voll_stand(self.ergebnis, self.voll_seit, dt_util.now())
 
     # -- Prognose-Treffer ------------------------------------------------------------
 
@@ -452,8 +507,10 @@ class Tagesbilanz:
             anteil = 1.0 - (jetzt.minute * 60 + jetzt.second) / 3600.0
             pv = [(h, self.wirksam(roh, h - jetzt.hour) * (anteil if h == jetzt.hour else 1.0))
                   for h, roh in sorted(werte.items()) if h >= jetzt.hour]
-        self.ergebnis = pg.bilanz(pv, self.profil, self.brain.quelle_wert("soc"),
-                                  self.kapazitaet, jetzt)
+        soc = self.brain.quelle_wert("soc")
+        self.ergebnis = pg.bilanz(pv, self.profil, soc, self.kapazitaet, jetzt)
+        seit = pg.voll_seit(self.voll_seit, soc, jetzt)
+        self._daten["voll_seit"] = None if seit is None else seit.isoformat()
         e = self.ergebnis
         if e.spielraum is None:
             self.reserve = self.budget = None

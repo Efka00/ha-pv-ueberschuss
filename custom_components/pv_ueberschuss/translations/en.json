@@ -649,6 +649,21 @@
       "pv_prognose_heute": {
         "name": "PV forecast today (corrected)"
       },
+      "pv_prognose_tag_3": {
+        "name": "PV forecast day 3"
+      },
+      "pv_prognose_tag_4": {
+        "name": "PV forecast day 4"
+      },
+      "pv_prognose_tag_5": {
+        "name": "PV forecast day 5"
+      },
+      "pv_prognose_tag_6": {
+        "name": "PV forecast day 6"
+      },
+      "pv_prognose_tag_7": {
+        "name": "PV forecast day 7"
+      },
       "verbleibende_energie": {
         "name": "Remaining energy"
       },

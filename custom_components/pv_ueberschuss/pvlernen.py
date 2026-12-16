@@ -1,6 +1,6 @@
 """Lernende Korrektur der PV-Prognose – rein, ohne Home Assistant.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung, Prinzipien aus Akkudoktor-EOS
@@ -13,6 +13,10 @@ Changelog:
                        Rekonstruktion aus Stunden-Sensoren (rekonstruieren,
                        nur für Solcast nötig) entfällt – Open-Meteo zeichnet
                        seine Stundenwerte auf.
+    0.3.0  2026-12-16  stand_korrektur/stand_fehler (1.0.1): in Worten, warum
+                       Korrekturfaktor und Prognosefehler leer sind (Verfahren
+                       "roh", noch kein Tag geprüft) – "unbekannt" allein sah
+                       aus wie ein Fehler.
 
 WARUM (gefunden 10.12.2026)
     Solcast lag im Dezember morgens beim 3- bis 6-Fachen des Ist und zieht
@@ -158,6 +162,33 @@ def faktoren(archiv: Archiv) -> dict[int, float]:
         if n >= MIN_PAARE and len(tage[s]) >= MIN_TAGE and prog > 0:
             aus[s] = min(FAKTOR_GRENZEN[1], max(FAKTOR_GRENZEN[0], ist / prog))
     return aus
+
+
+# ---- Stand in Worten (seit 0.3.0, Attribut "stand" der Diagnose-Sensoren) ----------
+
+def _zahl_text(wert: float, stellen: int = 2) -> str:
+    return f"{wert:.{stellen}f}".replace(".", ",")
+
+
+def stand_korrektur(pruefung: "Pruefung", tage_mit_ist: int, faktor: float | None) -> str:
+    """Warum der Faktor der nächsten Stunde so aussieht (oder leer ist)."""
+    if pruefung.verfahren == ROH or faktor is None:
+        return (f"keine Korrektur, die Prognose gilt roh: noch zu wenig gelernt "
+                f"(je Vorlaufzeit mindestens {MIN_TAGE} Tage und {MIN_PAARE} Stunden "
+                f"mit Ist; bisher {tage_mit_ist} Tage mit Ist)")
+    art = "kalibriert + Nowcast" if pruefung.verfahren == NOWCAST else "kalibriert je Vorlaufzeit"
+    return f"{art}: Prognose × {_zahl_text(faktor)}"
+
+
+def stand_fehler(pruefung: "Pruefung") -> str:
+    """Warum der Prognosefehler je Stunde so aussieht (oder leer ist)."""
+    if pruefung.verfahren == ROH:
+        return "noch kein Fehler: gemessen wird erst, wenn die Korrektur kalibriert ist"
+    if pruefung.fehler is None:
+        return ("noch kein Tag geprüft: braucht einen abgeschlossenen Tag, an dem die "
+                "Korrektur schon galt")
+    tage = "1 Tag" if pruefung.tage == 1 else f"{pruefung.tage} Tage"
+    return f"mittlerer Fehler über {tage} ({pruefung.verfahren})"
 
 
 def nowcast(archiv: Archiv, jetzt: datetime) -> float | None:

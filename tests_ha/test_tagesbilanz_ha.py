@@ -118,6 +118,12 @@ async def test_spielraum_sensoren(hass, uhr, berlin, monkeypatch):
     assert float(hass.states.get("sensor.brain_spielraum_heute").state) == pytest.approx(2.1)
     assert float(hass.states.get("sensor.brain_akku_fehlt").state) == pytest.approx(6.4)
     assert hass.states.get("sensor.brain_akku_voll_um").state.startswith("2026-12-10T12:49")
+    assert hass.states.get("sensor.brain_akku_voll_um").attributes["stand"] == "wird voll um 13:49"  # Ortszeit
+    # Lernschicht noch roh: Korrektur und Fehler leer, "stand" sagt warum
+    vertrauen = hass.states.get("sensor.brain_pv_vertrauen")
+    assert vertrauen.state == "unknown"
+    assert vertrauen.attributes["stand"].startswith("keine Korrektur, die Prognose gilt roh")
+    assert hass.states.get("sensor.brain_pv_fehler").attributes["stand"].startswith("noch kein Fehler")
     # Verbleibende Energie: 6,4 kWh im Akku + 10 kWh PV-Rest
     assert float(hass.states.get("sensor.brain_verbleibende_energie").state) == pytest.approx(16.4)
     heute = hass.states.get("sensor.brain_pv_prognose_heute")
@@ -298,6 +304,59 @@ async def test_neben_anlage_ohne_stundenwerte_mit_dachform(hass, uhr, berlin):
     _prognose(hass, STUNDEN, neben=5.0)                       # 10 + 5 kWh
     pv, _ = entry.runtime_data.bilanz.stunden(date(2026, 12, 10))
     assert pv == pytest.approx({12: 6.0, 13: 6.0, 14: 3.0})
+
+
+async def test_voll_seit_bleibt_stehen_und_ueberlebt_neustart(hass, uhr, berlin, monkeypatch):
+    berlin.move_to("2026-12-10T04:04:00+01:00")
+    monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, QUELLEN["soc"], "100")
+    entry = await _einrichten(hass, GOE)
+    await test_wallbox_ha._zyklus(hass, uhr)
+    zustand = hass.states.get("sensor.brain_akku_voll_um")
+    assert zustand.state.startswith("2026-12-10T03:04")       # UTC
+    assert zustand.attributes["stand"] == "voll seit 04:04"
+    bilanz = entry.runtime_data.bilanz
+    berlin.move_to("2026-12-10T04:30:00+01:00")
+    bilanz.messen(_zeit(hass, "2026-12-10T04:30:00+01:00"), 5000.0)
+    await test_wallbox_ha._zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_akku_voll_um").state.startswith("2026-12-10T03:04")
+    # Gemerkt im gespeicherten Stand: ein Neustart fängt nicht neu an
+    assert bilanz._daten["voll_seit"].startswith("2026-12-10T04:04")
+    hass.states.async_set(QUELLEN["soc"], "90")
+    bilanz.messen(_zeit(hass, "2026-12-10T04:31:00+01:00"), 5060.0)
+    await test_wallbox_ha._zyklus(hass, uhr)
+    zustand = hass.states.get("sensor.brain_akku_voll_um")
+    assert zustand.state == "unknown"
+    assert zustand.attributes["stand"] == "Wert fehlt: PV-Prognose"   # im Test keine gesetzt
+
+
+# ---- Tag 3 bis 7 und Statistik (1.0.1) ---------------------------------------------
+
+async def test_prognose_tag_3_bis_7_summe_aller_anlagen(hass, uhr, berlin):
+    berlin.move_to("2026-12-10T12:00:00+01:00")
+    entry = await _einrichten(hass, GOE)
+    for n in range(2, 7):                                     # d2 = Tag 3 … d6 = Tag 7
+        hass.states.async_set(f"sensor.pv_dach_energy_production_d{n}", str(n), {})
+        for eid in NEBEN_HEUTE:
+            hass.states.async_set(eid.replace("_today", f"_d{n}"), "0.5", {})
+    await test_wallbox_ha._zyklus(hass, uhr)
+    for n in range(3, 8):
+        z = hass.states.get(f"sensor.brain_pv_prognose_tag_{n}")
+        assert float(z.state) == pytest.approx(n - 1 + 1.0)
+        assert z.attributes["state_class"] == "measurement"
+    hass.states.async_set("sensor.pv_spielhaus_energy_production_d4", "unavailable")
+    assert entry.runtime_data.bilanz.prognose_spaeter(4) is None
+
+
+async def test_prognose_sensoren_mit_statistik(hass, uhr, berlin):
+    berlin.move_to("2026-12-10T12:00:00+01:00")
+    await _einrichten(hass, GOE)
+    _prognose(hass, STUNDEN)
+    await test_wallbox_ha._zyklus(hass, uhr)
+    for s in ("pv_prognose_heute", "pv_prognose_morgen", "verbleibende_energie",
+              "pv_treffer_gestern", "pv_treffer_schnitt"):
+        assert hass.states.get(f"sensor.brain_{s}").attributes.get("state_class") == "measurement", s
+    # Nicht jede Bilanz-Zahl: Spielraum bleibt ohne Statistik
+    assert "state_class" not in hass.states.get("sensor.brain_spielraum_heute").attributes
 
 
 # ---- Prognose-Treffer (1.0.0) ------------------------------------------------------

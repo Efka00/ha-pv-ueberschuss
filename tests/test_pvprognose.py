@@ -1,11 +1,12 @@
 """PV-Prognose lesen (pvprognose.py): Stundenwerte je Anlage, Summe, Fenster.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-16  Erste Fassung (1.0.0, Umstieg auf Open-Meteo). Übernimmt
                        die Fälle der alten Tests von ladeplan.pv_fenster,
                        ladeplan.stunden_aus_solcast und pvlernen.stundenwerte.
+    0.2.0  2026-12-16  Tag 3 bis 7 (1.0.1): tages_id, tagessumme.
 
 Lokal:  python3 -m unittest discover -s tests -v
 """
@@ -104,6 +105,27 @@ class Fenster(unittest.TestCase):
     def test_ohne_prognose(self):
         self.assertEqual(P.fenster(None, 13), (None, None))
         self.assertEqual(P.fenster({}, 13), (0, 0))
+
+
+class SpaetereTage(unittest.TestCase):
+
+    def test_id_aus_dem_sensor_heute(self):
+        heute = "sensor.pv_dach_energy_production_today"
+        self.assertEqual(P.tages_id(heute, 2), "sensor.pv_dach_energy_production_d2")
+        self.assertEqual(P.tages_id(heute, 6), "sensor.pv_dach_energy_production_d6")
+
+    def test_fremder_sensor_oder_heute_morgen_keine_id(self):
+        self.assertIsNone(P.tages_id("sensor.solcast_pv_forecast_prognose_heute", 2))
+        self.assertIsNone(P.tages_id("sensor.pv_dach_energy_production_today", 1))
+
+    def test_summe_aller_anlagen(self):
+        anlagen = [("4.0", {"unit_of_measurement": "kWh"}), ("1.5", {}),
+                   ("500", {"unit_of_measurement": "Wh"})]
+        self.assertAlmostEqual(P.tagessumme(anlagen), 6.0)
+
+    def test_fehlt_eine_anlage_keine_summe(self):
+        self.assertIsNone(P.tagessumme([("4.0", {}), ("unavailable", {})]))
+        self.assertIsNone(P.tagessumme([]))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Tagesbilanz: Wird der Hausakku heute noch voll? – rein, ohne HA.
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung (Idee aus Akkudoktor-EOS, entschieden
@@ -17,6 +17,10 @@ Changelog:
     0.4.0  2026-12-16  grundverbrauch(): Hausverbrauch minus alle Lasten des
                        Brains (ersetzt den Template-Helfer
                        sensor.hausleistung_basis).
+    0.5.0  2026-12-16  "Voll um" für die Anzeige (1.0.1): voll_seit() hält
+                       den Zeitpunkt fest, an dem der Akku voll wurde (statt
+                       jede Minute "jetzt"), voll_stand() sagt in Worten,
+                       warum keine Uhrzeit dasteht.
 
 DIE FRAGE
     Ein fester MinSOC (Wallbox 70 %, Entfeuchter 80 %) ist ein Ersatz für
@@ -225,6 +229,60 @@ def _voll_um(pv: list[tuple[int, float]], last: list[tuple[int, float]],
             return start + dauer * (fehlt / netto)
         fehlt -= netto
     return None
+
+
+# ---- "Voll um" für die Anzeige (seit 0.5.0) -------------------------------------
+#
+# WARUM: bilanz().voll_um ist bei vollem Akku "jetzt" – der Sensor schrieb
+# dann jede Minute einen neuen Zeitstempel in den Verlauf. Und "unbekannt"
+# hieß mal "wird heute nicht voll", mal "Wert fehlt". Ein Zeitstempel-
+# Sensor kann keinen Text zeigen, daher das Attribut "stand".
+
+# Erst unter 99 % SOC gilt der Akku wieder als "nicht voll": Der Kostal
+# pendelt nach der Vollladung zwischen 99 und 100 % – ohne diese Schwelle
+# finge "voll seit" bei jedem Pendeln neu an.
+VOLL_TOLERANZ_SOC = 1.0
+
+
+def voll_seit(bisher: datetime | None, soc: float | None,
+              jetzt: datetime) -> datetime | None:
+    """Seit wann der Akku voll ist. ``bisher``: der gemerkte Zeitpunkt.
+
+    SOC unbekannt: nichts ändern (ein fehlender Wert heißt nicht "leer")."""
+    if soc is None:
+        return bisher
+    if soc >= 100.0:
+        return bisher or jetzt
+    if bisher is not None and soc >= 100.0 - VOLL_TOLERANZ_SOC:
+        return bisher
+    return None
+
+
+def _kwh_text(kwh: float) -> str:
+    return f"{kwh:.1f}".replace(".", ",")
+
+
+def _uhr_text(zeit: datetime, jetzt: datetime) -> str:
+    if zeit.date() == jetzt.date():
+        return zeit.strftime("%H:%M")
+    return zeit.strftime("%d.%m. %H:%M")
+
+
+def voll_stand(b: Bilanz | None, seit: datetime | None, jetzt: datetime) -> str:
+    """Der Stand von "Hausakku voll um" in Worten (Attribut ``stand``)."""
+    if seit is not None:
+        return f"voll seit {_uhr_text(seit, jetzt)}"
+    if b is None:
+        return "noch nicht gerechnet"
+    if b.akku_fehlt is None:
+        return "Wert fehlt: Ladestand (SOC)"
+    if b.voll_um is not None:
+        return f"wird voll um {_uhr_text(b.voll_um, jetzt)}"
+    if b.pv_rest is None:
+        return "Wert fehlt: PV-Prognose"
+    if b.verbrauch_rest is None:
+        return "Wert fehlt: Verbrauchsprofil"
+    return f"wird heute nicht voll (es fehlen {_kwh_text(b.akku_fehlt)} kWh)"
 
 
 # ---- Dynamischer MinSOC (seit 0.3.0) ------------------------------------------

@@ -165,5 +165,25 @@ class Startwerte(unittest.TestCase):
         self.assertEqual(p["2026-12-06T10:00:00"], {"5": {"roh": 1.0}})   # 29 h voraus
 
 
+class StandInWorten(unittest.TestCase):
+    """Attribut "stand" der Diagnose-Sensoren (1.0.1)."""
+
+    def test_roh_nennt_die_tage(self):
+        p = L.Pruefung(L.ROH, 0, None)
+        text = L.stand_korrektur(p, 2, None)
+        self.assertTrue(text.startswith("keine Korrektur, die Prognose gilt roh"))
+        self.assertIn("bisher 2 Tage mit Ist", text)
+        self.assertIn("kalibriert ist", L.stand_fehler(p))
+
+    def test_kalibriert(self):
+        p = L.Pruefung(L.KALIBRIERT, 0, None)
+        self.assertEqual(L.stand_korrektur(p, 5, 0.46),
+                         "kalibriert je Vorlaufzeit: Prognose × 0,46")
+        self.assertTrue(L.stand_fehler(p).startswith("noch kein Tag geprüft"))
+        p = L.Pruefung(L.NOWCAST, 4, 0.125)
+        self.assertEqual(L.stand_korrektur(p, 9, 0.8), "kalibriert + Nowcast: Prognose × 0,80")
+        self.assertEqual(L.stand_fehler(p), "mittlerer Fehler über 4 Tage (nowcast)")
+
+
 if __name__ == "__main__":
     unittest.main()

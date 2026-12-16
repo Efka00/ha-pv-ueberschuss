@@ -678,3 +678,35 @@ verteilte deren Tagessumme mit der Dach-Form. Jetzt:
    „PV-Prognose Nebenanlagen heute/morgen“, „Prognose Heute/Morgen – Gesamt“,
    „Verbleibende Energie“, die Prognose-Treffer-Kette (nach dem 04.01.,
    wenn der Schnitt steht) und die Tagesmax-Automation löschen.
+
+## 1.0.1: Tag 3 bis 7 und Statistik
+
+* **PV-Prognose Tag 3 bis 7** (`sensor.brain_pv_prognose_tag_3` …
+  `_tag_7`): Summe aller Anlagen, roh. Die Sensoren werden aus „PV-Prognose
+  heute“ abgeleitet – aus `sensor.pv_dach_energy_production_today` wird
+  `sensor.pv_dach_energy_production_d2` (Tag 3, übermorgen) bis `_d6`
+  (Tag 7). Kein neues Formularfeld. Endet ein Sensor nicht auf
+  `_energy_production_today`, bleiben die Tage leer. Ersetzt
+  `sensor.solcast_pv_forecast_prognose_tag_3` … `_7` in der Uhr-Karte.
+* **Langzeit-Statistik** (`state_class: measurement`) für PV-Prognose heute,
+  morgen, Tag 3–7, Verbleibende Energie und die Treffer. Damit kann der
+  Balken „Tageswerte: Prognose vs. Ist“ `sensor.brain_pv_prognose_heute`
+  zeigen statt „Prognose Heute – Gesamt“. Die Statistik beginnt mit dem
+  Update – ältere Tage stehen nur im alten Helfer.
+* **Hausakku voll um** (`sensor.brain_akku_voll_um`): Ist der Akku voll,
+  steht dort der Zeitpunkt, an dem er voll wurde (bis er unter 99 % fällt),
+  statt jede Minute „jetzt“. Neues Attribut `stand` in Worten: „voll seit
+  04:04“, „wird voll um 13:49“, „wird heute nicht voll (es fehlen 8,3 kWh)“
+  oder „Wert fehlt: …“. „Unbekannt“ im Zustand heißt also nicht mehr
+  zwingend einen Fehler – `stand` sagt, was los ist.
+* **PV-Korrektur nächste Stunde** und **PV-Prognosefehler je Stunde** haben
+  dasselbe Attribut `stand`. Solange die Lernschicht „roh“ ist (je Vorlaufzeit
+  noch keine 3 Tage und 20 Stunden mit Ist), bleiben beide leer – `stand`
+  sagt das und nennt die Tage, die schon da sind.
+
+### Umstieg
+
+1. Update, Neustart.
+2. Uhr-Karte: `entity_day3` … `entity_day7` auf die neuen Sensoren;
+   Statistik-Balken auf `sensor.brain_pv_prognose_heute`.
+3. Danach kann Solcast deaktiviert werden (auf Zuruf).

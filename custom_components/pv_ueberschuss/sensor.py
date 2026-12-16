@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.12.0
+Version 0.13.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -39,6 +39,15 @@ Changelog:
                        Helfer "Prognose heute gesamt", "Verbleibende Energie"
                        und die Prognose-Treffer-Automation). Prognose heute/
                        morgen tragen den rohen Wert als Attribut.
+    0.13.0 2026-12-16  PV-Prognose Tag 3 bis 7 (roh, Summe aller Anlagen;
+                       ersetzen die Solcast-Tage in der Uhr-Karte). Prognose,
+                       Verbleibende Energie und Treffer mit state_class
+                       measurement: Langzeit-Statistik für den Balken
+                       "Prognose vs. Ist" (ersetzt den Helfer "Prognose
+                       heute gesamt" dort).
+                       Hausakku voll um: hält "voll seit" fest statt jede
+                       Minute neu. Attribut "stand" in Worten an "voll um",
+                       PV-Korrektur nächste Stunde und PV-Prognosefehler.
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -508,12 +517,16 @@ BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:home-lightning-bolt"),
     ("akku_fehlt", lambda b: _kwh(b.bilanz.ergebnis and b.bilanz.ergebnis.akku_fehlt),
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:battery-arrow-up"),
-    ("akku_voll_um", lambda b: b.bilanz.ergebnis and b.bilanz.ergebnis.voll_um,
+    # Voll seit … bzw. wird voll um …; Attribut "stand" sagt, warum sonst leer
+    ("akku_voll_um", lambda b: b.bilanz.voll_um,
      None, SensorDeviceClass.TIMESTAMP, None, "mdi:battery-clock"),
     ("pv_prognose_heute", lambda b: _kwh(b.bilanz.prognose_heute),
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:weather-sunny"),
     ("pv_prognose_morgen", lambda b: _kwh(b.bilanz.prognose_morgen),
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:weather-partly-cloudy"),
+    # Tag 3 bis 7, roh (seit 0.13.0): Tag n = Versatz n-1 ab heute
+    *((f"pv_prognose_tag_{n}", lambda b, o=n - 1: _kwh(b.bilanz.prognose_spaeter(o)),
+       UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:calendar-weather") for n in range(3, 8)),
     # Hausakku jetzt + PV-Rest heute (ersetzt den Template-Helfer)
     ("verbleibende_energie", lambda b: _kwh(b.bilanz.verbleibend),
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:battery-charging-high"),
@@ -574,10 +587,23 @@ def _treffer(t: dict[str, Any] | None) -> dict[str, Any]:
     return {k: t[k] for k in ("quote_roh", "ist", "roh", "korrigiert", "tag", "tage") if k in t}
 
 
+# Mit Langzeit-Statistik (state_class measurement, seit 0.13.0). WARUM nur
+# diese: Für die Tageswerte "Prognose vs. Ist" (Statistik-Balken über Wochen)
+# und den Verlauf der Treffer. Keine device_class energy – die verlangt
+# total/total_increasing, eine Prognose ist aber kein Zähler.
+BILANZ_STATISTIK = frozenset({
+    "pv_prognose_heute", "pv_prognose_morgen",
+    *(f"pv_prognose_tag_{n}" for n in range(3, 8)),
+    "verbleibende_energie", "pv_treffer_gestern", "pv_treffer_schnitt",
+})
+
 # Attribute einzelner Bilanz-Sensoren (Schlüssel wie oben)
 BILANZ_ATTRIBUTE: dict[str, Any] = {
     "pv_prognose_heute": lambda b: _roh(b, 0),
     "pv_prognose_morgen": lambda b: _roh(b, 1),
+    "akku_voll_um": lambda b: {"stand": b.bilanz.voll_stand},
+    "pv_vertrauen": lambda b: {"stand": b.bilanz.stand_korrektur},
+    "pv_fehler": lambda b: {"stand": b.bilanz.stand_fehler},
     "pv_treffer_gestern": lambda b: _treffer(b.bilanz.treffer_gestern),
     "pv_treffer_schnitt": lambda b: _treffer(b.bilanz.treffer_schnitt),
 }
@@ -598,8 +624,9 @@ class BilanzSensor(BrainEntity, SensorEntity):
         self._attr_icon = icon
         if klasse == SensorDeviceClass.ENUM:
             self._attr_options = list(VERFAHREN)
-        if klasse in (SensorDeviceClass.POWER, SensorDeviceClass.TEMPERATURE):
-            # Für Statistik und einen Integral-Helfer (kWh)
+        if (klasse in (SensorDeviceClass.POWER, SensorDeviceClass.TEMPERATURE)
+                or schluessel in BILANZ_STATISTIK):
+            # Für Statistik (Leistung auch für einen Integral-Helfer, kWh)
             self._attr_state_class = SensorStateClass.MEASUREMENT
 
     @property

@@ -1,6 +1,6 @@
 """PV-Prognose lesen – rein, ohne Home Assistant.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-16  Erste Fassung (1.0.0). Ersetzt ladeplan.stunden_aus_solcast,
@@ -8,6 +8,10 @@ Changelog:
                        "eine Hauptprognose mit Stundenwerten + eine Zusatz-
                        prognose ohne" jetzt beliebig viele Anlagen, jede mit
                        ihrer EIGENEN Tagesform.
+    0.2.0  2026-12-16  Tag 3 bis 7 (1.0.1): tages_id leitet aus dem Sensor
+                       "heute" einer Anlage den Sensor eines späteren Tags ab,
+                       tagessumme addiert die Anlagen (für die Uhr-Karte statt
+                       der Solcast-Tage).
 
 WARUM
     Bis 0.15 kam die Tagesform nur aus Solcast (Dach, Ost/West). Der
@@ -32,6 +36,17 @@ FEHLT ETWAS
     * Eine Anlage ohne Stundenwerte: ihre Tagessumme wird mit der Form der
       anderen verteilt (so lief es früher beim Carport). Hat keine Anlage
       Stundenwerte, gibt es keine Form -> None.
+
+SPÄTERE TAGE (Tag 3 bis 7, seit 0.2.0)
+    Open-Meteo Solar Forecast hat je Anlage Tages-Sensoren bis Tag 7
+    (..._energy_production_d2 = übermorgen bis _d6). Die Integration fragt
+    dafür KEIN eigenes Feld ab: Der Sensor wird aus dem Sensor "heute" der
+    Anlage abgeleitet (gleicher Name, andere Endung). WARUM: fünf Tage mal
+    drei Anlagen wären 15 Felder im Formular, und alle hängen am selben
+    Gerät. Endet ein Sensor nicht auf ``_energy_production_today`` (Solcast,
+    eigener Helfer), gibt es für diese Tage keine Prognose.
+    Nur roh: Die Lernschicht korrigiert je Vorlaufzeit bis morgen; für
+    Tag 3+ hat sie nichts gelernt.
 """
 
 from __future__ import annotations
@@ -123,6 +138,37 @@ def anlagen_stunden(anlagen: Sequence[tuple[Any, Mapping[str, Any] | None]],
         if alle <= 0:
             return None
         summe = {h: k + k / alle * ohne_form for h, k in summe.items()}
+    return summe
+
+
+# Endung des Tages-Sensors "heute" bei Open-Meteo Solar Forecast (und
+# Forecast.Solar); spätere Tage heißen ..._energy_production_d2 bis _d6.
+ENDUNG_HEUTE = "_energy_production_today"
+
+
+def tages_id(heute_id: str, tag_offset: int) -> str | None:
+    """Sensor eines späteren Tags (``tag_offset`` 2 = übermorgen = "Tag 3")
+    aus dem Sensor "heute" einer Anlage. Passt die Endung nicht: None."""
+    if tag_offset < 2 or not heute_id.endswith(ENDUNG_HEUTE):
+        return None
+    return f"{heute_id[:-len(ENDUNG_HEUTE)]}_energy_production_d{tag_offset}"
+
+
+def tagessumme(anlagen: Sequence[tuple[Any, Mapping[str, Any] | None]]) -> float | None:
+    """Tagessumme in kWh aller Anlagen, nur aus dem Zustand (ohne Form).
+
+    Wie anlagen_stunden: Fehlt eine Anlage oder hat sie keine Zahl, None –
+    eine zu kleine Summe sähe aus wie ein trüber Tag."""
+    if not anlagen:
+        return None
+    summe = 0.0
+    for zustand, attribute in anlagen:
+        wert = zahl(zustand)
+        if wert is None:
+            return None
+        if (attribute or {}).get("unit_of_measurement") == "Wh":
+            wert /= 1000
+        summe += max(wert, 0.0)
     return summe
 
 

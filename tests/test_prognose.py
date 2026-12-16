@@ -120,6 +120,50 @@ class Bilanz(unittest.TestCase):
         self.assertEqual((b.voll_um.hour, b.voll_um.minute), (9, 50))
 
 
+class VollAnzeige(unittest.TestCase):
+    """"Voll um" für die Anzeige (1.0.1): voll seit, Stand in Worten."""
+
+    JETZT = datetime(2026, 12, 16, 4, 4)
+
+    def test_voll_seit_bleibt_stehen(self):
+        seit = P.voll_seit(None, 100, self.JETZT)
+        self.assertEqual(seit, self.JETZT)
+        spaeter = datetime(2026, 12, 16, 4, 7)
+        self.assertEqual(P.voll_seit(seit, 100, spaeter), self.JETZT)
+
+    def test_pendeln_um_99_haelt_voll_seit(self):
+        self.assertEqual(P.voll_seit(self.JETZT, 99, datetime(2026, 12, 16, 5, 0)), self.JETZT)
+        self.assertIsNone(P.voll_seit(None, 99, self.JETZT))      # nie voll gewesen
+
+    def test_entladen_beendet_voll_seit(self):
+        self.assertIsNone(P.voll_seit(self.JETZT, 98.5, datetime(2026, 12, 16, 6, 0)))
+
+    def test_soc_unbekannt_aendert_nichts(self):
+        self.assertEqual(P.voll_seit(self.JETZT, None, datetime(2026, 12, 16, 6, 0)), self.JETZT)
+
+    def test_stand_in_worten(self):
+        jetzt = datetime(2026, 12, 10, 12, 0)
+        voll = P.bilanz([(12, 4.0), (13, 4.0), (14, 2.0)], profil_flach(0.5), 50, 12.8, jetzt)
+        self.assertEqual(P.voll_stand(voll, None, jetzt), "wird voll um 13:49")
+        nicht = P.bilanz([], profil_flach(), 35, 12.8, datetime(2026, 12, 10, 16, 17))
+        self.assertEqual(P.voll_stand(nicht, None, jetzt),
+                         "wird heute nicht voll (es fehlen 8,3 kWh)")
+        self.assertEqual(P.voll_stand(nicht, datetime(2026, 12, 10, 4, 4), jetzt),
+                         "voll seit 04:04")
+        self.assertEqual(P.voll_stand(nicht, datetime(2026, 12, 9, 15, 0), jetzt),
+                         "voll seit 09.12. 15:00")
+
+    def test_stand_wert_fehlt(self):
+        jetzt = datetime(2026, 12, 10, 12, 0)
+        self.assertEqual(P.voll_stand(None, None, jetzt), "noch nicht gerechnet")
+        ohne_soc = P.bilanz([(12, 1.0)], profil_flach(), None, 12.8, jetzt)
+        self.assertEqual(P.voll_stand(ohne_soc, None, jetzt), "Wert fehlt: Ladestand (SOC)")
+        ohne_pv = P.bilanz(None, profil_flach(), 50, 12.8, jetzt)
+        self.assertEqual(P.voll_stand(ohne_pv, None, jetzt), "Wert fehlt: PV-Prognose")
+        ohne_profil = P.bilanz([(12, 1.0)], P.Profil(), 50, 12.8, jetzt)
+        self.assertEqual(P.voll_stand(ohne_profil, None, jetzt), "Wert fehlt: Verbrauchsprofil")
+
+
 if __name__ == "__main__":
     unittest.main()
 

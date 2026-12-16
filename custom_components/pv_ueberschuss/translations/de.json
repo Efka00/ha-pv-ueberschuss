@@ -661,6 +661,21 @@
       "pv_prognose_heute": {
         "name": "PV-Prognose heute (korrigiert)"
       },
+      "pv_prognose_tag_3": {
+        "name": "PV-Prognose Tag 3"
+      },
+      "pv_prognose_tag_4": {
+        "name": "PV-Prognose Tag 4"
+      },
+      "pv_prognose_tag_5": {
+        "name": "PV-Prognose Tag 5"
+      },
+      "pv_prognose_tag_6": {
+        "name": "PV-Prognose Tag 6"
+      },
+      "pv_prognose_tag_7": {
+        "name": "PV-Prognose Tag 7"
+      },
       "verbleibende_energie": {
         "name": "Verbleibende Energie"
       },

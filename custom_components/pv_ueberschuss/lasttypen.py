@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.10.0
+Version 0.10.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -61,6 +61,7 @@ Changelog:
                        Helfer. Sensoren Überschuss, Bezug, Tagesmax am Brain.
     0.10.0 2026-12-16  IDs der Sensoren PV-Prognose heute, Verbleibende Energie,
                        Prognose-Treffer gestern/Schnitt.
+    0.10.1 2026-12-16  IDs der Sensoren PV-Prognose Tag 3 bis 7.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -708,6 +709,9 @@ HAUPT_IDS: dict[str, str] = {
         # PV-Prognose heute, Verbleibende Energie, Treffer (seit 1.0.0)
         "pv_prognose_heute", "verbleibende_energie", "pv_treffer_gestern",
         "pv_treffer_schnitt",
+        # PV-Prognose Tag 3 bis 7, roh (seit 1.0.1)
+        "pv_prognose_tag_3", "pv_prognose_tag_4", "pv_prognose_tag_5",
+        "pv_prognose_tag_6", "pv_prognose_tag_7",
         "pv_fehler", "verbrauch_gelernt", "pv_kalibriertage",
         # Dynamischer MinSOC (seit 0.7.0)
         "minsoc_budget", "minsoc_reserve",
