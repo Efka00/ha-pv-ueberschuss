@@ -150,3 +150,30 @@ async def test_neue_anlage_ohne_rueckfall_vorbelegung(hass):
     hass.config_entries.async_update_entry(
         entry, data={k: v for k, v in entry.data.items() if k not in rueckfall})
     assert all(brain.quelle_id(s) is None for s in rueckfall)
+
+
+async def test_prognose_als_listen_alte_eintraege_uebernommen(hass):
+    """1.0.0: Prognose heute/morgen je Anlage ein Sensor (Liste). Ein Entry
+    bis 0.15 (Einzelfeld Dach + Zusatz Carport) läuft ohne Speichern weiter
+    und das Formular schlägt genau diese beiden vor."""
+    om = ["sensor.pv_dach_energy_production_today", "sensor.pv_carport_energy_production_today",
+          "sensor.pv_spielhaus_energy_production_today"]
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    vorschlag = {str(k): (k.description or {}).get("suggested_value")
+                 for k in r["data_schema"].schema}
+    assert vorschlag["prognose_heute"] == om
+    assert "prognose2_heute" not in vorschlag
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"prognose_heute": om})
+    entry = r["result"]
+    await hass.async_block_till_done()
+    bilanz = entry.runtime_data.bilanz
+    assert bilanz.prognose_ids(0) == om
+    assert bilanz.prognose_ids(1) == []                  # geleert = keine Prognose
+    alt = {**entry.data, "prognose_heute": "sensor.solcast_heute",
+           "prognose2_heute": "sensor.carport_heute"}
+    hass.config_entries.async_update_entry(entry, data=alt)
+    assert bilanz.prognose_ids(0) == ["sensor.solcast_heute", "sensor.carport_heute"]
+    r = await _menue(hass, entry, "anlage")
+    vorschlag = {str(k): (k.description or {}).get("suggested_value")
+                 for k in r["data_schema"].schema}
+    assert vorschlag["prognose_heute"] == ["sensor.solcast_heute", "sensor.carport_heute"]

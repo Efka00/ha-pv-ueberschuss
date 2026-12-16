@@ -1,6 +1,6 @@
 """Ladeplaner der Wallbox: Kalender und Prognose lesen, Tagesgrundlage halten.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-05  Ersatz der AppDaemon-App ev_minsoc_planer und von
@@ -19,6 +19,9 @@ Changelog:
                        PLAN_MAX_ALTER nicht lesbar, plant der Planer vorsichtig
                        (Nachtziel mindestens SRB max, kein Speicher-Support,
                        kein sonniges Gate) und legt eine Reparatur an.
+    0.3.0  2026-12-16  PV vor/nach dem Fensterende aus der KORRIGIERTEN
+                       Prognose der Tagesbilanz (Lernschicht), nicht mehr roh
+                       aus Solcast. Alle Anlagen mit eigener Tagesform.
 
 WAS HIER PASSIERT
     * Alle 10 Minuten, bei jeder Kalenderänderung und beim Start: Kalender
@@ -48,6 +51,14 @@ WAS HIER PASSIERT
     Grundlagen liegen in den Aktordaten (Store) – sie überstehen Neustarts,
     sonst plante ein Neustart um 01:00 mit der Prognose des falschen Tags.
 
+PROGNOSE (seit 0.3.0)
+    Die PV je Stunde kommt aus der Tagesbilanz (Brain.bilanz.stunden):
+    alle Anlagen, korrigiert von der Lernschicht wie beim Hausakku. WARUM:
+    Die Schwellen "viel/wenig Sonne" sind in echten kWh gemeint. Die rohe
+    Prognose lag im Winter oft beim Doppelten des Ertrags – der Planer gab
+    dann Rabatt für Sonne, die nicht kam. Solange nichts gelernt ist, ist
+    "korrigiert" gleich roh.
+
 WIRKUNG
     Die Wallbox fragt nur: Nachtziel heute, Spätschicht heute, Hausakku-
     Gate sonnig heute. Die Master und alle Prozentwerte werden dabei live
@@ -71,15 +82,8 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from . import ladeplan as lp
-from .const import (
-    CONF_PROGNOSE2_HEUTE,
-    CONF_PROGNOSE2_MORGEN,
-    CONF_PROGNOSE_HEUTE,
-    CONF_PROGNOSE_MORGEN,
-    DOMAIN,
-    PROGNOSE_STANDARD,
-)
-from .eingaben import zahl
+from . import pvprognose as pp
+from .const import DOMAIN
 
 if TYPE_CHECKING:
     from .brain import Brain, Last
@@ -87,7 +91,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 TAKT = timedelta(minutes=10)
-START_VERZOEGERUNG_S = 20      # Kalender/Solcast sind beim HA-Start evtl. noch nicht da
+START_VERZOEGERUNG_S = 20      # Kalender/Prognose sind beim HA-Start evtl. noch nicht da
 NACHLESEN_S = 60               # Kalender gestört: so schnell erneut versuchen ...
 NACHLESEN_MAX = 5              # ... höchstens so oft, dann wieder im Takt
 SCHLUESSEL = "plaene"          # in den Aktordaten: {datum: Grundlage-Dict}
@@ -125,10 +129,6 @@ class Ladeplaner:
     @property
     def fenster_ende(self) -> int:
         return int(self.last.daten.get("fenster_ende") or 13)
-
-    def _prognose_id(self, schluessel: str) -> str | None:
-        d = self.brain.entry.data
-        return (d[schluessel] if schluessel in d else PROGNOSE_STANDARD[schluessel]) or None
 
     def einstellungen(self) -> lp.Einstellungen:
         r = self.brain.regler.get(self.last.subentry_id, {})
@@ -290,7 +290,7 @@ class Ladeplaner:
         alt_m = self.morgen()
         if schicht_m is None:
             schicht_m = alt_m.schicht if alt_m else lp.FREI
-        vor, nach = self._pv(CONF_PROGNOSE_MORGEN, CONF_PROGNOSE2_MORGEN)
+        vor, nach = self._pv(morgen)
         self._merken(lp.Grundlage(morgen.isoformat(), schicht_m, vor, nach))
 
         # HEUTE: Schicht nachführen, PV nur ergänzen bzw. abgleichen
@@ -301,7 +301,7 @@ class Ladeplaner:
         vor_h = alt_h.pv_vormittag if alt_h else None
         nach_h = alt_h.pv_nachmittag if alt_h else None
         if alt_h is None or vor_h is None or nach_h is None or abgleich:
-            neu_vor, neu_nach = self._pv(CONF_PROGNOSE_HEUTE, CONF_PROGNOSE2_HEUTE)
+            neu_vor, neu_nach = self._pv(heute)
             if vor_h is None:
                 vor_h = neu_vor
             if (nach_h is None or abgleich) and neu_nach is not None:
@@ -379,16 +379,10 @@ class Ladeplaner:
         termine = _termine(antwort)
         return lp.schicht(t.get("summary") for t in termine)
 
-    def _pv(self, haupt: str, zusatz: str) -> tuple[float | None, float | None]:
-        eid = self._prognose_id(haupt)
-        z = self.hass.states.get(eid) if eid else None
-        if z is None:
-            return None, None
-        stunden = lp.stunden_aus_solcast(z.attributes.get("detailedHourly"))
-        eid2 = self._prognose_id(zusatz)
-        z2 = self.hass.states.get(eid2) if eid2 else None
-        return lp.pv_fenster(stunden, zahl(z.state), zahl(z2.state) if z2 else None,
-                             self.fenster_ende)
+    def _pv(self, tag: date) -> tuple[float | None, float | None]:
+        """(kWh vor, kWh ab Fensterende) des Tags, korrigiert (siehe Kopf)."""
+        pv, _verbrauch = self.brain.bilanz.stunden(tag)
+        return pp.fenster(pv, self.fenster_ende)
 
 
 def _termine(antwort: Any) -> list[dict[str, Any]]:

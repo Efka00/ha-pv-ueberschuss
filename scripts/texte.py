@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.13.1
+Version 0.14.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -28,6 +28,9 @@ Changelog:
                        PV-Nebenanlagen, PV-Leistung gesamt, Hausverbrauch.
     0.13.1 2026-12-16  Hausverbrauch/Grundverbrauch (alt): keine gelöschten
                        Helfer mehr als Beispiel, Wirkung richtig beschrieben.
+    0.14.0 2026-12-16  PV-Prognose heute/morgen als Liste (alle Anlagen), Felder
+                       "zusätzlich" entfallen. Sensoren PV-Prognose heute,
+                       Verbleibende Energie, Prognose-Treffer gestern/Schnitt.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -83,16 +86,11 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
  "akku_kapazitaet": ("Hausakku nutzbar", "Home battery usable",
    "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
    "Usable capacity in kWh."),
- "prognose_heute": ("PV-Prognose heute (Dach)", "PV forecast today (roof)",
-   "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
-   "Solcast daily total with hourly values (detailedHourly)."),
- "prognose_morgen": ("PV-Prognose morgen (Dach)", "PV forecast tomorrow (roof)",
-   "Wie oben, für morgen.", "Same for tomorrow."),
- "prognose2_heute": ("PV-Prognose heute (zusätzlich)", "PV forecast today (additional)",
-   "Weitere Anlage ohne Stundenwerte, z. B. Carport (Forecast.Solar). Wird zur Dach-Prognose addiert und mit deren Tagesverlauf aufgeteilt. Leer = nicht genutzt.",
-   "Additional array without hourly values; added to the roof forecast."),
- "prognose2_morgen": ("PV-Prognose morgen (zusätzlich)", "PV forecast tomorrow (additional)",
-   "Wie oben, für morgen.", "Same for tomorrow."),
+ "prognose_heute": ("PV-Prognose heute", "PV forecast today",
+   "Je Anlage der Tages-Sensor „heute“ in kWh, z. B. Open-Meteo Solar Forecast für Dach, Carport und Spielhaus (sensor.pv_dach_energy_production_today usw.). Dieselben Anlagen wie beim PV-Ist, sonst lernt die Korrektur einen falschen Faktor. Die Stundenwerte kommen aus dem Attribut wh_period (Open-Meteo, Forecast.Solar) oder detailedHourly (Solcast). Leer = keine Prognose.",
+   "Per system the \"today\" daily sensor in kWh with hourly values (wh_period or detailedHourly). Same systems as the PV actual."),
+ "prognose_morgen": ("PV-Prognose morgen", "PV forecast tomorrow",
+   "Wie oben, die Tages-Sensoren „morgen“, in derselben Reihenfolge.", "Same for tomorrow."),
 }
 # Felder einer Last: (Name de, Name en, Beschreibung de, Beschreibung en).
 # Beschreibung: was das Feld bewirkt, Einheit, was "leer" heißt, Beispiel.
@@ -421,6 +419,10 @@ def bau(i):
                  "akku_fehlt": {"name": "Hausakku fehlt bis voll" if de else "Home battery missing to full"},
                  "akku_voll_um": {"name": "Hausakku voll um" if de else "Home battery full at"},
                  "pv_prognose_morgen": {"name": "PV-Prognose morgen (korrigiert)" if de else "PV forecast tomorrow (corrected)"},
+                 "pv_prognose_heute": {"name": "PV-Prognose heute (korrigiert)" if de else "PV forecast today (corrected)"},
+                 "verbleibende_energie": {"name": "Verbleibende Energie" if de else "Remaining energy"},
+                 "pv_treffer_gestern": {"name": "PV-Prognose Treffer gestern" if de else "PV forecast accuracy yesterday"},
+                 "pv_treffer_schnitt": {"name": "PV-Prognose Treffer Schnitt" if de else "PV forecast accuracy average"},
                  "pv_vertrauen": {"name": "PV-Korrektur nächste Stunde" if de else "PV correction next hour"},
                  "pv_verfahren": {"name": "PV-Korrekturverfahren" if de else "PV correction method",
                                   "state": {"roh": "Roh (noch nichts gelernt)" if de else "Raw (nothing learned yet)",

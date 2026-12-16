@@ -1,6 +1,6 @@
 """Config Flow: Hauptentry und Menü (Anlage, Lasten) wie bei der Bewässerung.
 
-Version 0.9.0
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -31,6 +31,8 @@ Changelog:
                        Rückfall (optional, leerbar). Die globalen Regler sind
                        kein Formularfeld mehr (eigene Entities am Brain).
                        PV-Nebenanlagen (mehrere Sensoren) zum PV-Ist.
+    0.10.0 2026-12-16  PV-Prognose heute/morgen als Listen (alle Anlagen, jede
+                       mit Stundenwerten); die Felder "zusätzlich" entfallen.
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Menü: welche Quelle, welche Last mit
@@ -81,8 +83,12 @@ from .const import (
     CONF_WETTER,
     CONF_PV_IST,
     CONF_PV_ZUSATZ,
+    CONF_PROGNOSE_HEUTE,
+    CONF_PROGNOSE_MORGEN,
     OPTIONALE_QUELLEN,
+    PROGNOSE_STANDARD,
     PV_ZUSATZ_STANDARD,
+    prognose_ids,
     QUELLEN_RUECKFALL,
     QUELLEN_STANDARD,
     SUBENTRY_LAST,
@@ -130,6 +136,14 @@ def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
             "suggested_value": werte.get(schluessel, standard) or None})] = (
             selector.EntitySelector(selector.EntitySelectorConfig(
                 domain=["weather"] if schluessel == CONF_WETTER else ["sensor"])))
+        if schluessel == CONF_WETTER:
+            # PV-Prognose je Tag: ein Sensor je Anlage (seit 1.0.0, Listen).
+            # Vorschlag = was gilt, auch bei alten Einträgen mit Einzelfeld.
+            for tag in PROGNOSE_STANDARD:
+                felder[vol.Optional(tag, description={
+                    "suggested_value": prognose_ids(werte, tag) if werte
+                    else PROGNOSE_STANDARD[tag]})] = selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["sensor"], multiple=True))
         if schluessel == CONF_PV_IST:
             # Nebenanlagen (Carport, Spielhaus): mehrere, direkt nach dem Dach
             felder[vol.Optional(CONF_PV_ZUSATZ, description={
@@ -153,7 +167,8 @@ def _mit_prognose(eingabe: dict[str, Any]) -> dict[str, Any]:
     """Geleerte optionale Felder als "" speichern: Ein FEHLENDER Schlüssel
     heißt "Entry älter als diese Quelle" und bekommt den Standard (const.py)."""
     return {**{k: "" for k in (*OPTIONALE_QUELLEN, *QUELLEN_RUECKFALL)},
-            CONF_PV_ZUSATZ: [], **eingabe}
+            CONF_PV_ZUSATZ: [], CONF_PROGNOSE_HEUTE: [], CONF_PROGNOSE_MORGEN: [],
+            **eingabe}
 
 
 class PVUeberschussConfigFlow(ConfigFlow, domain=DOMAIN):

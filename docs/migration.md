@@ -628,3 +628,53 @@ keine Fehler im Log, Integration bleibt geladen, „Eingänge fehlen“ und die
 Reparatur-Meldungen nennen, was fehlt. Weiter vorbelegt (und auf fremden
 Systemen anzupassen) bleiben SOC, Einspeisung, Akku-Leistung, Netzbezug,
 Wetter, Prognosen und PV-Ist – das sind die Kostal/KSEM/Solcast/Shelly-IDs dieser Anlage.
+
+## 1.0.0: PV-Prognose ganz auf Open-Meteo
+
+Seit dem 14.12.2026 liefert Open-Meteo Solar Forecast die Prognose für alle
+drei Anlagen (PV Dach, PV Carport, PV Spielhaus). Bis 0.15 las das Brain
+aber noch Solcast (nur Dach) plus die Summen-Helfer „Nebenanlagen“ und
+verteilte deren Tagessumme mit der Dach-Form. Jetzt:
+
+* **Prognose heute/morgen sind Listen** – je Anlage der Tages-Sensor
+  (`sensor.pv_dach_energy_production_today` usw.). Jede Anlage bringt ihre
+  eigene Tagesform mit (Attribut `wh_period`), der Carport (Süd) wird nicht
+  mehr wie das Ost/West-Dach verteilt. Die Felder „zusätzlich“ entfallen.
+  Solcast (`detailedHourly`) bleibt lesbar, für andere Anlagen.
+* **Fehlt eine Anlage** (unavailable), gibt es keine Prognose statt einer zu
+  kleinen – sonst lernte die Korrektur einen falschen Faktor.
+* **Lernschicht je Quelle:** Das Archiv gehört zu den Prognose-Sensoren, mit
+  denen es gefüllt wurde. Wechseln sie, fängt es einmal neu an und füllt sich
+  aus dem Recorder ab dem 15.12. – direkt aus den aufgezeichneten
+  Stundenwerten, ohne den Umweg über die Stunden-Sensoren (0.11.1).
+  Open-Meteo dämpft nicht selbst; korrigiert wird nur einmal, hier.
+* **Ladeplan der Wallbox** rechnet mit der korrigierten Prognose (vorher roh
+  Solcast). Die Schwellen „viel/wenig Sonne“ sind echte kWh – die rohe
+  Prognose lag im Dezember oft beim Doppelten.
+* **Neue Sensoren am Brain:**
+
+  | Sensor | ersetzt |
+  |---|---|
+  | `sensor.brain_pv_prognose_heute` (korrigiert, Attribut `roh`) | „Prognose Heute – Gesamt“ |
+  | `sensor.brain_pv_prognose_morgen` (jetzt mit Attribut `roh`) | „Prognose Morgen – Gesamt“ |
+  | `sensor.brain_verbleibende_energie` (Akku + PV-Rest korrigiert) | Template „Verbleibende Energie“ |
+  | `sensor.brain_pv_treffer_gestern` (%, Attribute `quote_roh`, `ist`, `roh`, `korrigiert`) | `automation.prognose_treffer_erfassen_23_55`, `input_number.prognose_treffer_letzter_tag` |
+  | `sensor.brain_pv_treffer_schnitt` (%, 14 Tage) | Statistik „Prognose Treffer Schnitt“ |
+
+  Treffer: Basis ist die Prognose zum Tagesbeginn (bis 04 Uhr), Ist das
+  PV-Ist aller Anlagen. Ein Tag mit Lücke im Ist zählt nicht. Der Schnitt
+  ist Summe Ist / Summe Prognose. Werte gibt es ab dem zweiten Tag.
+* **Symbol:** `brand/icon.png` (Sonne verteilt auf drei Lasten), ab HA 2026.3.
+
+### Umstieg
+
+1. Update, Neustart. Bis Schritt 2 läuft alles wie bisher (Solcast + Summe
+   Nebenanlagen werden übernommen).
+2. Zahnrad → Anlage einstellen: „PV-Prognose heute“ = die drei
+   `…_energy_production_today`, „morgen“ = die drei `…_tomorrow`. Speichern –
+   die Lernschicht fängt neu an und lädt die Startwerte.
+3. Dashboards auf die neuen Sensoren umstellen.
+4. Danach (auf Zuruf): Solcast deaktivieren; später die Summen-Helfer
+   „PV-Prognose Nebenanlagen heute/morgen“, „Prognose Heute/Morgen – Gesamt“,
+   „Verbleibende Energie“, die Prognose-Treffer-Kette (nach dem 04.01.,
+   wenn der Schnitt steht) und die Tagesmax-Automation löschen.

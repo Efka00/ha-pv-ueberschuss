@@ -20,7 +20,23 @@ from test_wallbox_ha import GOE, _einrichten, uhr  # noqa: F401
 VERBRAUCH, PV_IST = "sensor.hausleistung_basis", "sensor.sw_sum_of_all_pv_inputs"
 CARPORT, SPIELHAUS = "sensor.au_cp_solarmodul_power", "sensor.au_gt_steckdose_power"
 HAUS = "sensor.haus_eigenbedarf"
-SOLCAST = "sensor.solcast_pv_forecast_prognose_heute"
+# Open-Meteo Solar Forecast je Anlage (Standard seit 1.0.0)
+DACH_HEUTE = "sensor.pv_dach_energy_production_today"
+NEBEN_HEUTE = ("sensor.pv_carport_energy_production_today",
+               "sensor.pv_spielhaus_energy_production_today")
+
+
+def _wh(tag: str, werte: dict[int, float]) -> dict:
+    """Attribute wie Open-Meteo: wh_period in Wh je Stunde."""
+    return {"wh_period": {f"{tag}T{h:02d}:00:00+01:00": k * 1000 for h, k in werte.items()}}
+
+
+def _prognose(hass, werte: dict[int, float], tag: str = "2026-12-10", neben: float = 0.0):
+    """Dach mit ``werte`` (kWh je Stunde), Carport/Spielhaus mit ``neben``
+    kWh ohne eigene Stundenwerte (verteilt mit der Dach-Form)."""
+    hass.states.async_set(DACH_HEUTE, str(sum(werte.values())), _wh(tag, werte))
+    for eid in NEBEN_HEUTE:
+        hass.states.async_set(eid, str(neben / 2), {})
 
 
 @pytest.fixture
@@ -83,17 +99,14 @@ async def test_startwerte_ohne_recorder_lernt_live(hass, uhr, berlin):
     bilanz = entry.runtime_data.bilanz
     await bilanz._startwerte()                             # Recorder fehlt im Test
     assert bilanz.profil.gelernt == 0
-    assert not bilanz._daten.get("startwerte_v3")          # nächster Start versucht es wieder
+    assert not bilanz._daten.get("startwerte_v5")          # nächster Start versucht es wieder
 
 
 async def test_spielraum_sensoren(hass, uhr, berlin, monkeypatch):
     berlin.move_to("2026-12-10T12:00:00+01:00")
-    detail = [{"period_start": f"2026-12-10T{h}:00:00+01:00", "pv_estimate": k}
-              for h, k in ((12, 4.0), (13, 4.0), (14, 2.0))]
     monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, QUELLEN["soc"], "50")
     entry = await _einrichten(hass, GOE)
-    hass.states.async_set(SOLCAST, "10.0", {"detailedHourly": detail})
-    hass.states.async_set("sensor.energy_production_today", "0")
+    _prognose(hass, STUNDEN)
     bilanz = entry.runtime_data.bilanz
     p = pg.Profil()
     for art in pg.TAGARTEN:
@@ -105,6 +118,11 @@ async def test_spielraum_sensoren(hass, uhr, berlin, monkeypatch):
     assert float(hass.states.get("sensor.brain_spielraum_heute").state) == pytest.approx(2.1)
     assert float(hass.states.get("sensor.brain_akku_fehlt").state) == pytest.approx(6.4)
     assert hass.states.get("sensor.brain_akku_voll_um").state.startswith("2026-12-10T12:49")
+    # Verbleibende Energie: 6,4 kWh im Akku + 10 kWh PV-Rest
+    assert float(hass.states.get("sensor.brain_verbleibende_energie").state) == pytest.approx(16.4)
+    heute = hass.states.get("sensor.brain_pv_prognose_heute")
+    assert float(heute.state) == pytest.approx(10.0)
+    assert heute.attributes["roh"] == pytest.approx(10.0)
 
 
 async def test_ohne_prognose_kein_spielraum(hass, uhr, berlin):
@@ -116,13 +134,13 @@ async def test_ohne_prognose_kein_spielraum(hass, uhr, berlin):
 
 # ---- Lernende PV-Korrektur (0.11.0) ------------------------------------------------
 
-DETAIL = [{"period_start": f"2026-12-10T{h}:00:00+01:00", "pv_estimate": k}
-          for h, k in ((12, 4.0), (13, 4.0), (14, 2.0))]
+STUNDEN = {12: 4.0, 13: 4.0, 14: 2.0}
 
 
 async def test_stunde_bringt_pv_ist_und_ausgabe_ins_archiv(hass, uhr, berlin, monkeypatch):
     """PV-Ist = Dach + Nebenanlagen (seit 0.15.0); nachts negative
     Werte (Eigenverbrauch des Wechselrichters) zählen als 0."""
+    berlin.move_to("2026-12-10T10:30:00+01:00")
     monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, PV_IST, "400")
     monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, CARPORT, "200")
     monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, SPIELHAUS, "-10")
@@ -130,8 +148,7 @@ async def test_stunde_bringt_pv_ist_und_ausgabe_ins_archiv(hass, uhr, berlin, mo
     await test_wallbox_ha._zyklus(hass, uhr)
     assert entry.runtime_data.pv_leistung == 600
     assert hass.states.get("sensor.brain_pv_leistung").state == "600"
-    hass.states.async_set(SOLCAST, "10.0", {"detailedHourly": DETAIL})
-    hass.states.async_set("sensor.energy_production_today", "0")
+    _prognose(hass, STUNDEN)
     bilanz = entry.runtime_data.bilanz
     _schritte(bilanz, _zeit(hass, "2026-12-10T11:00:00+01:00"), 61)
     a = bilanz.archiv
@@ -150,16 +167,17 @@ async def test_pv_ist_fehlt_eine_anlage_keine_summe(hass, uhr, berlin, monkeypat
     assert entry.runtime_data.pv_leistung is None
 
 
-async def test_lernstand_v4_verwirft_das_alte_archiv(hass, uhr, berlin, monkeypatch):
-    """Archiv mit Dach-Ist (vor 0.15.0) wird einmal verworfen; danach nur
-    Startwerte ab dem Umbau (PV_NEUSTART)."""
+async def test_lernstand_haengt_an_den_prognose_quellen(hass, uhr, berlin, monkeypatch):
+    """Erster Start von 1.0.0: Quellen gemerkt, Archiv (Solcast) verworfen;
+    danach nur Startwerte ab PV_NEUSTART."""
     from custom_components.pv_ueberschuss import tagesbilanz as tb
     monkeypatch.setattr(tb, "PV_NEUSTART", "2026-12-08")
     berlin.move_to("2026-12-10T12:00:00+01:00")
     entry = await _einrichten(hass, GOE)
     bilanz = entry.runtime_data.bilanz
-    assert bilanz._daten["lernstand_v4"] is True
-    assert "startwerte_v3" not in bilanz._daten               # Recorder neu laden
+    assert DACH_HEUTE in bilanz._daten["prognose_quellen"]
+    assert "sensor.pv_dach_energy_production_tomorrow" in bilanz._daten["prognose_quellen"]
+    assert "startwerte_v5" not in bilanz._daten               # Recorder neu laden
     pv_ist = [(_zeit(hass, f"2026-12-0{t}T10:00:00+01:00"), 0.3) for t in range(1, 10)]
 
     async def verlauf():
@@ -203,8 +221,7 @@ async def test_korrektur_wirkt_auf_den_spielraum(hass, uhr, berlin, monkeypatch)
     berlin.move_to("2026-12-10T12:00:00+01:00")
     monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, QUELLEN["soc"], "50")
     entry = await _einrichten(hass, GOE)
-    hass.states.async_set(SOLCAST, "10.0", {"detailedHourly": DETAIL})
-    hass.states.async_set("sensor.energy_production_today", "0")
+    _prognose(hass, STUNDEN)
     bilanz = entry.runtime_data.bilanz
     p = pg.Profil()
     for art in pg.TAGARTEN:
@@ -220,24 +237,115 @@ async def test_korrektur_wirkt_auf_den_spielraum(hass, uhr, berlin, monkeypatch)
     assert float(hass.states.get("sensor.brain_pv_vertrauen").state) == 0.5
 
 
-async def test_stunden_sensoren_ueber_die_registry(hass, uhr, berlin):
-    """Die Stunden-Sensoren werden am selben Gerät gefunden, nicht am Namen."""
-    from homeassistant.helpers import device_registry as dr, entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+async def test_startwerte_aus_aufgezeichneten_stundenwerten(hass, uhr, berlin, monkeypatch):
+    """_verlauf_laden: Prognose je volle Stunde aus dem Verlauf der Tages-
+    Sensoren samt wh_period – der Stand, der damals galt."""
+    from homeassistant.components import recorder
+    from homeassistant.components.recorder import history, statistics
+    from homeassistant.core import State
+    from homeassistant.util import dt as dt_util
+    from custom_components.pv_ueberschuss import tagesbilanz as tb
 
+    monkeypatch.setattr(tb, "PV_NEUSTART", "2026-12-10")
+    berlin.move_to("2026-12-10T12:00:00+01:00")
     entry = await _einrichten(hass, GOE)
-    fremd = MockConfigEntry(domain="solcast_solar")
-    fremd.add_to_hass(hass)
-    geraet = dr.async_get(hass).async_get_or_create(
-        config_entry_id=fremd.entry_id, identifiers={("solcast_solar", "x")})
-    reg = er.async_get(hass)
-    reg.async_get_or_create("sensor", "solcast_solar", "heute", device_id=geraet.id,
-                            suggested_object_id="solcast_pv_forecast_prognose_heute",
-                            translation_key="total_kwh_forecast_today")
-    reg.async_get_or_create("sensor", "solcast_solar", "stunde", device_id=geraet.id,
-                            suggested_object_id="irgendwas_anderes",
-                            translation_key="forecast_this_hour")
     bilanz = entry.runtime_data.bilanz
-    assert bilanz._geschwister(SOLCAST, "forecast_this_hour") == "sensor.irgendwas_anderes"
-    assert bilanz._geschwister(SOLCAST, "gibt_es_nicht") is None
-    assert bilanz._geschwister("sensor.unbekannt", "forecast_this_hour") is None
+
+    class Recorder:
+        async def async_add_executor_job(self, f):
+            return f()
+    monkeypatch.setattr(recorder, "get_instance", lambda _hass: Recorder())
+    monkeypatch.setattr(statistics, "statistics_during_period", lambda *a, **k: {})
+
+    def zustand(eid, kwh, werte, um):
+        z = State(eid, str(kwh), _wh("2026-12-10", werte) if werte is not None else {})
+        z.last_updated = dt_util.as_utc(_zeit(hass, um))
+        return z
+
+    def verlauf(_hass, start, end_time=None, entity_ids=None, **_k):
+        assert dt_util.as_local(start).isoformat().startswith("2026-12-10T00:00")
+        aus = {DACH_HEUTE: [
+            zustand(DACH_HEUTE, 4.0, {9: 2.0, 10: 2.0}, "2026-12-09T23:00:00+01:00"),
+            # 09:40 neue Prognose – gilt ab der Ausgabe 10:00
+            zustand(DACH_HEUTE, 2.0, {9: 0.5, 10: 1.5}, "2026-12-10T09:40:00+01:00")]}
+        for eid in NEBEN_HEUTE:
+            aus[eid] = [zustand(eid, 0.5, {10: 1.0}, "2026-12-09T23:00:00+01:00")]
+        return {e: aus.get(e, []) for e in entity_ids}
+    monkeypatch.setattr(history, "get_significant_states", verlauf)
+
+    _verbrauch, _pv, ausgaben = await bilanz._verlauf_laden()
+    je_stunde = {t.hour: tage for t, tage in ausgaben}
+    assert sorted(je_stunde) == list(range(12))               # 00 bis 11 Uhr
+    tag = date(2026, 12, 10)
+    assert je_stunde[5][tag] == pytest.approx({9: 2.0, 10: 3.0})   # Dach + 2×0,5 um 10
+    assert je_stunde[10][tag] == pytest.approx({9: 0.5, 10: 2.5})
+    assert date(2026, 12, 11) not in je_stunde[5]             # morgen: keine Sensoren
+
+
+async def test_fehlt_eine_anlage_keine_prognose(hass, uhr, berlin):
+    berlin.move_to("2026-12-10T12:00:00+01:00")
+    entry = await _einrichten(hass, GOE)
+    _prognose(hass, STUNDEN)
+    hass.states.async_set(NEBEN_HEUTE[1], "unavailable")
+    bilanz = entry.runtime_data.bilanz
+    assert bilanz.prognose_roh(0) is None
+    assert bilanz.stunden(date(2026, 12, 10))[0] is None
+
+
+async def test_neben_anlage_ohne_stundenwerte_mit_dachform(hass, uhr, berlin):
+    berlin.move_to("2026-12-10T12:00:00+01:00")
+    entry = await _einrichten(hass, GOE)
+    _prognose(hass, STUNDEN, neben=5.0)                       # 10 + 5 kWh
+    pv, _ = entry.runtime_data.bilanz.stunden(date(2026, 12, 10))
+    assert pv == pytest.approx({12: 6.0, 13: 6.0, 14: 3.0})
+
+
+# ---- Prognose-Treffer (1.0.0) ------------------------------------------------------
+
+async def test_treffer_gestern_und_schnitt(hass, uhr, berlin):
+    """Basis = Prognose zum Tagesbeginn; am nächsten Tag Ist / Basis."""
+    berlin.move_to("2026-12-10T03:00:00+01:00")
+    entry = await _einrichten(hass, GOE)
+    bilanz = entry.runtime_data.bilanz
+    _prognose(hass, STUNDEN)                                  # 10 kWh roh
+    bilanz.faktoren = {s: 0.5 for s in range(6)}              # korrigiert 5 kWh
+    bilanz.pruefung = pl.Pruefung(pl.KALIBRIERT, 0, None)
+    bilanz._treffer(_zeit(hass, "2026-12-10T03:00:00+01:00"))
+    basis = bilanz._daten["treffer"]["basis"]["2026-12-10"]
+    assert basis["roh"] == pytest.approx(10.0)
+    assert basis["korrigiert"] == pytest.approx(5.0)
+    assert basis["stunden"] == [12, 13, 14]
+    # später am Tag: Basis bleibt
+    _prognose(hass, {12: 1.0})
+    bilanz._treffer(_zeit(hass, "2026-12-10T04:00:00+01:00"))
+    assert bilanz._daten["treffer"]["basis"]["2026-12-10"]["roh"] == pytest.approx(10.0)
+
+    a = bilanz.archiv
+    for h, k in ((12, 2.0), (13, 1.5), (14, 0.5)):
+        a.ist_merken(_zeit(hass, f"2026-12-10T{h}:00:00+01:00"), k)
+    bilanz._archiv_merken(a)
+    berlin.move_to("2026-12-11T00:30:00+01:00")
+    bilanz._treffer(_zeit(hass, "2026-12-11T00:00:00+01:00"))
+    gestern = bilanz.treffer_gestern
+    assert gestern["ist"] == pytest.approx(4.0)
+    assert gestern["quote_roh"] == 40 and gestern["quote_korrigiert"] == 80
+    assert bilanz.treffer_schnitt["tage"] == 1
+    await test_wallbox_ha._zyklus(hass, uhr)
+    z = hass.states.get("sensor.brain_pv_treffer_gestern")
+    assert z.state == "80" and z.attributes["quote_roh"] == 40
+    assert hass.states.get("sensor.brain_pv_treffer_schnitt").state == "80"
+
+
+async def test_treffer_mit_luecke_im_ist_zaehlt_nicht(hass, uhr, berlin):
+    berlin.move_to("2026-12-10T03:00:00+01:00")
+    entry = await _einrichten(hass, GOE)
+    bilanz = entry.runtime_data.bilanz
+    _prognose(hass, STUNDEN)
+    bilanz._treffer(_zeit(hass, "2026-12-10T03:00:00+01:00"))
+    a = bilanz.archiv
+    a.ist_merken(_zeit(hass, "2026-12-10T12:00:00+01:00"), 2.0)               # 13, 14 fehlen
+    bilanz._archiv_merken(a)
+    berlin.move_to("2026-12-11T00:30:00+01:00")
+    bilanz._treffer(_zeit(hass, "2026-12-11T00:00:00+01:00"))
+    assert bilanz.treffer_gestern is None
+    assert bilanz._daten["treffer"]["basis"] == {}            # verworfen, nicht ewig gemerkt

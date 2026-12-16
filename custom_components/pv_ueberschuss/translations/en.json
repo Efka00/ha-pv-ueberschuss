@@ -22,10 +22,8 @@
           "netz_bezug": "Grid import at the meter",
           "netz_limit": "Grid limit",
           "akku_kapazitaet": "Home battery usable",
-          "prognose_heute": "PV forecast today (roof)",
-          "prognose_morgen": "PV forecast tomorrow (roof)",
-          "prognose2_heute": "PV forecast today (additional)",
-          "prognose2_morgen": "PV forecast tomorrow (additional)"
+          "prognose_heute": "PV forecast today",
+          "prognose_morgen": "PV forecast tomorrow"
         },
         "data_description": {
           "ueberschuss": "Only used if the own calculation has no value.",
@@ -41,10 +39,8 @@
           "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
           "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
           "akku_kapazitaet": "Usable capacity in kWh.",
-          "prognose_heute": "Solcast daily total with hourly values (detailedHourly).",
-          "prognose_morgen": "Same for tomorrow.",
-          "prognose2_heute": "Additional array without hourly values; added to the roof forecast.",
-          "prognose2_morgen": "Same for tomorrow."
+          "prognose_heute": "Per system the \"today\" daily sensor in kWh with hourly values (wh_period or detailedHourly). Same systems as the PV actual.",
+          "prognose_morgen": "Same for tomorrow."
         }
       }
     }
@@ -92,10 +88,8 @@
           "netz_bezug": "Grid import at the meter",
           "netz_limit": "Grid limit",
           "akku_kapazitaet": "Home battery usable",
-          "prognose_heute": "PV forecast today (roof)",
-          "prognose_morgen": "PV forecast tomorrow (roof)",
-          "prognose2_heute": "PV forecast today (additional)",
-          "prognose2_morgen": "PV forecast tomorrow (additional)"
+          "prognose_heute": "PV forecast today",
+          "prognose_morgen": "PV forecast tomorrow"
         },
         "data_description": {
           "ueberschuss": "Only used if the own calculation has no value.",
@@ -111,10 +105,8 @@
           "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
           "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
           "akku_kapazitaet": "Usable capacity in kWh.",
-          "prognose_heute": "Solcast daily total with hourly values (detailedHourly).",
-          "prognose_morgen": "Same for tomorrow.",
-          "prognose2_heute": "Additional array without hourly values; added to the roof forecast.",
-          "prognose2_morgen": "Same for tomorrow."
+          "prognose_heute": "Per system the \"today\" daily sensor in kWh with hourly values (wh_period or detailedHourly). Same systems as the PV actual.",
+          "prognose_morgen": "Same for tomorrow."
         }
       },
       "last_neu": {
@@ -653,6 +645,18 @@
       },
       "pv_prognose_morgen": {
         "name": "PV forecast tomorrow (corrected)"
+      },
+      "pv_prognose_heute": {
+        "name": "PV forecast today (corrected)"
+      },
+      "verbleibende_energie": {
+        "name": "Remaining energy"
+      },
+      "pv_treffer_gestern": {
+        "name": "PV forecast accuracy yesterday"
+      },
+      "pv_treffer_schnitt": {
+        "name": "PV forecast accuracy average"
       },
       "pv_vertrauen": {
         "name": "PV correction next hour"

@@ -1,6 +1,6 @@
 """Lernende Korrektur der PV-Prognose – rein, ohne Home Assistant.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung, Prinzipien aus Akkudoktor-EOS
@@ -9,6 +9,10 @@ Changelog:
                        Archiv tatsächlich ausgegebener Prognosen, Faktor je
                        Vorlaufzeit, Nowcast für die nächsten zwei Stunden,
                        Schattenbetrieb. Eigene Umsetzung, kein EOS-Code.
+    0.2.0  2026-12-16  stundenwerte -> pvprognose.anlagen_stunden; die
+                       Rekonstruktion aus Stunden-Sensoren (rekonstruieren,
+                       nur für Solcast nötig) entfällt – Open-Meteo zeichnet
+                       seine Stundenwerte auf.
 
 WARUM (gefunden 10.12.2026)
     Solcast lag im Dezember morgens beim 3- bis 6-Fachen des Ist und zieht
@@ -55,7 +59,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any, Callable, Mapping
+from typing import Any, Mapping
 
 # Vorlaufstufen in Stunden (von, bis einschließlich)
 VORLAUF_STUFEN: tuple[tuple[int, int], ...] = (
@@ -89,19 +93,6 @@ def stufe(vorlauf_h: int) -> int | None:
 def schluessel(t: datetime) -> str:
     """Archiv-Schlüssel einer Zielstunde: lokale volle Stunde, ohne Zeitzone."""
     return t.replace(minute=0, second=0, microsecond=0, tzinfo=None).isoformat()
-
-
-def stundenwerte(form: list[tuple[int, float]], gesamt: float | None,
-                 zusatz: float | None) -> dict[int, float] | None:
-    """kWh je Stunde des Tages: Form (Solcast-Stundenwerte, ~ein Array)
-    mal Tagessumme beider Prognosen. None ohne Prognose."""
-    if gesamt is None or not form:
-        return None
-    alle = sum(k for _, k in form)
-    if alle <= 0:
-        return {}
-    summe = gesamt + (zusatz or 0.0)
-    return {h: k / alle * summe for h, k in form if k > 0}
 
 
 # ---- Archiv -----------------------------------------------------------------------
@@ -266,44 +257,3 @@ def aus_ausgaben(archiv: Archiv,
                     continue
                 vorlauf = int((ziel - beginn).total_seconds() // 3600)
                 archiv.merken(ziel, vorlauf, {ROH: kwh})
-
-
-def rekonstruieren(ausgabezeiten: list[datetime],
-                   summe: Callable[[datetime, int], float | None],
-                   diese_stunde: Mapping[date, Mapping[int, float]],
-                   naechste_stunde: Mapping[date, Mapping[int, float]],
-                   ) -> list[tuple[datetime, dict[date, dict[int, float]]]]:
-    """Prognose-Ausgaben der Vergangenheit nachbauen, wenn die Stundenwerte
-    selbst nicht im Recorder stehen (Solcast schließt detailedHourly aus).
-
-    * Vorlauf 0 und 1: exakt aus den Stunden-Sensoren ("diese Stunde",
-      "nächste Stunde"), so wie sie zur Ausgabe galten.
-    * Länger: die Tagessumme zur Ausgabezeit (``summe(t, 0|1)`` für heute/
-      morgen), verteilt mit der Tagesform. Die Form kommt aus den
-      Stundenprognosen desselben Tags (Vorlauf 0) – nicht aus dem Ist, es
-      fließt also kein Wissen über den tatsächlichen Ertrag ein. Näherung:
-      Die Form einer frühen Ausgabe kann etwas anders gewesen sein.
-    ``ausgabezeiten``: volle Stunden, lokal."""
-    aus: list[tuple[datetime, dict[date, dict[int, float]]]] = []
-    for t in ausgabezeiten:
-        tage: dict[date, dict[int, float]] = {}
-        for offset in (0, 1):
-            tag = (t + timedelta(days=offset)).date()
-            form = diese_stunde.get(tag)
-            gesamt = summe(t, offset)
-            if not form or gesamt is None:
-                continue
-            alle = sum(form.values())
-            if alle <= 0:
-                continue
-            werte = {h: gesamt * k / alle for h, k in form.items() if k > 0}
-            if offset == 0:
-                if t.hour in form:
-                    werte[t.hour] = form[t.hour]
-                naechste = naechste_stunde.get(tag, {})
-                if t.hour + 1 in naechste:
-                    werte[t.hour + 1] = naechste[t.hour + 1]
-            tage[tag] = werte
-        if tage:
-            aus.append((t, tage))
-    return aus

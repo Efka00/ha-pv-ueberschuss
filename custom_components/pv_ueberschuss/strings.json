@@ -22,10 +22,8 @@
           "netz_bezug": "Netzbezug am Zähler",
           "netz_limit": "Netz-Limit",
           "akku_kapazitaet": "Hausakku nutzbar",
-          "prognose_heute": "PV-Prognose heute (Dach)",
-          "prognose_morgen": "PV-Prognose morgen (Dach)",
-          "prognose2_heute": "PV-Prognose heute (zusätzlich)",
-          "prognose2_morgen": "PV-Prognose morgen (zusätzlich)"
+          "prognose_heute": "PV-Prognose heute",
+          "prognose_morgen": "PV-Prognose morgen"
         },
         "data_description": {
           "ueberschuss": "Nur falls die eigene Rechnung keinen Wert hat (Akku-Leistung oder Einspeisung fehlt). Leer = kein Rückfall.",
@@ -41,10 +39,8 @@
           "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
           "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
-          "prognose_heute": "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
-          "prognose_morgen": "Wie oben, für morgen.",
-          "prognose2_heute": "Weitere Anlage ohne Stundenwerte, z. B. Carport (Forecast.Solar). Wird zur Dach-Prognose addiert und mit deren Tagesverlauf aufgeteilt. Leer = nicht genutzt.",
-          "prognose2_morgen": "Wie oben, für morgen."
+          "prognose_heute": "Je Anlage der Tages-Sensor „heute“ in kWh, z. B. Open-Meteo Solar Forecast für Dach, Carport und Spielhaus (sensor.pv_dach_energy_production_today usw.). Dieselben Anlagen wie beim PV-Ist, sonst lernt die Korrektur einen falschen Faktor. Die Stundenwerte kommen aus dem Attribut wh_period (Open-Meteo, Forecast.Solar) oder detailedHourly (Solcast). Leer = keine Prognose.",
+          "prognose_morgen": "Wie oben, die Tages-Sensoren „morgen“, in derselben Reihenfolge."
         }
       }
     }
@@ -92,10 +88,8 @@
           "netz_bezug": "Netzbezug am Zähler",
           "netz_limit": "Netz-Limit",
           "akku_kapazitaet": "Hausakku nutzbar",
-          "prognose_heute": "PV-Prognose heute (Dach)",
-          "prognose_morgen": "PV-Prognose morgen (Dach)",
-          "prognose2_heute": "PV-Prognose heute (zusätzlich)",
-          "prognose2_morgen": "PV-Prognose morgen (zusätzlich)"
+          "prognose_heute": "PV-Prognose heute",
+          "prognose_morgen": "PV-Prognose morgen"
         },
         "data_description": {
           "ueberschuss": "Nur falls die eigene Rechnung keinen Wert hat (Akku-Leistung oder Einspeisung fehlt). Leer = kein Rückfall.",
@@ -111,10 +105,8 @@
           "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
           "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
-          "prognose_heute": "Solcast-Tagessumme in kWh mit Stundenwerten (Attribut detailedHourly). Daraus kommt, wie viel PV vor 13 Uhr bzw. danach kommt. Leer = kein PV-Rabatt im Ladeplan.",
-          "prognose_morgen": "Wie oben, für morgen.",
-          "prognose2_heute": "Weitere Anlage ohne Stundenwerte, z. B. Carport (Forecast.Solar). Wird zur Dach-Prognose addiert und mit deren Tagesverlauf aufgeteilt. Leer = nicht genutzt.",
-          "prognose2_morgen": "Wie oben, für morgen."
+          "prognose_heute": "Je Anlage der Tages-Sensor „heute“ in kWh, z. B. Open-Meteo Solar Forecast für Dach, Carport und Spielhaus (sensor.pv_dach_energy_production_today usw.). Dieselben Anlagen wie beim PV-Ist, sonst lernt die Korrektur einen falschen Faktor. Die Stundenwerte kommen aus dem Attribut wh_period (Open-Meteo, Forecast.Solar) oder detailedHourly (Solcast). Leer = keine Prognose.",
+          "prognose_morgen": "Wie oben, die Tages-Sensoren „morgen“, in derselben Reihenfolge."
         }
       },
       "last_neu": {
@@ -665,6 +657,18 @@
       },
       "pv_prognose_morgen": {
         "name": "PV-Prognose morgen (korrigiert)"
+      },
+      "pv_prognose_heute": {
+        "name": "PV-Prognose heute (korrigiert)"
+      },
+      "verbleibende_energie": {
+        "name": "Verbleibende Energie"
+      },
+      "pv_treffer_gestern": {
+        "name": "PV-Prognose Treffer gestern"
+      },
+      "pv_treffer_schnitt": {
+        "name": "PV-Prognose Treffer Schnitt"
       },
       "pv_vertrauen": {
         "name": "PV-Korrektur nächste Stunde"

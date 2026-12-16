@@ -1,6 +1,6 @@
 """Ladeplanung des Autos – rein, ohne Home Assistant.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-05  Port der AppDaemon-App ev_minsoc_planer 1.7 und der
@@ -8,6 +8,8 @@ Changelog:
                        Statt zwei Läufen (01:00 / 23:00) und Helfern, die
                        hin- und hergeschrieben werden: eine Tagesgrundlage
                        je Tag und Vorränge, die die Tageswerte nie anfassen.
+    0.2.0  2026-12-16  stunden_aus_solcast und pv_fenster ziehen nach
+                       pvprognose.py (alle Anlagen, jede mit eigener Form).
 
 WAS DER PLANER ENTSCHEIDET (unverändert gegenüber der App)
     Schicht aus dem Kalender, führender Code gewinnt: U > SRB > S > F > Frei.
@@ -60,7 +62,7 @@ FEHLWERTE
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Iterable, Mapping
 
 URLAUB, SRB, SPAET, FRUEH, FREI = "U", "SRB", "S", "F", "FREI"
@@ -116,7 +118,7 @@ def anzeige(code: str, wochenende: bool) -> str:
     return {URLAUB: "urlaub", SRB: "srb", SPAET: "spaet", FRUEH: "frueh"}.get(code, "frei")
 
 
-# ---- PV im Fenster ---------------------------------------------------------------
+# ---- Hilfen ---------------------------------------------------------------------
 
 def _zahl(wert: Any) -> float | None:
     try:
@@ -125,53 +127,6 @@ def _zahl(wert: Any) -> float | None:
         return float(wert)
     except (TypeError, ValueError):
         return None
-
-
-def _stunde(beginn: Any) -> int | None:
-    if isinstance(beginn, datetime):
-        return beginn.hour
-    try:
-        return datetime.fromisoformat(str(beginn)).hour
-    except ValueError:
-        return None
-
-
-def stunden_aus_solcast(detail: Any) -> list[tuple[int, float]]:
-    """detailedHourly (Solcast) -> [(Stunde, kWh)].
-
-    Fremde Quelle mit Attribut – unsere Schnittstelle bleibt attributfrei.
-    Nur die FORM wird genutzt (App 0.1: das Attribut enthält nur ~ein
-    Array der Anlage, der Absolutwert ist unbrauchbar).
-    """
-    if not isinstance(detail, list):
-        return []
-    aus: list[tuple[int, float]] = []
-    for eintrag in detail:
-        if not isinstance(eintrag, Mapping):
-            continue
-        kwh, h = _zahl(eintrag.get("pv_estimate")), _stunde(eintrag.get("period_start"))
-        if kwh is not None and h is not None:
-            aus.append((h, kwh))
-    return aus
-
-
-def pv_fenster(stunden: list[tuple[int, float]], gesamt: float | None,
-               zusatz: float | None, fenster_ende: int) -> tuple[float | None, float | None]:
-    """(kWh vor, kWh ab Fensterende) des Tages.
-
-    Anteil aus der Form (Stundenwerte) mal Tagessumme. Der Zusatz (Carport,
-    Forecast.Solar, nur Tageswert) wird mit derselben Form aufgeteilt –
-    Näherung, die Südausrichtung weicht leicht ab.
-    Fehlt Tagessumme oder Form: (None, None).
-    """
-    if gesamt is None or not stunden:
-        return None, None
-    summe = gesamt + (zusatz or 0.0)
-    alle = sum(k for _, k in stunden)
-    if alle <= 0:
-        return 0.0, 0.0
-    vor = sum(k for h, k in stunden if h < fenster_ende) / alle * summe
-    return vor, summe - vor
 
 
 # ---- Werte -------------------------------------------------------------------------

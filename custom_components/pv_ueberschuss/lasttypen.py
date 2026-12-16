@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.9.0
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -59,6 +59,8 @@ Changelog:
                        Globale Regler des Brains (HAUPT_REGLER) und die
                        Speicherentladung der Wallbox als eigene Entities statt
                        Helfer. Sensoren Überschuss, Bezug, Tagesmax am Brain.
+    0.10.0 2026-12-16  IDs der Sensoren PV-Prognose heute, Verbleibende Energie,
+                       Prognose-Treffer gestern/Schnitt.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -703,6 +705,9 @@ HAUPT_IDS: dict[str, str] = {
     **{s: f"sensor.brain_{s}" for s in (
         "spielraum_heute", "pv_rest_heute", "verbrauch_bis_pv_ende", "akku_fehlt",
         "akku_voll_um", "pv_prognose_morgen", "pv_vertrauen", "pv_verfahren",
+        # PV-Prognose heute, Verbleibende Energie, Treffer (seit 1.0.0)
+        "pv_prognose_heute", "verbleibende_energie", "pv_treffer_gestern",
+        "pv_treffer_schnitt",
         "pv_fehler", "verbrauch_gelernt", "pv_kalibriertage",
         # Dynamischer MinSOC (seit 0.7.0)
         "minsoc_budget", "minsoc_reserve",

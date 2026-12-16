@@ -7,31 +7,41 @@ Lokal:  pip install pytest-homeassistant-custom-component && pytest
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from homeassistant.core import SupportsResponse
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 import test_wallbox_ha
 from test_wallbox_ha import FRC, GOE, SOC, STATUS, _aktiv, _einrichten, _zyklus, uhr  # noqa: F401
 
 KALENDER = "calendar.schichtplan"
-HEUTE, MORGEN = "sensor.solcast_pv_forecast_prognose_heute", "sensor.solcast_pv_forecast_prognose_morgen"
+# Open-Meteo Solar Forecast (Standard seit 1.0.0): je Anlage ein Tages-Sensor
+HEUTE, MORGEN = "sensor.pv_dach_energy_production_today", "sensor.pv_dach_energy_production_tomorrow"
+NEBEN = {HEUTE: ("sensor.pv_carport_energy_production_today",
+                 "sensor.pv_spielhaus_energy_production_today"),
+         MORGEN: ("sensor.pv_carport_energy_production_tomorrow",
+                  "sensor.pv_spielhaus_energy_production_tomorrow")}
 MIT_PLAN = {**GOE, "kalender": KALENDER}
 # Montag 07.12.2026
 MO = date(2026, 12, 7)
 
 
-def _form(stunden=range(9, 17)):
-    """detailedHourly wie Solcast: gleichmäßig über die Stunden verteilt."""
-    return [{"period_start": f"2026-12-07T{h:02d}:00:00+01:00", "pv_estimate": 1.0}
-            for h in stunden]
+def _form(tag, stunden=range(9, 17)):
+    """wh_period wie Open-Meteo: gleichmäßig über die Stunden verteilt."""
+    return {"wh_period": {f"{tag.isoformat()}T{h:02d}:00:00+01:00": 1000 for h in stunden}}
 
 
 def _prognose(hass, eid, kwh, stunden=range(9, 17)):
-    hass.states.async_set(eid, str(kwh), {"detailedHourly": _form(stunden)})
+    """Dach mit ``kwh``, Carport und Spielhaus ohne Ertrag (alle Anlagen
+    müssen da sein, sonst gibt es keine Prognose)."""
+    tag = dt_util.now().date() + timedelta(days=1 if eid == MORGEN else 0)
+    hass.states.async_set(eid, str(kwh), _form(tag, stunden))
+    for neben in NEBEN[eid]:
+        hass.states.async_set(neben, "0", _form(tag, ()))
 
 
 @pytest.fixture

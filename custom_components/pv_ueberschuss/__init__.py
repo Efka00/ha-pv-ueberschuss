@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.15.1
+Version 1.0.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -66,6 +66,13 @@ Changelog:
                        Grundverbrauch alt): Die Helfer dahinter gibt es nicht
                        mehr, auf einem fremden System erst recht nicht. Nur
                        const.py, Formulartexte und Tests.
+    1.0.0  2026-12-16  PV-Prognose ganz auf Open-Meteo Solar Forecast: je Tag
+                       eine Liste von Anlagen, jede mit eigener Tagesform
+                       (pvprognose.py). Lernschicht startet je Quelle neu und
+                       füllt sich aus den aufgezeichneten Stundenwerten.
+                       Ladeplan mit korrigierter Prognose. Neue Sensoren:
+                       PV-Prognose heute, Verbleibende Energie, Prognose-
+                       Treffer gestern/Schnitt. Eigenes Symbol (brand/).
 """
 
 from __future__ import annotations

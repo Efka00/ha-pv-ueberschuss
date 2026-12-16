@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.11.0
+Version 0.12.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -34,6 +34,11 @@ Changelog:
                        und Tagesmax-Prognose (selbst gerechnet bzw. aus der
                        Wettervorhersage) am Brain. PV-Leistung gesamt und
                        Hausverbrauch (selbst gerechnet).
+    0.12.0 2026-12-16  PV-Prognose heute (korrigiert), Verbleibende Energie,
+                       Prognose-Treffer gestern und im Schnitt (ersetzen die
+                       Helfer "Prognose heute gesamt", "Verbleibende Energie"
+                       und die Prognose-Treffer-Automation). Prognose heute/
+                       morgen tragen den rohen Wert als Attribut.
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -505,8 +510,18 @@ BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:battery-arrow-up"),
     ("akku_voll_um", lambda b: b.bilanz.ergebnis and b.bilanz.ergebnis.voll_um,
      None, SensorDeviceClass.TIMESTAMP, None, "mdi:battery-clock"),
+    ("pv_prognose_heute", lambda b: _kwh(b.bilanz.prognose_heute),
+     UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:weather-sunny"),
     ("pv_prognose_morgen", lambda b: _kwh(b.bilanz.prognose_morgen),
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:weather-partly-cloudy"),
+    # Hausakku jetzt + PV-Rest heute (ersetzt den Template-Helfer)
+    ("verbleibende_energie", lambda b: _kwh(b.bilanz.verbleibend),
+     UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:battery-charging-high"),
+    # Prognose-Treffer (ersetzt die Automation "Prognose-Treffer erfassen")
+    ("pv_treffer_gestern", lambda b: (t := b.bilanz.treffer_gestern) and t["quote_korrigiert"],
+     PERCENTAGE, None, None, "mdi:bullseye-arrow"),
+    ("pv_treffer_schnitt", lambda b: (t := b.bilanz.treffer_schnitt) and t["quote_korrigiert"],
+     PERCENTAGE, None, None, "mdi:bullseye"),
     # Diagnose der lernenden PV-Korrektur (pvlernen.py)
     ("pv_vertrauen", lambda b: (None if b.bilanz.faktor_naechste_stunde is None
                                 else round(b.bilanz.faktor_naechste_stunde, 2)),
@@ -548,6 +563,26 @@ BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
 )
 
 
+def _roh(b: Brain, offset: int) -> dict[str, Any]:
+    return {"roh": _kwh(b.bilanz.prognose_roh(offset))}
+
+
+def _treffer(t: dict[str, Any] | None) -> dict[str, Any]:
+    """Treffer als Attribute: roh (Prognose-Quelle) und die Grundlage."""
+    if not t:
+        return {}
+    return {k: t[k] for k in ("quote_roh", "ist", "roh", "korrigiert", "tag", "tage") if k in t}
+
+
+# Attribute einzelner Bilanz-Sensoren (Schlüssel wie oben)
+BILANZ_ATTRIBUTE: dict[str, Any] = {
+    "pv_prognose_heute": lambda b: _roh(b, 0),
+    "pv_prognose_morgen": lambda b: _roh(b, 1),
+    "pv_treffer_gestern": lambda b: _treffer(b.bilanz.treffer_gestern),
+    "pv_treffer_schnitt": lambda b: _treffer(b.bilanz.treffer_schnitt),
+}
+
+
 class BilanzSensor(BrainEntity, SensorEntity):
     """Ein Wert der Tagesbilanz (tagesbilanz.py). Nur Anzeige – die
     Zuteilung nutzt ihn (noch) nicht."""
@@ -556,6 +591,7 @@ class BilanzSensor(BrainEntity, SensorEntity):
                  klasse: Any, kategorie: Any, icon: str) -> None:
         super().__init__(brain, schluessel, HAUPT_IDS[schluessel])
         self._wert = wert
+        self._attribute = BILANZ_ATTRIBUTE.get(schluessel)
         self._attr_native_unit_of_measurement = einheit
         self._attr_device_class = klasse
         self._attr_entity_category = kategorie
@@ -571,6 +607,10 @@ class BilanzSensor(BrainEntity, SensorEntity):
         wert = self._wert(self.brain)
         # "and"-Kette liefert bei fehlendem Ergebnis None statt False
         return None if wert is False else wert
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        return self._attribute(self.brain) if self._attribute else None
 
 
 # ---- Lernende Lasten (lastlernen.py) -----------------------------------------

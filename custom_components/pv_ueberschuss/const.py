@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.7.1
+Version 0.8.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -25,6 +25,11 @@ Changelog:
                        Tagesmax, Hausverbrauch und Grundverbrauch (alt) stehen
                        im Formular einer neuen Anlage leer. Die alten Helfer
                        dahinter sind gelöscht.
+    0.8.0  2026-12-16  PV-Prognose als LISTEN je Tag (alle Anlagen, jede mit
+                       eigener Tagesform, pvprognose.py). Standard: Open-Meteo
+                       Solar Forecast für Dach, Carport, Spielhaus. Die Felder
+                       "zusätzlich" (prognose2_*) entfallen; alte Einträge
+                       werden beim Lesen übernommen (prognose_ids).
 """
 
 from __future__ import annotations
@@ -69,28 +74,55 @@ QUELLEN_STANDARD: dict[str, str] = {
     CONF_TAGESMAX: "",                       # Rückfall, kein Standard (0.7.1)
 }
 
-# ---- Hauptentry: PV-Prognose (seit 0.4.0) ----------------------------------
+# ---- Hauptentry: PV-Prognose (seit 0.4.0, Listen seit 1.0.0) ------------------
 #
-# Nur gelesen – prognostizieren tun Solcast und Forecast.Solar selbst.
-# Eine Auswahl für alle, die sie brauchen (Ladeplan, später Hausakku).
-# Optional: leer = nicht genutzt. Fehlt der Schlüssel (Entry älter als
-# 0.8.0), gilt der Standard – das sind die Sensoren, die die AppDaemon-App
-# ev_minsoc_planer gelesen hat.
-# Die Hauptprognose (Dach, Solcast) muss das Attribut detailedHourly tragen:
-# Aus ihm kommt die FORM des Tages (Anteil vor/nach dem Fensterende). Die
-# Zusatzprognose (Carport, Forecast.Solar) liefert nur Tageswerte und wird
-# mit derselben Form aufgeteilt.
+# Nur gelesen – prognostizieren tut die Prognose-Integration selbst. Eine
+# Auswahl für alle, die sie brauchen (Ladeplan, Tagesbilanz, Hausakku).
+#
+# Seit 1.0.0 je Tag eine LISTE: ein Tages-Sensor je Anlage, alle Anlagen,
+# die auch im PV-Ist stecken (sonst lernt die Korrektur einen falschen
+# Faktor). Jeder Sensor trägt seine Stundenwerte als Attribut (wh_period
+# bei Open-Meteo/Forecast.Solar, detailedHourly bei Solcast), daraus die
+# Tagesform je Anlage (pvprognose.py). Leer = keine Prognose.
+#
+# WARUM Open-Meteo als Standard: Martin hat am 14.12.2026 alles auf
+# Open-Meteo Solar Forecast umgestellt (eine Quelle, alle Flächen je
+# Anlage eingetragen, keine eigene Dämpfung – die Korrektur macht allein
+# die Lernschicht). Solcast dämpft selbst nach; beides zusammen hätte
+# doppelt korrigiert.
 CONF_PROGNOSE_HEUTE = "prognose_heute"
 CONF_PROGNOSE_MORGEN = "prognose_morgen"
+# Bis 0.15: Zusatzprognose ohne Stundenwerte (Carport, Forecast.Solar).
+# Nur noch zum Übernehmen alter Einträge gelesen (prognose_ids).
 CONF_PROGNOSE2_HEUTE = "prognose2_heute"
 CONF_PROGNOSE2_MORGEN = "prognose2_morgen"
 
-PROGNOSE_STANDARD: dict[str, str] = {
-    CONF_PROGNOSE_HEUTE: "sensor.solcast_pv_forecast_prognose_heute",
-    CONF_PROGNOSE_MORGEN: "sensor.solcast_pv_forecast_prognose_morgen",
-    CONF_PROGNOSE2_HEUTE: "sensor.energy_production_today",
-    CONF_PROGNOSE2_MORGEN: "sensor.energy_production_tomorrow",
+PROGNOSE_STANDARD: dict[str, list[str]] = {
+    CONF_PROGNOSE_HEUTE: ["sensor.pv_dach_energy_production_today",
+                          "sensor.pv_carport_energy_production_today",
+                          "sensor.pv_spielhaus_energy_production_today"],
+    CONF_PROGNOSE_MORGEN: ["sensor.pv_dach_energy_production_tomorrow",
+                           "sensor.pv_carport_energy_production_tomorrow",
+                           "sensor.pv_spielhaus_energy_production_tomorrow"],
 }
+_PROGNOSE_ALT_ZUSATZ = {CONF_PROGNOSE_HEUTE: CONF_PROGNOSE2_HEUTE,
+                        CONF_PROGNOSE_MORGEN: CONF_PROGNOSE2_MORGEN}
+
+
+def prognose_ids(daten: dict, schluessel: str) -> list[str]:
+    """Prognose-Sensoren eines Tags aus den Daten des Hauptentry.
+
+    Fehlt der Schlüssel (Entry älter als 0.8.0): Standard. Ein einzelner
+    Text (Entry bis 0.15): diese Entity plus die alte Zusatzprognose –
+    so läuft ein altes System nach dem Update unverändert weiter, bis
+    jemand "Anlage einstellen" speichert."""
+    if schluessel not in daten:
+        return list(PROGNOSE_STANDARD[schluessel])
+    wert = daten[schluessel]
+    if isinstance(wert, str):
+        alt = daten.get(_PROGNOSE_ALT_ZUSATZ[schluessel])
+        return [e for e in (wert, alt) if isinstance(e, str) and e]
+    return [e for e in (wert or []) if isinstance(e, str) and e]
 
 # ---- Hauptentry: Tagesbilanz (seit 0.5.0) -----------------------------------
 #
@@ -164,7 +196,8 @@ QUELLEN_RUECKFALL = (CONF_UEBERSCHUSS, CONF_BEZUG, CONF_TAGESMAX)
 # ist seit 0.7.0 ebenfalls nur Rückfall.
 
 # Alle optionalen Entity-Quellen des Hauptentry (Formular, Speichern)
-OPTIONALE_QUELLEN: dict[str, str] = {**AKKU_QUELLEN, **WETTER_QUELLEN, **PROGNOSE_STANDARD,
+# Seit 1.0.0 ohne die Prognose: das sind Listen (eigene Felder im Formular).
+OPTIONALE_QUELLEN: dict[str, str] = {**AKKU_QUELLEN, **WETTER_QUELLEN,
                                      **BILANZ_QUELLEN, **NETZ_QUELLEN}
 
 # ---- Hauptentry: globale Regler -------------------------------------------

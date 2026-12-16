@@ -9,7 +9,6 @@ PV 8..25 kWh, Nachmittag 20 kWh, Winter-Untergrenze aus dem Regler.
 
 from __future__ import annotations
 
-from datetime import datetime
 import unittest
 
 from _laden import modul
@@ -99,37 +98,6 @@ class Nachmittag(unittest.TestCase):
     def test_zu_wenig_oder_unbekannt(self):
         self.assertFalse(P.nachmittag_reicht(g("S", nach=19.9), E))
         self.assertFalse(P.nachmittag_reicht(g("S", nach=None), E))
-
-
-class PvFenster(unittest.TestCase):
-
-    STUNDEN = [(8, 1.0), (10, 2.0), (12, 1.0), (13, 2.0), (15, 2.0)]  # 4 vor, 4 ab
-
-    def test_form_mal_summe(self):
-        vor, nach = P.pv_fenster(self.STUNDEN, 20.0, None, 13)
-        self.assertAlmostEqual(vor, 10.0)
-        self.assertAlmostEqual(nach, 10.0)
-
-    def test_carport_mit_dachform(self):
-        vor, nach = P.pv_fenster(self.STUNDEN, 20.0, 4.0, 13)
-        self.assertAlmostEqual(vor, 12.0)
-        self.assertAlmostEqual(nach, 12.0)
-
-    def test_fehlt_etwas(self):
-        self.assertEqual(P.pv_fenster([], 20.0, 1.0, 13), (None, None))
-        self.assertEqual(P.pv_fenster(self.STUNDEN, None, 1.0, 13), (None, None))
-        self.assertEqual(P.pv_fenster([(9, 0.0)], 0.0, None, 13), (0.0, 0.0))
-
-    def test_solcast_attribut(self):
-        detail = [
-            {"period_start": datetime(2026, 12, 7, 9, 0), "pv_estimate": 0.5},
-            {"period_start": "2026-12-07T14:00:00+01:00", "pv_estimate": "0.25"},
-            {"period_start": "kaputt", "pv_estimate": 1},
-            {"pv_estimate": None},
-            "unsinn",
-        ]
-        self.assertEqual(P.stunden_aus_solcast(detail), [(9, 0.5), (14, 0.25)])
-        self.assertEqual(P.stunden_aus_solcast(None), [])
 
 
 class Vorraenge(unittest.TestCase):

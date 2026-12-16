@@ -1,6 +1,6 @@
 """Tagesbilanz in Home Assistant: messen, lernen, kalibrieren.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung. Rechnet in prognose.py (rein,
@@ -29,6 +29,15 @@ Changelog:
     0.5.0  2026-12-16  Profil lernt aus dem Grundverbrauch, den das Brain selbst
                        rechnet (Quelle Hausverbrauch). Der alte Grundverbrauch-
                        Sensor gilt nur noch, wenn Hausverbrauch leer ist.
+    0.7.0  2026-12-16  PV-Prognose aus einer LISTE von Anlagen, jede mit
+                       eigener Tagesform (pvprognose.py, Open-Meteo statt
+                       Solcast). Lernstand hängt an den Prognose-Quellen:
+                       wechseln sie, fängt das Archiv neu an. Startwerte
+                       direkt aus den aufgezeichneten Stundenwerten
+                       (wh_period) statt aus Stunden-Sensoren rekonstruiert.
+                       Prognose-Treffer je Tag (ersetzt die Automation
+                       "Prognose-Treffer erfassen"), Tagessummen roh/
+                       korrigiert für heute und morgen.
 
 TAKT (jede Minute)
     * Grundverbrauch (W) und PV-Ist (W) werden zur Energie der laufenden
@@ -44,10 +53,27 @@ TAKT (jede Minute)
 STARTWERTE (einmalig, aus dem Recorder)
     Ohne sie wäre die Bilanz drei Wochen lang ungenau. Verbrauchsprofil aus
     den Stunden-Statistiken des Grundverbrauchs. Archiv: Ist je Stunde aus
-    der Statistik PV-Ist, Prognosen aus dem Verlauf von Solcast (Summe und
-    Stundenwerte) und Forecast.Solar – zu jeder vollen Stunde der Stand,
-    der damals galt. Fehlt der Recorder oder liefert er nichts, lernt die
-    Integration einfach live.
+    der Statistik PV-Ist, Prognosen aus dem Verlauf der Prognose-Sensoren
+    samt Stundenwerten (Attribut wh_period, Open-Meteo zeichnet es auf) –
+    zu jeder vollen Stunde der Stand, der damals galt. Solcast schließt
+    seine Stundenwerte vom Recorder aus: mit Solcast lernt die Integration
+    nur live. Fehlt der Recorder oder liefert er nichts, ebenso.
+
+LERNSTAND JE QUELLE (seit 0.7.0)
+    Das Archiv gehört zu genau den Prognose-Sensoren, mit denen es gefüllt
+    wurde (gemerkt unter "prognose_quellen"). Ändern sie sich (Zahnrad ->
+    Anlage einstellen), passt der gelernte Faktor nicht mehr – Open-Meteo
+    lag z. B. ganz anders daneben als Solcast. Dann wird das Archiv einmal
+    verworfen und neu aus dem Recorder gefüllt. Das Verbrauchsprofil bleibt.
+
+PROGNOSE-TREFFER (seit 0.7.0)
+    Basis ist die Prognose zum Tagesbeginn (erste volle Stunde bis
+    TREFFER_BIS_STUNDE) – darauf beruhen Nachladung des Hausakkus und
+    Nachtziel des Autos. Roh (Open-Meteo) und korrigiert (Lernschicht)
+    werden gemerkt. Am nächsten Tag: Ist / Basis in %, aber nur, wenn jede
+    Stunde mit Prognose auch ein Ist hat (eine Lücke würde den Treffer
+    kleinrechnen). Schnitt über TREFFER_TAGE Tage als Summe Ist / Summe
+    Prognose – im Winter wären Quoten kleiner Tage reiner Zufall.
 
 SPEICHER
     Alles unter global_werte["bilanz"] im Store des Brains – übersteht
@@ -66,21 +92,19 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from . import ladeplan as lp
 from . import prognose as pg
 from . import pvlernen as pl
+from . import pvprognose as pp
 from .const import (
     AKKU_KAPAZITAET_STANDARD,
     BILANZ_QUELLEN,
     CONF_AKKU_KAPAZITAET,
-    CONF_PROGNOSE2_HEUTE,
-    CONF_PROGNOSE2_MORGEN,
     CONF_PROGNOSE_HEUTE,
     CONF_PROGNOSE_MORGEN,
     CONF_HAUSVERBRAUCH,
     CONF_VERBRAUCH,
-    PROGNOSE_STANDARD,
     PV_NEUSTART,
+    prognose_ids,
 )
 from .eingaben import zahl
 
@@ -95,6 +119,8 @@ ABDECKUNG = 0.8               # so viel der Stunde muss gemessen sein
 TAGE_VERLAUF = 21             # Startwerte aus so vielen Tagen
 START_VERZOEGERUNG_S = 60     # Recorder ist beim HA-Start evtl. noch nicht bereit
 SPEICHERN_MIN = 10            # Zwischenstand höchstens so oft schreiben
+TREFFER_BIS_STUNDE = 4        # Basis des Treffers: erste Prognose des Tags bis 04:xx
+TREFFER_TAGE = 14             # Schnitt über so viele ausgewertete Tage
 
 
 class Tagesbilanz:
@@ -118,8 +144,12 @@ class Tagesbilanz:
 
     def _quelle(self, schluessel: str) -> str | None:
         d = self.brain.entry.data
-        standard = {**PROGNOSE_STANDARD, **BILANZ_QUELLEN}[schluessel]
-        return (d[schluessel] if schluessel in d else standard) or None
+        return (d[schluessel] if schluessel in d else BILANZ_QUELLEN[schluessel]) or None
+
+    def prognose_ids(self, tag_offset: int) -> list[str]:
+        """Prognose-Sensoren für heute (0) oder morgen (1), je Anlage einer."""
+        return prognose_ids(dict(self.brain.entry.data),
+                            CONF_PROGNOSE_HEUTE if tag_offset == 0 else CONF_PROGNOSE_MORGEN)
 
     @property
     def hausverbrauch_quelle(self) -> str | None:
@@ -169,16 +199,16 @@ class Tagesbilanz:
         # v2 lief mit leerem Archiv (detailedHourly fehlt im Recorder) -> nachholen
         for alt in ("tag", "kalibrierung", "startwerte", "startwerte_v2"):
             self._daten.pop(alt, None)
-        # Lernstand v4 (0.15.0): Das Archiv kannte als Ist nur das Dach, die
-        # Prognose enthielt den Carport – der Faktor (0,44) war deshalb
-        # falsch. Einmal verwerfen und ab PV_NEUSTART neu aus dem Recorder
-        # füllen. Das Verbrauchsprofil bleibt (es gleicht sich selbst an).
-        if not self._daten.get("lernstand_v4"):
-            self._daten.pop("archiv", None)
-            self._daten.pop("startwerte_v3", None)
-            self._daten["lernstand_v4"] = True
+        # Lernstand je Prognose-Quelle (siehe Kopf). Ersetzt die Marke
+        # lernstand_v4 (0.15.0, Umbau PV-Ist): Der erste Start von 1.0.0
+        # findet keine gemerkten Quellen und fängt deshalb auch einmal neu an.
+        quellen = sorted(set(self.prognose_ids(0)) | set(self.prognose_ids(1)))
+        if self._daten.get("prognose_quellen") != quellen:
+            for alt in ("archiv", "startwerte_v3", "startwerte_v5", "lernstand_v4", "treffer"):
+                self._daten.pop(alt, None)
+            self._daten["prognose_quellen"] = quellen
         self._abmelden.append(async_track_time_interval(self.hass, self._takt, TAKT))
-        if not self._daten.get("startwerte_v3"):
+        if not self._daten.get("startwerte_v5"):
             self._abmelden.append(async_call_later(
                 self.hass, START_VERZOEGERUNG_S, self._startwerte))
         jetzt = dt_util.now()
@@ -207,6 +237,7 @@ class Tagesbilanz:
         if neue_stunde:
             self._lernen(jetzt)
             self._ausgeben(jetzt)
+            self._treffer(jetzt)
         self._rechnen(jetzt)
         # Nicht jede Minute schreiben: Das Archiv ist ~100 KB groß, auf einer
         # SD-Karte wäre das unnötiger Verschleiß. Geht bei einem Neustart die
@@ -245,15 +276,40 @@ class Tagesbilanz:
     # -- Prognose: lernen, ausgeben, korrigieren ----------------------------------
 
     def _tageswerte(self, tag_offset: int) -> dict[int, float] | None:
-        """Rohe kWh je Stunde für heute (0) oder morgen (1): Form × Summe."""
-        haupt, zusatz = ((CONF_PROGNOSE_HEUTE, CONF_PROGNOSE2_HEUTE) if tag_offset == 0
-                         else (CONF_PROGNOSE_MORGEN, CONF_PROGNOSE2_MORGEN))
-        eid = self._quelle(haupt)
-        z = self.hass.states.get(eid) if eid else None
-        if z is None:
+        """Rohe kWh je Stunde für heute (0) oder morgen (1), alle Anlagen
+        (pvprognose.anlagen_stunden). Fehlt eine Anlage: None."""
+        anlagen = []
+        for eid in self.prognose_ids(tag_offset):
+            z = self.hass.states.get(eid)
+            if z is None:
+                return None
+            anlagen.append((z.state, z.attributes))
+        tag = dt_util.now().date() + timedelta(days=tag_offset)
+        return pp.anlagen_stunden(anlagen, tag)
+
+    def prognose_roh(self, tag_offset: int) -> float | None:
+        """Rohe Tagessumme aller Anlagen (Anzeige)."""
+        werte = self._tageswerte(tag_offset)
+        return None if werte is None else sum(werte.values())
+
+    def _summe_korrigiert(self, tag_offset: int, jetzt: datetime) -> float | None:
+        """Korrigierte Tagessumme, Vorlauf je Stunde ab ``jetzt`` (vergangene
+        Stunden heute mit Vorlauf 0)."""
+        werte = self._tageswerte(tag_offset)
+        if werte is None:
             return None
-        return pl.stundenwerte(lp.stunden_aus_solcast(z.attributes.get("detailedHourly")),
-                               zahl(z.state), self._wert(self._quelle(zusatz)))
+        beginn = jetzt.replace(minute=0, second=0, microsecond=0)
+        tag = dt_util.start_of_local_day(beginn) + timedelta(days=tag_offset)
+        summe = 0.0
+        for h, roh in werte.items():
+            vorlauf = int(max(0.0, (tag + timedelta(hours=h) - beginn).total_seconds()) // 3600)
+            summe += self.wirksam(roh, vorlauf)
+        return summe
+
+    @property
+    def prognose_heute(self) -> float | None:
+        """Korrigierte Tagessumme heute (ganzer Tag)."""
+        return self._summe_korrigiert(0, dt_util.now())
 
     @callback
     def _lernen(self, jetzt: datetime) -> None:
@@ -319,16 +375,72 @@ class Tagesbilanz:
     @property
     def prognose_morgen(self) -> float | None:
         """Korrigierte Tagessumme für morgen (ohne Nowcast, zu weit weg)."""
-        werte = self._tageswerte(1)
-        if werte is None:
+        return self._summe_korrigiert(1, dt_util.now())
+
+    @property
+    def verbleibend(self) -> float | None:
+        """Energie, die heute noch da ist: Hausakku jetzt + PV-Rest heute
+        (korrigiert). Ersetzt den Template-Helfer "Verbleibende Energie"."""
+        soc = self.brain.quelle_wert("soc")
+        e = self.ergebnis
+        if soc is None or e is None or e.pv_rest is None:
             return None
-        jetzt = dt_util.now().replace(minute=0, second=0, microsecond=0)
-        summe = 0.0
-        for h, roh in werte.items():
-            ziel = (jetzt + timedelta(days=1)).replace(hour=h)
-            vorlauf = int((ziel - jetzt).total_seconds() // 3600)
-            summe += self.wirksam(roh, vorlauf)
-        return summe
+        return soc / 100 * self.kapazitaet + e.pv_rest
+
+    # -- Prognose-Treffer ------------------------------------------------------------
+
+    @property
+    def _treffer_daten(self) -> dict[str, Any]:
+        return self._daten.setdefault("treffer", {"basis": {}, "tage": []})
+
+    def _treffer(self, jetzt: datetime) -> None:
+        """Basis für heute merken, abgelaufene Tage auswerten (siehe Kopf)."""
+        d = self._treffer_daten
+        heute = jetzt.date().isoformat()
+        for tag in sorted(t for t in d["basis"] if t < heute):
+            basis = d["basis"].pop(tag)
+            ist = self._ist_tag(tag, basis.get("stunden", []))
+            if ist is None or not basis.get("roh"):
+                continue
+            d["tage"].append({"tag": tag, "ist": round(ist, 3),
+                              "roh": basis["roh"], "korrigiert": basis["korrigiert"]})
+        d["tage"] = d["tage"][-TREFFER_TAGE:]
+        if heute not in d["basis"] and jetzt.hour <= TREFFER_BIS_STUNDE:
+            werte = self._tageswerte(0)
+            korrigiert = self._summe_korrigiert(0, jetzt)
+            if werte and korrigiert is not None:
+                d["basis"][heute] = {
+                    "roh": round(sum(werte.values()), 3), "korrigiert": round(korrigiert, 3),
+                    "stunden": sorted(h for h, k in werte.items() if k >= pl.MIN_KWH)}
+
+    def _ist_tag(self, tag: str, stunden: list[int]) -> float | None:
+        """PV-Ist eines Tags aus dem Archiv; None, wenn eine Stunde mit
+        Prognose kein Ist hat."""
+        ist = self.archiv.ist
+        if any(f"{tag}T{h:02d}:00:00" not in ist for h in stunden):
+            return None
+        return sum(k for z, k in ist.items() if z.startswith(tag))
+
+    @property
+    def treffer_gestern(self) -> dict[str, Any] | None:
+        """Auswertung von gestern (None, wenn gestern nicht auswertbar war)."""
+        tage = self._treffer_daten["tage"]
+        gestern = (dt_util.now().date() - timedelta(days=1)).isoformat()
+        if not tage or tage[-1]["tag"] != gestern:
+            return None
+        t = tage[-1]
+        return {**t, "quote_roh": _quote(t["ist"], t["roh"]),
+                "quote_korrigiert": _quote(t["ist"], t["korrigiert"])}
+
+    @property
+    def treffer_schnitt(self) -> dict[str, Any] | None:
+        tage = self._treffer_daten["tage"]
+        if not tage:
+            return None
+        ist = sum(t["ist"] for t in tage)
+        return {"tage": len(tage), "ist": round(ist, 2),
+                "quote_roh": _quote(ist, sum(t["roh"] for t in tage)),
+                "quote_korrigiert": _quote(ist, sum(t["korrigiert"] for t in tage))}
 
     # -- Bilanz ------------------------------------------------------------------------
 
@@ -377,7 +489,7 @@ class Tagesbilanz:
                 a.ist_merken(beginn, kwh)
         pl.aus_ausgaben(a, ausgaben)
         self._archiv_merken(a)
-        self._daten["startwerte_v3"] = True
+        self._daten["startwerte_v5"] = True
         jetzt = dt_util.now()
         self._lernen(jetzt)
         _LOGGER.info("Tagesbilanz: Startwerte aus %d Stunden Verbrauch, %d Stunden PV, "
@@ -388,32 +500,17 @@ class Tagesbilanz:
         self.brain.speichern()
         self.brain.anstossen()
 
-    def _geschwister(self, eid: str | None, schluessel: str) -> str | None:
-        """Sensor mit ``translation_key`` am selben Gerät wie ``eid`` –
-        die Stunden-Sensoren von Solcast/Forecast.Solar, ohne ihre Namen
-        fest einzutragen."""
-        from homeassistant.helpers import entity_registry as er
-        if not eid:
-            return None
-        reg = er.async_get(self.hass)
-        eintrag = reg.async_get(eid)
-        if eintrag is None or eintrag.device_id is None:
-            return None
-        for e in er.async_entries_for_device(reg, eintrag.device_id):
-            if e.translation_key == schluessel:
-                return e.entity_id
-        return None
-
     async def _verlauf_laden(self) -> tuple[
             list[tuple[datetime, float]], list[tuple[datetime, float]],
             list[tuple[datetime, dict[date, dict[int, float]]]]]:
         """(Verbrauch je Stunde, PV-Ist je Stunde, Prognose-Ausgaben je volle
         Stunde). Getrennt, damit Tests ihn ersetzen können.
 
-        Solcast schließt seine Stundenwerte (detailedHourly) vom Recorder aus.
-        Die Ausgaben werden deshalb aus den Stunden-Sensoren ("diese/nächste
-        Stunde", mit Verlauf) und den Tagessummen rekonstruiert
-        (pvlernen.rekonstruieren)."""
+        Prognose-Ausgaben: zu jeder vollen Stunde ab PV_NEUSTART der Stand
+        aller Prognose-Sensoren samt Stundenwerten, wie er damals galt
+        (pvprognose.anlagen_stunden). Seit 1.0.0 direkt aus den Attributen
+        – Open-Meteo zeichnet wh_period auf. Die Rekonstruktion aus
+        Stunden-Sensoren (0.11.1, für Solcast) entfällt."""
         from homeassistant.components.recorder import get_instance, history, statistics
 
         ende = dt_util.now().replace(minute=0, second=0, microsecond=0)
@@ -425,20 +522,16 @@ class Tagesbilanz:
             lambda: statistics.statistics_during_period(
                 self.hass, start, ende, ids, period="hour", units=None, types={"mean"}))
 
-        dach, carport = self._quelle(CONF_PROGNOSE_HEUTE), self._quelle(CONF_PROGNOSE2_HEUTE)
-        quellen = {
-            "heute": dach, "morgen": self._quelle(CONF_PROGNOSE_MORGEN),
-            "heute2": carport, "morgen2": self._quelle(CONF_PROGNOSE2_MORGEN),
-            "diese": self._geschwister(dach, "forecast_this_hour"),
-            "naechste": self._geschwister(dach, "forecast_next_hour"),
-            "diese2": self._geschwister(carport, "energy_current_hour"),
-            "naechste2": self._geschwister(carport, "energy_next_hour"),
-        }
-        eids = [e for e in quellen.values() if e]
+        # Prognosen nur ab dem Neustart (älteres wird ohnehin verworfen) –
+        # die Attribute sind groß, das spart Recorder-Arbeit.
+        ab = max(start, dt_util.as_local(datetime.fromisoformat(PV_NEUSTART).replace(
+            tzinfo=dt_util.get_default_time_zone())))
+        je_tag = {0: self.prognose_ids(0), 1: self.prognose_ids(1)}
+        eids = sorted({e for liste in je_tag.values() for e in liste})
         verlauf = await recorder.async_add_executor_job(
             lambda: history.get_significant_states(
-                self.hass, start, end_time=ende, entity_ids=eids,
-                significant_changes_only=False))
+                self.hass, ab, end_time=ende, entity_ids=eids,
+                significant_changes_only=False)) if eids else {}
 
         def stunden(eid: str | None) -> list[tuple[datetime, float]]:
             aus = []
@@ -450,56 +543,37 @@ class Tagesbilanz:
                     aus.append((dt_util.as_local(beginn), max(zeile["mean"], 0.0) / 1000))
             return aus
 
-        def reihe(name: str) -> tuple[list[datetime], list[State]]:
-            eid = quellen[name]
-            liste = [z for z in verlauf.get(eid, []) if isinstance(z, State)] if eid else []
-            liste.sort(key=lambda z: z.last_changed)
-            return [z.last_changed for z in liste], liste
+        # Je Sensor die Zustände nach Zeit (last_updated: auch eine reine
+        # Änderung der Stundenwerte zählt, der Zustand bleibt dann gleich)
+        reihen: dict[str, tuple[list[datetime], list[State]]] = {}
+        for eid in eids:
+            liste = sorted((z for z in verlauf.get(eid, []) if isinstance(z, State)),
+                           key=lambda z: z.last_updated)
+            reihen[eid] = ([z.last_updated for z in liste], liste)
 
-        reihen = {name: reihe(name) for name in quellen}
-        einheit = {name: next((z.attributes.get("unit_of_measurement")
-                               for z in r[1] if z.attributes.get("unit_of_measurement")), None)
-                    for name, r in reihen.items()}
-
-        def kwh(name: str, t: datetime, gleicher_tag: bool = False) -> float | None:
-            """Wert von ``name`` zur Zeit ``t`` in kWh."""
-            zeiten, liste = reihen[name]
+        def stand(eid: str, t: datetime) -> State | None:
+            zeiten, liste = reihen.get(eid, ([], []))
             i = bisect_right(zeiten, dt_util.as_utc(t))
-            if not i:
-                return None
-            z = liste[i - 1]
-            # "heute"/"morgen" wechseln um 00:00 – kein Stand vom Vortag
-            if gleicher_tag and dt_util.as_local(z.last_changed).date() != t.date():
-                return None
-            wert = zahl(z.state)
-            if wert is None:
-                return None
-            return wert / 1000 if einheit[name] == "Wh" else wert
+            return liste[i - 1] if i else None
 
-        # Volle Stunden des Zeitraums (lokal); Stundenwerte je Tag
-        zeiten = []
-        t = dt_util.as_local(start)
+        ausgaben: list[tuple[datetime, dict[date, dict[int, float]]]] = []
+        t = dt_util.as_local(ab)
+        etwas = timedelta(seconds=30)        # Quellen springen kurz nach hh:00
         while t < ende:
-            zeiten.append(t)
+            tage: dict[date, dict[int, float]] = {}
+            for offset, liste in je_tag.items():
+                zustaende = [stand(e, t + etwas) for e in liste]
+                if not liste or any(z is None for z in zustaende):
+                    continue
+                tag = (t + timedelta(days=offset)).date()
+                werte = pp.anlagen_stunden(
+                    [(z.state, z.attributes) for z in zustaende if z is not None], tag)
+                if werte:
+                    tage[tag] = werte
+            if tage:
+                ausgaben.append((t, tage))
             t = dt_util.as_local(dt_util.as_utc(t) + timedelta(hours=1))
-        diese: dict[date, dict[int, float]] = {}
-        naechste: dict[date, dict[int, float]] = {}
-        etwas = timedelta(seconds=30)        # Stunden-Sensoren springen kurz nach hh:00
-        for t in zeiten:
-            for ziel, a, b in ((diese, "diese", "diese2"), (naechste, "naechste", "naechste2")):
-                wert = kwh(a, t + etwas)
-                if wert is not None:
-                    h = t.hour if ziel is diese else t.hour + 1
-                    if h < 24:
-                        ziel.setdefault(t.date(), {})[h] = wert + (kwh(b, t + etwas) or 0.0)
 
-        def summe(t: datetime, offset: int) -> float | None:
-            haupt = kwh("heute" if offset == 0 else "morgen", t, gleicher_tag=True)
-            if haupt is None:
-                return None
-            return haupt + (kwh("heute2" if offset == 0 else "morgen2", t) or 0.0)
-
-        ausgaben = pl.rekonstruieren(zeiten, summe, diese, naechste)
         def pv_summe() -> list[tuple[datetime, float]]:
             """PV aller Anlagen je Stunde – nur Stunden, die JEDE Quelle hat
             (eine fehlende Anlage würde das Ist zu klein machen)."""
@@ -510,3 +584,8 @@ class Tagesbilanz:
             return [(b, sum(d[b] for d in je)) for b in sorted(gemeinsam)]
 
         return stunden(self._quelle(CONF_VERBRAUCH)), pv_summe(), ausgaben
+
+
+def _quote(ist: float, prognose: float) -> float | None:
+    """Treffer in % (Ist / Prognose)."""
+    return None if prognose <= 0 else round(ist / prognose * 100)
