@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.14.0
+Version 0.15.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -53,6 +53,14 @@ Changelog:
     0.14.0 2026-12-15  Hausakku als eigenes Gerät: Nachladung aus dem Netz
                        (ersetzt die Automation samt Helfern), Winter-
                        Vollladung, Entladesperre zieht von der Wallbox um.
+    0.15.0 2026-12-16  Ladestart des Hausakkus auch tagsüber (SOC-Prognose zum
+                       Fensterbeginn), echte Startzeit beim Laden. Keine Helfer
+                       mehr: Grundverbrauch, Überschuss und Bezug rechnet die
+                       Integration selbst, Tagesmax aus der Wettervorhersage
+                       (wetter.py), globale Regler und Speicherentladung der
+                       Wallbox sind eigene Entities. PV-Ist = Dach + Neben-
+                       anlagen, Hausverbrauch selbst gerechnet, PV-Lernstand
+                       einmal neu ab dem Umbau am 15.12.2026.
 """
 
 from __future__ import annotations

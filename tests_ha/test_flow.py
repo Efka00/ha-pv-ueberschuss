@@ -9,7 +9,9 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
 from custom_components.pv_ueberschuss.lasttypen import LASTTYPEN, verschachteln
 
-HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
+# Formular des Hauptentry: nur Quellen. Die globalen Regler sind seit 0.15.0
+# Entities (Startwert aus den Helfern), kein Formularfeld mehr.
+HAUPT = dict(QUELLEN_STANDARD)
 WALLBOX = {"frc": "select.go_echarger_208116_frc", "psm": "select.go_echarger_208116_psm",
   "amp": "number.go_echarger_208116_amp", "acs": "switch.go_echarger_208116_acs",
   "auto_status": "sensor.go_echarger_208116_car", "soc_auto": "sensor.ev1_soc_effektiv",

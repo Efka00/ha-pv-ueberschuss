@@ -1,6 +1,6 @@
 """Tagesbilanz in Home Assistant: messen, lernen, kalibrieren.
 
-Version 0.4.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung. Rechnet in prognose.py (rein,
@@ -22,6 +22,13 @@ Changelog:
     0.4.0  2026-12-15  stunden(tag): korrigierte PV und gelernter Verbrauch je
                        Stunde eines Tags – für das Ziel der Nachladung
                        (speicher.py).
+    0.6.0  2026-12-16  PV-Ist = Dach + Nebenanlagen (Brain.pv_leistung), auch in
+                       den Startwerten. Lernstand v4: Das PV-Archiv wird einmal
+                       verworfen und ab PV_NEUSTART (15.12.2026) neu aus dem
+                       Recorder gefüllt – vorher stand dort nur das Dach.
+    0.5.0  2026-12-16  Profil lernt aus dem Grundverbrauch, den das Brain selbst
+                       rechnet (Quelle Hausverbrauch). Der alte Grundverbrauch-
+                       Sensor gilt nur noch, wenn Hausverbrauch leer ist.
 
 TAKT (jede Minute)
     * Grundverbrauch (W) und PV-Ist (W) werden zur Energie der laufenden
@@ -70,9 +77,10 @@ from .const import (
     CONF_PROGNOSE2_MORGEN,
     CONF_PROGNOSE_HEUTE,
     CONF_PROGNOSE_MORGEN,
-    CONF_PV_IST,
+    CONF_HAUSVERBRAUCH,
     CONF_VERBRAUCH,
     PROGNOSE_STANDARD,
+    PV_NEUSTART,
 )
 from .eingaben import zahl
 
@@ -114,6 +122,17 @@ class Tagesbilanz:
         return (d[schluessel] if schluessel in d else standard) or None
 
     @property
+    def hausverbrauch_quelle(self) -> str | None:
+        return self._quelle(CONF_HAUSVERBRAUCH)
+
+    def grundverbrauch_w(self) -> float | None:
+        """Grundverbrauch jetzt in W: vom Brain gerechnet, sonst der alte
+        Sensor (Feld "Grundverbrauch (alt)", leer = keiner)."""
+        if self.brain.grundverbrauch is not None:
+            return self.brain.grundverbrauch
+        return self._wert(self._quelle(CONF_VERBRAUCH))
+
+    @property
     def kapazitaet(self) -> float:
         wert = self.brain.entry.data.get(CONF_AKKU_KAPAZITAET)
         return float(wert) if wert else AKKU_KAPAZITAET_STANDARD
@@ -150,6 +169,14 @@ class Tagesbilanz:
         # v2 lief mit leerem Archiv (detailedHourly fehlt im Recorder) -> nachholen
         for alt in ("tag", "kalibrierung", "startwerte", "startwerte_v2"):
             self._daten.pop(alt, None)
+        # Lernstand v4 (0.15.0): Das Archiv kannte als Ist nur das Dach, die
+        # Prognose enthielt den Carport – der Faktor (0,44) war deshalb
+        # falsch. Einmal verwerfen und ab PV_NEUSTART neu aus dem Recorder
+        # füllen. Das Verbrauchsprofil bleibt (es gleicht sich selbst an).
+        if not self._daten.get("lernstand_v4"):
+            self._daten.pop("archiv", None)
+            self._daten.pop("startwerte_v3", None)
+            self._daten["lernstand_v4"] = True
         self._abmelden.append(async_track_time_interval(self.hass, self._takt, TAKT))
         if not self._daten.get("startwerte_v3"):
             self._abmelden.append(async_call_later(
@@ -195,8 +222,8 @@ class Tagesbilanz:
         beginn = jetzt.replace(minute=0, second=0, microsecond=0)
         s = self._daten.get("stunde")
         if s and dt is not None:
-            for feld, quelle in (("wh", CONF_VERBRAUCH), ("pv_wh", CONF_PV_IST)):
-                leistung = self._wert(self._quelle(quelle))
+            for feld, leistung in (("wh", self.grundverbrauch_w()),
+                                   ("pv_wh", self.brain.pv_leistung)):
                 if leistung is not None:
                     s[feld] = s.get(feld, 0.0) + max(leistung, 0.0) * dt / 3600
                     s[feld + "_s"] = s.get(feld + "_s", 0.0) + dt
@@ -338,6 +365,12 @@ class Tagesbilanz:
             return
         if verbrauch and self.profil.gelernt == 0:
             self._profil_merken(pg.profil_aus_verlauf(verbrauch))
+        # Nur ab dem Umbau der PV-Messung: davor passen Ist und Prognose
+        # nicht zusammen (const.PV_NEUSTART)
+        ab = dt_util.as_local(datetime.fromisoformat(PV_NEUSTART).replace(
+            tzinfo=dt_util.get_default_time_zone()))
+        pv_ist = [(b, k) for b, k in pv_ist if b >= ab]
+        ausgaben = [(t, w) for t, w in ausgaben if t >= ab]
         a = self.archiv
         for beginn, kwh in pv_ist:
             if a.ist.get(pl.schluessel(beginn)) is None:
@@ -385,7 +418,8 @@ class Tagesbilanz:
 
         ende = dt_util.now().replace(minute=0, second=0, microsecond=0)
         start = dt_util.start_of_local_day() - timedelta(days=TAGE_VERLAUF)
-        ids = {i for i in (self._quelle(CONF_VERBRAUCH), self._quelle(CONF_PV_IST)) if i}
+        pv_ids = self.brain.pv_quellen()
+        ids = {i for i in (self._quelle(CONF_VERBRAUCH), *pv_ids) if i}
         recorder = get_instance(self.hass)
         stat = await recorder.async_add_executor_job(
             lambda: statistics.statistics_during_period(
@@ -466,4 +500,13 @@ class Tagesbilanz:
             return haupt + (kwh("heute2" if offset == 0 else "morgen2", t) or 0.0)
 
         ausgaben = pl.rekonstruieren(zeiten, summe, diese, naechste)
-        return stunden(self._quelle(CONF_VERBRAUCH)), stunden(self._quelle(CONF_PV_IST)), ausgaben
+        def pv_summe() -> list[tuple[datetime, float]]:
+            """PV aller Anlagen je Stunde – nur Stunden, die JEDE Quelle hat
+            (eine fehlende Anlage würde das Ist zu klein machen)."""
+            je = [dict(stunden(eid)) for eid in pv_ids]
+            if not je:
+                return []
+            gemeinsam = set(je[0]).intersection(*je[1:])
+            return [(b, sum(d[b] for d in je)) for b in sorted(gemeinsam)]
+
+        return stunden(self._quelle(CONF_VERBRAUCH)), pv_summe(), ausgaben

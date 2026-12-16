@@ -6,23 +6,19 @@
     "step": {
       "user": {
         "title": "PV-Brain einrichten",
-        "description": "Quellen und globale Regler. Lasten legst du danach über das Zahnrad an („Last hinzufügen“). Der Brain setzt erst etwas um, wenn „Brain aktiv“ an ist.",
+        "description": "Quellen. Lasten legst du danach über das Zahnrad an („Last hinzufügen“). Der Brain setzt erst etwas um, wenn „Brain aktiv“ an ist.",
         "data": {
-          "ueberschuss": "PV-Überschuss",
+          "ueberschuss": "PV-Überschuss (Rückfall)",
           "soc": "Hausakku-SOC",
-          "bezug": "Bezug (Netz + Akku-Entladung)",
+          "bezug": "Bezug (Rückfall)",
           "einspeisung": "Netzeinspeisung",
-          "tagesmax": "Tagesmax-Prognose heute",
-          "engage_delay": "Engage-Delay",
-          "disengage_delay": "Disengage-Delay",
-          "ev_headroom": "EV-Headroom",
-          "ev_laedt_ab": "EV lädt ab",
-          "ride_through_abwurf": "Ride-through Abwurf",
-          "engage_confirm": "Engage-Bestätigung",
-          "einspeise_minsoc_frei": "Einspeisung MinSOC frei ab",
-          "greedy_verdraengung": "Greedy-Verdrängung",
-          "verbrauch": "Grundverbrauch",
-          "pv_ist": "PV-Erzeugung jetzt",
+          "tagesmax": "Tagesmax-Prognose (Rückfall)",
+          "akku_leistung": "Akku-Leistung",
+          "wetter": "Wettervorhersage",
+          "hausverbrauch": "Hausverbrauch gesamt (Rückfall)",
+          "verbrauch": "Grundverbrauch (alt)",
+          "pv_ist": "PV-Erzeugung Dach",
+          "pv_ist_zusatz": "PV-Erzeugung Nebenanlagen",
           "netz_bezug": "Netzbezug am Zähler",
           "netz_limit": "Netz-Limit",
           "akku_kapazitaet": "Hausakku nutzbar",
@@ -32,12 +28,16 @@
           "prognose2_morgen": "PV-Prognose morgen (zusätzlich)"
         },
         "data_description": {
-          "ueberschuss": "(Einspeisung + Batterieladung) · 0,9, z. B. sensor.pv_reserve_total.",
-          "bezug": "Abwurfsignal.",
+          "ueberschuss": "Nur falls die eigene Rechnung keinen Wert hat (Akku-Leistung oder Einspeisung fehlt). Leer = kein Rückfall.",
+          "bezug": "Nur falls die eigene Rechnung keinen Wert hat (Akku-Leistung oder Netzbezug am Zähler fehlt). Leer = kein Rückfall.",
           "einspeisung": "Für den MinSOC-Bypass bei echter Einspeisung.",
-          "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open).",
-          "verbrauch": "Hausverbrauch in W OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Daraus lernt die Integration, wie viel das Haus zu welcher Stunde braucht (Tagesbilanz). Leer = keine Tagesbilanz.",
-          "pv_ist": "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
+          "tagesmax": "Nur falls die Wettervorhersage keinen Wert liefert. Fehlen beide, wird nicht gesperrt (fail-open). Leer = kein Rückfall.",
+          "akku_leistung": "Lade-/Entladeleistung des Hausakkus in W, NEGATIV = laden (Kostal: sensor.plenticore_battery_power). Daraus rechnet die Integration Überschuss = (Einspeisung + Akku-Ladung) × 0,9 und Bezug = Netzbezug am Zähler + Akku-Entladung. Leer = die Rückfall-Quellen gelten.",
+          "wetter": "Wetter-Entity mit Tagesvorhersage (z. B. weather.forecast_home). Daraus die Höchsttemperatur heute für die Klima-Sperre (alle 30 min abgefragt). Leer = Rückfall-Quelle Tagesmax.",
+          "hausverbrauch": "Den Hausverbrauch rechnet die Integration selbst: PV aller Anlagen + Netzbezug − Einspeisung + Akku-Leistung. Dieser Sensor (z. B. sensor.haus_eigenbedarf) gilt nur, wenn ein Baustein fehlt. Davon zieht sie alle Lasten mit Leistungssensor ab = Grundverbrauch, daraus lernt sie, wie viel das Haus zu welcher Stunde braucht. Leer = kein Rückfall.",
+          "verbrauch": "Nur wenn Hausverbrauch leer ist: fertiger Sensor für den Hausverbrauch OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Leer und Hausverbrauch leer = keine Tagesbilanz.",
+          "pv_ist": "Leistung der Module am Wechselrichter in W (z. B. sensor.sw_sum_of_all_pv_inputs). Zusammen mit den Nebenanlagen der Ertrag, gegen den die Prognose kalibriert wird – muss dieselben Anlagen umfassen wie die Prognose.",
+          "pv_ist_zusatz": "Weitere PV-Anlagen mit eigenem Wechselrichter, in W (z. B. Carport sensor.au_cp_solarmodul_power, Spielhaus sensor.au_gt_steckdose_power). Werden zum Dach addiert. Leer = nur das Dach.",
           "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
           "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
@@ -76,23 +76,19 @@
       },
       "anlage": {
         "title": "Anlage einstellen",
-        "description": "Messquellen und globale Regler des Brains. Speichern lädt die Integration neu; laufende Wartezeiten (Bestätigung, Abwurf) beginnen dann von vorn.",
+        "description": "Messquellen des Brains. Die globalen Regler (Engage-Delay usw.) sind Entities am Gerät „PV-Brain“. Speichern lädt die Integration neu; laufende Wartezeiten (Bestätigung, Abwurf) beginnen dann von vorn.",
         "data": {
-          "ueberschuss": "PV-Überschuss",
+          "ueberschuss": "PV-Überschuss (Rückfall)",
           "soc": "Hausakku-SOC",
-          "bezug": "Bezug (Netz + Akku-Entladung)",
+          "bezug": "Bezug (Rückfall)",
           "einspeisung": "Netzeinspeisung",
-          "tagesmax": "Tagesmax-Prognose heute",
-          "engage_delay": "Engage-Delay",
-          "disengage_delay": "Disengage-Delay",
-          "ev_headroom": "EV-Headroom",
-          "ev_laedt_ab": "EV lädt ab",
-          "ride_through_abwurf": "Ride-through Abwurf",
-          "engage_confirm": "Engage-Bestätigung",
-          "einspeise_minsoc_frei": "Einspeisung MinSOC frei ab",
-          "greedy_verdraengung": "Greedy-Verdrängung",
-          "verbrauch": "Grundverbrauch",
-          "pv_ist": "PV-Erzeugung jetzt",
+          "tagesmax": "Tagesmax-Prognose (Rückfall)",
+          "akku_leistung": "Akku-Leistung",
+          "wetter": "Wettervorhersage",
+          "hausverbrauch": "Hausverbrauch gesamt (Rückfall)",
+          "verbrauch": "Grundverbrauch (alt)",
+          "pv_ist": "PV-Erzeugung Dach",
+          "pv_ist_zusatz": "PV-Erzeugung Nebenanlagen",
           "netz_bezug": "Netzbezug am Zähler",
           "netz_limit": "Netz-Limit",
           "akku_kapazitaet": "Hausakku nutzbar",
@@ -102,12 +98,16 @@
           "prognose2_morgen": "PV-Prognose morgen (zusätzlich)"
         },
         "data_description": {
-          "ueberschuss": "(Einspeisung + Batterieladung) · 0,9, z. B. sensor.pv_reserve_total.",
-          "bezug": "Abwurfsignal.",
+          "ueberschuss": "Nur falls die eigene Rechnung keinen Wert hat (Akku-Leistung oder Einspeisung fehlt). Leer = kein Rückfall.",
+          "bezug": "Nur falls die eigene Rechnung keinen Wert hat (Akku-Leistung oder Netzbezug am Zähler fehlt). Leer = kein Rückfall.",
           "einspeisung": "Für den MinSOC-Bypass bei echter Einspeisung.",
-          "tagesmax": "Fehlt der Wert, wird nicht gesperrt (fail-open).",
-          "verbrauch": "Hausverbrauch in W OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Daraus lernt die Integration, wie viel das Haus zu welcher Stunde braucht (Tagesbilanz). Leer = keine Tagesbilanz.",
-          "pv_ist": "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
+          "tagesmax": "Nur falls die Wettervorhersage keinen Wert liefert. Fehlen beide, wird nicht gesperrt (fail-open). Leer = kein Rückfall.",
+          "akku_leistung": "Lade-/Entladeleistung des Hausakkus in W, NEGATIV = laden (Kostal: sensor.plenticore_battery_power). Daraus rechnet die Integration Überschuss = (Einspeisung + Akku-Ladung) × 0,9 und Bezug = Netzbezug am Zähler + Akku-Entladung. Leer = die Rückfall-Quellen gelten.",
+          "wetter": "Wetter-Entity mit Tagesvorhersage (z. B. weather.forecast_home). Daraus die Höchsttemperatur heute für die Klima-Sperre (alle 30 min abgefragt). Leer = Rückfall-Quelle Tagesmax.",
+          "hausverbrauch": "Den Hausverbrauch rechnet die Integration selbst: PV aller Anlagen + Netzbezug − Einspeisung + Akku-Leistung. Dieser Sensor (z. B. sensor.haus_eigenbedarf) gilt nur, wenn ein Baustein fehlt. Davon zieht sie alle Lasten mit Leistungssensor ab = Grundverbrauch, daraus lernt sie, wie viel das Haus zu welcher Stunde braucht. Leer = kein Rückfall.",
+          "verbrauch": "Nur wenn Hausverbrauch leer ist: fertiger Sensor für den Hausverbrauch OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Leer und Hausverbrauch leer = keine Tagesbilanz.",
+          "pv_ist": "Leistung der Module am Wechselrichter in W (z. B. sensor.sw_sum_of_all_pv_inputs). Zusammen mit den Nebenanlagen der Ertrag, gegen den die Prognose kalibriert wird – muss dieselben Anlagen umfassen wie die Prognose.",
+          "pv_ist_zusatz": "Weitere PV-Anlagen mit eigenem Wechselrichter, in W (z. B. Carport sensor.au_cp_solarmodul_power, Spielhaus sensor.au_gt_steckdose_power). Werden zum Dach addiert. Leer = nur das Dach.",
           "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
           "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
@@ -227,12 +227,10 @@
             "name": "Spätschicht",
             "description": "PV-Laden mit Hausakku (PVmitSpeicher). Ob heute Spätschicht ist, entscheidet der Ladeplan.",
             "data": {
-              "restenergie": "Energie heute verfügbar",
-              "speicher_offset": "Akku-Anteil fürs Auto"
+              "restenergie": "Energie heute verfügbar"
             },
             "data_description": {
-              "restenergie": "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
-              "speicher_offset": "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget."
+              "restenergie": "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV."
             }
           },
           "ladeplan": {
@@ -449,12 +447,10 @@
             "name": "Spätschicht",
             "description": "PV-Laden mit Hausakku (PVmitSpeicher). Ob heute Spätschicht ist, entscheidet der Ladeplan.",
             "data": {
-              "restenergie": "Energie heute verfügbar",
-              "speicher_offset": "Akku-Anteil fürs Auto"
+              "restenergie": "Energie heute verfügbar"
             },
             "data_description": {
-              "restenergie": "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
-              "speicher_offset": "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget."
+              "restenergie": "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV."
             }
           },
           "ladeplan": {
@@ -705,6 +701,24 @@
       "minsoc_budget": {
         "name": "Budget unter MinSOC"
       },
+      "grundverbrauch": {
+        "name": "Grundverbrauch"
+      },
+      "pv_leistung": {
+        "name": "PV-Leistung gesamt"
+      },
+      "hausverbrauch": {
+        "name": "Hausverbrauch"
+      },
+      "ueberschuss": {
+        "name": "PV-Überschuss"
+      },
+      "bezug": {
+        "name": "Bezug (Netz + Akku)"
+      },
+      "tagesmax": {
+        "name": "Tagesmax-Prognose heute"
+      },
       "minsoc_reserve": {
         "name": "Reserve MinSOC dynamisch"
       },
@@ -719,6 +733,9 @@
       },
       "ladestart": {
         "name": "Ladestart"
+      },
+      "soc_prognose": {
+        "name": "SOC zum Fensterbeginn"
       },
       "ladestatus": {
         "name": "Lade-Status"
@@ -748,6 +765,9 @@
       },
       "minsoc_dynamisch": {
         "name": "MinSOC dynamisch"
+      },
+      "greedy_verdraengung": {
+        "name": "Greedy-Verdrängung"
       },
       "vollladen": {
         "name": "Vollladen"
@@ -786,6 +806,30 @@
       },
       "minsoc_speicher": {
         "name": "MinSOC Hausakku mit Speicher"
+      },
+      "engage_delay": {
+        "name": "Engage-Delay"
+      },
+      "disengage_delay": {
+        "name": "Disengage-Delay"
+      },
+      "engage_confirm": {
+        "name": "Engage-Bestätigung"
+      },
+      "ride_through_abwurf": {
+        "name": "Ride-through Abwurf"
+      },
+      "ev_headroom": {
+        "name": "EV-Headroom"
+      },
+      "ev_laedt_ab": {
+        "name": "EV lädt ab"
+      },
+      "einspeise_minsoc_frei": {
+        "name": "Einspeisung MinSOC frei ab"
+      },
+      "speicher_offset": {
+        "name": "Speicherentladung fürs Auto"
       },
       "minsoc_ev": {
         "name": "MinSOC Auto (Tag)"

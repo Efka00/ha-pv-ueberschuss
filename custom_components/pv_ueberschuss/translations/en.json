@@ -8,21 +8,17 @@
         "title": "Set up PV brain",
         "description": "Sources and global controls. Add loads afterwards via the gear icon.",
         "data": {
-          "ueberschuss": "PV surplus",
+          "ueberschuss": "PV surplus (fallback)",
           "soc": "Home battery SOC",
-          "bezug": "Draw (grid + battery discharge)",
+          "bezug": "Draw (fallback)",
           "einspeisung": "Grid export",
-          "tagesmax": "Today's max temperature forecast",
-          "engage_delay": "Engage delay",
-          "disengage_delay": "Disengage delay",
-          "ev_headroom": "EV headroom",
-          "ev_laedt_ab": "EV charging from",
-          "ride_through_abwurf": "Shedding ride-through",
-          "engage_confirm": "Engage confirmation",
-          "einspeise_minsoc_frei": "Export min-SOC bypass from",
-          "greedy_verdraengung": "Greedy displacement",
-          "verbrauch": "Base consumption",
-          "pv_ist": "PV production now",
+          "tagesmax": "Max temperature forecast (fallback)",
+          "akku_leistung": "Battery power",
+          "wetter": "Weather forecast",
+          "hausverbrauch": "Total house consumption (fallback)",
+          "verbrauch": "Base consumption (legacy)",
+          "pv_ist": "PV production roof",
+          "pv_ist_zusatz": "PV production other systems",
           "netz_bezug": "Grid import at the meter",
           "netz_limit": "Grid limit",
           "akku_kapazitaet": "Home battery usable",
@@ -32,12 +28,16 @@
           "prognose2_morgen": "PV forecast tomorrow (additional)"
         },
         "data_description": {
-          "ueberschuss": "(Export + battery charging) · 0.9.",
-          "bezug": "Signal for shedding.",
+          "ueberschuss": "Only used if the own calculation has no value.",
+          "bezug": "Only used if the own calculation has no value.",
           "einspeisung": "For the min-SOC bypass while exporting.",
-          "tagesmax": "If missing, nothing is blocked (fail-open).",
-          "verbrauch": "House consumption in W without the brain's loads. Used to learn the hourly profile.",
-          "pv_ist": "Current power of all modules in W, used to calibrate the forecast.",
+          "tagesmax": "Only used if the weather forecast has no value.",
+          "akku_leistung": "Battery power in W, negative = charging. Used to compute surplus and draw.",
+          "wetter": "Weather entity with daily forecast, for today's max temperature.",
+          "hausverbrauch": "Only used if the own calculation (PV + grid import − export + battery) has no value.",
+          "verbrauch": "Only used if total house consumption is empty: consumption without the brain's loads.",
+          "pv_ist": "Power of the modules at the inverter in W.",
+          "pv_ist_zusatz": "Further PV systems with their own inverter, added to the roof.",
           "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
           "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
           "akku_kapazitaet": "Usable capacity in kWh.",
@@ -78,21 +78,17 @@
         "title": "Configure system",
         "description": "Sources and global controls. Saving reloads the integration.",
         "data": {
-          "ueberschuss": "PV surplus",
+          "ueberschuss": "PV surplus (fallback)",
           "soc": "Home battery SOC",
-          "bezug": "Draw (grid + battery discharge)",
+          "bezug": "Draw (fallback)",
           "einspeisung": "Grid export",
-          "tagesmax": "Today's max temperature forecast",
-          "engage_delay": "Engage delay",
-          "disengage_delay": "Disengage delay",
-          "ev_headroom": "EV headroom",
-          "ev_laedt_ab": "EV charging from",
-          "ride_through_abwurf": "Shedding ride-through",
-          "engage_confirm": "Engage confirmation",
-          "einspeise_minsoc_frei": "Export min-SOC bypass from",
-          "greedy_verdraengung": "Greedy displacement",
-          "verbrauch": "Base consumption",
-          "pv_ist": "PV production now",
+          "tagesmax": "Max temperature forecast (fallback)",
+          "akku_leistung": "Battery power",
+          "wetter": "Weather forecast",
+          "hausverbrauch": "Total house consumption (fallback)",
+          "verbrauch": "Base consumption (legacy)",
+          "pv_ist": "PV production roof",
+          "pv_ist_zusatz": "PV production other systems",
           "netz_bezug": "Grid import at the meter",
           "netz_limit": "Grid limit",
           "akku_kapazitaet": "Home battery usable",
@@ -102,12 +98,16 @@
           "prognose2_morgen": "PV forecast tomorrow (additional)"
         },
         "data_description": {
-          "ueberschuss": "(Export + battery charging) · 0.9.",
-          "bezug": "Signal for shedding.",
+          "ueberschuss": "Only used if the own calculation has no value.",
+          "bezug": "Only used if the own calculation has no value.",
           "einspeisung": "For the min-SOC bypass while exporting.",
-          "tagesmax": "If missing, nothing is blocked (fail-open).",
-          "verbrauch": "House consumption in W without the brain's loads. Used to learn the hourly profile.",
-          "pv_ist": "Current power of all modules in W, used to calibrate the forecast.",
+          "tagesmax": "Only used if the weather forecast has no value.",
+          "akku_leistung": "Battery power in W, negative = charging. Used to compute surplus and draw.",
+          "wetter": "Weather entity with daily forecast, for today's max temperature.",
+          "hausverbrauch": "Only used if the own calculation (PV + grid import − export + battery) has no value.",
+          "verbrauch": "Only used if total house consumption is empty: consumption without the brain's loads.",
+          "pv_ist": "Power of the modules at the inverter in W.",
+          "pv_ist_zusatz": "Further PV systems with their own inverter, added to the roof.",
           "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
           "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
           "akku_kapazitaet": "Usable capacity in kWh.",
@@ -227,12 +227,10 @@
             "name": "Late shift",
             "description": "PV charging using the home battery.",
             "data": {
-              "restenergie": "Energy available today",
-              "speicher_offset": "Battery share for the car"
+              "restenergie": "Energy available today"
             },
             "data_description": {
-              "restenergie": "Battery content plus remaining PV forecast today, kWh.",
-              "speicher_offset": "Helper in W: battery discharge added to the EV budget in late shift."
+              "restenergie": "Battery content plus remaining PV forecast today, kWh."
             }
           },
           "ladeplan": {
@@ -443,12 +441,10 @@
             "name": "Late shift",
             "description": "PV charging using the home battery.",
             "data": {
-              "restenergie": "Energy available today",
-              "speicher_offset": "Battery share for the car"
+              "restenergie": "Energy available today"
             },
             "data_description": {
-              "restenergie": "Battery content plus remaining PV forecast today, kWh.",
-              "speicher_offset": "Helper in W: battery discharge added to the EV budget in late shift."
+              "restenergie": "Battery content plus remaining PV forecast today, kWh."
             }
           },
           "ladeplan": {
@@ -693,6 +689,24 @@
       "minsoc_budget": {
         "name": "Budget below min SOC"
       },
+      "grundverbrauch": {
+        "name": "Base consumption"
+      },
+      "pv_leistung": {
+        "name": "PV power total"
+      },
+      "hausverbrauch": {
+        "name": "House consumption"
+      },
+      "ueberschuss": {
+        "name": "PV surplus"
+      },
+      "bezug": {
+        "name": "Draw (grid + battery)"
+      },
+      "tagesmax": {
+        "name": "Max temperature today"
+      },
       "minsoc_reserve": {
         "name": "Dynamic min SOC reserve"
       },
@@ -707,6 +721,9 @@
       },
       "ladestart": {
         "name": "Charge start"
+      },
+      "soc_prognose": {
+        "name": "SOC at window start"
       },
       "ladestatus": {
         "name": "Charge status"
@@ -736,6 +753,9 @@
       },
       "minsoc_dynamisch": {
         "name": "Dynamic min SOC"
+      },
+      "greedy_verdraengung": {
+        "name": "Greedy displacement"
       },
       "vollladen": {
         "name": "Charge to full"
@@ -774,6 +794,30 @@
       },
       "minsoc_speicher": {
         "name": "Home battery min SOC (late shift)"
+      },
+      "engage_delay": {
+        "name": "Engage delay"
+      },
+      "disengage_delay": {
+        "name": "Disengage delay"
+      },
+      "engage_confirm": {
+        "name": "Engage confirmation"
+      },
+      "ride_through_abwurf": {
+        "name": "Shedding ride-through"
+      },
+      "ev_headroom": {
+        "name": "EV headroom"
+      },
+      "ev_laedt_ab": {
+        "name": "EV charging from"
+      },
+      "einspeise_minsoc_frei": {
+        "name": "Export min-SOC bypass from"
+      },
+      "speicher_offset": {
+        "name": "Battery discharge for the car"
       },
       "minsoc_ev": {
         "name": "Car min SOC (day)"

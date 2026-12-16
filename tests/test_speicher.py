@@ -154,3 +154,24 @@ class Vollladung(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SocPrognose(unittest.TestCase):
+    """SOC zum Fensterbeginn (seit 0.2.0): nur Anzeige des Ladestarts."""
+
+    def test_abends_entladen(self):
+        # 60 % von 12,8 kWh = 7,68; 5 h × 0,5 kWh = 2,5 -> 5,18 kWh = 40,5 %
+        self.assertEqual(S.soc_prognose(60, [(0.0, 0.5)] * 5, KAP, 10), 40.5)
+
+    def test_nie_unter_reserve(self):
+        self.assertEqual(S.soc_prognose(20, [(0.0, 1.0)] * 10, KAP, 10), 10.0)
+
+    def test_schon_unter_reserve_bleibt(self):
+        # Reserve gerade erhöht: der Akku entlädt nicht weiter, lädt aber auch nicht
+        self.assertEqual(S.soc_prognose(5, [(0.0, 0.5)] * 3, KAP, 10), 5.0)
+
+    def test_pv_laedt_bis_voll(self):
+        self.assertEqual(S.soc_prognose(90, [(3.0, 0.2)] * 2, KAP, 10), 100.0)
+
+    def test_ohne_scheiben_unveraendert(self):
+        self.assertEqual(S.soc_prognose(55, [], KAP, 10), 55.0)

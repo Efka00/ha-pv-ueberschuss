@@ -238,3 +238,64 @@ async def test_menue_hausakku_einrichten_und_bearbeiten(hass):
     r = await _menue(hass, entry, "last_neu")
     optionen = r["data_schema"].schema["typ"].config["options"]
     assert "hausakku" not in optionen
+
+
+def _profil(entry, kwh_je_stunde: float):
+    from custom_components.pv_ueberschuss import prognose as pg
+    p = pg.Profil()
+    for art in pg.TAGARTEN:
+        p.werte[art] = [kwh_je_stunde] * 24
+    entry.runtime_data.bilanz._profil_merken(p)
+
+
+async def test_ladestart_tagsueber_aus_der_prognose(hass, berlin):
+    """Akku 80 % um 18 Uhr – über der Bandgrenze, früher "unbekannt". Mit
+    0,5 kWh/h bis 00:05 (6,08 h = 3,04 kWh): 80 % -> 56,3 %. Ziel 90 %
+    (Profil gelernt, keine PV -> Max-SOC): 33,7 % = 4,3 kWh / 2,5 kW =
+    1,73 h vor 04:30 -> 02:46."""
+    berlin.move_to("2026-12-16T18:00:00+01:00")
+    entry, geschrieben = await _einrichten(hass, alt={AKKU_SOC: "80"})
+    _profil(entry, 0.5)
+    akku = entry.runtime_data.hausakku
+    await _takt(entry)
+    assert akku.soc_prognose == pytest.approx(56.3, abs=0.1)
+    assert dt_util.as_local(akku.start).strftime("%H:%M") == "02:46"
+    assert float(hass.states.get("sensor.brain_hausakku_soc_prognose").state) == pytest.approx(
+        56.3, abs=0.1)
+    assert hass.states.get("sensor.brain_hausakku_ladestart").state not in ("unknown", None)
+    assert geschrieben == []
+
+
+async def test_kein_laden_noetig(hass, berlin):
+    berlin.move_to("2026-12-16T22:00:00+01:00")
+    entry, _ = await _einrichten(hass, alt={AKKU_SOC: "99"})
+    _profil(entry, 0.05)
+    akku = entry.runtime_data.hausakku
+    await _takt(entry)
+    assert akku.start is None
+    assert hass.states.get("sensor.brain_hausakku_ladestatus").state.startswith(
+        "Kein Laden nötig (Prognose 98 %")
+
+
+async def test_ladestart_bleibt_beim_laden_stehen(hass, berlin):
+    """Läuft das Laden, steht die echte Startzeit im Sensor – sie wandert
+    nicht mit dem steigenden SOC (Nacht 15./16.12.2026)."""
+    # 10 -> 90 % = 10,2 kWh / 2,5 kW = 4,1 h -> Startzeit 00:24
+    berlin.move_to("2026-12-16T00:30:00+01:00")
+    entry, geschrieben = await _einrichten(hass, alt={AKKU_SOC: "10"})
+    akku = entry.runtime_data.hausakku
+    await _takt(entry)
+    assert geschrieben == [[16384, 50460]]
+    start = akku.start
+    assert dt_util.as_local(start).strftime("%H:%M") == "00:30"           # echter Start
+    hass.states.async_set(AKKU_SOC, "60")
+    berlin.move_to("2026-12-16T02:00:00+01:00")
+    await _takt(entry)
+    assert akku.start == start
+    hass.states.async_set(AKKU_SOC, "91")
+    berlin.move_to("2026-12-16T03:00:00+01:00")
+    await _takt(entry)
+    assert not akku.laedt and akku.start == start                # bis Fensterende
+    berlin.move_to("2026-12-16T05:01:00+01:00")
+    await _takt(entry)
+    assert akku.start != start                                   # nächste Nacht

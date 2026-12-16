@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.8.0
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -55,6 +55,10 @@ Changelog:
                        sperre. Kein Platz in der Rangliste (zuteilung=False).
                        Die Felder der Entladesperre ziehen von der Wallbox
                        hierher.
+    0.9.0  2026-12-16  Sensoren grundverbrauch (Brain) und soc_prognose (Hausakku).
+                       Globale Regler des Brains (HAUPT_REGLER) und die
+                       Speicherentladung der Wallbox als eigene Entities statt
+                       Helfer. Sensoren Überschuss, Bezug, Tagesmax am Brain.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -339,6 +343,48 @@ WALLBOX_ZUSATZ: tuple[Regler, ...] = (
     _kwh("pv_wenig", 8),
     _kwh("pv_viel", 25),
     _kwh("pv_nachmittag", 20),
+    # Gewollte Akku-Entladung fürs Auto in der Spätschicht (Lademerker
+    # PVmitSpeicher), seit 0.9.0 eigener Regler statt Subentry-Feld mit
+    # Helfer. Startwert aus dem Helfer, den der Subentry nannte.
+    Regler("speicher_offset", REGLER_ZAHL, "speicher_offset", 3000, maximum=5000,
+           schritt=50, einheit="W", alt_entity="input_number.byd_speicherentladung_ev",
+           konfig=True, icon="mdi:home-battery-outline"),
+)
+
+
+# ---- Globale Regler des Brains (seit 0.9.0) ---------------------------------
+#
+# Waren bis 0.14.0 Helfer, auf die der Hauptentry verwies (Phase 1). Jetzt
+# Entities am Gerät "PV-Brain", Werte im Speicher des Brains. alt_feld =
+# Schlüssel im Hauptentry (dort steht die Helfer-ID der Phase 1), alt_entity
+# = Helfer, falls der Schlüssel fehlt. Grenzen und Schritte wie die Helfer.
+# Standard = Helferstand 04.12.2026 (const.REGLER_ERSATZ).
+HAUPT_REGLER: tuple[Regler, ...] = (
+    Regler("engage_delay", REGLER_ZAHL, "engage_delay", 120, maximum=1800, schritt=30,
+           einheit="s", alt_entity="input_number.brain_engage_delay", konfig=True,
+           icon="mdi:timer-plus-outline"),
+    Regler("disengage_delay", REGLER_ZAHL, "disengage_delay", 90, maximum=1800, schritt=30,
+           einheit="s", alt_entity="input_number.brain_disengage_delay", konfig=True,
+           icon="mdi:timer-minus-outline"),
+    Regler("engage_confirm", REGLER_ZAHL, "engage_confirm", 60, maximum=600, schritt=10,
+           einheit="s", alt_entity="input_number.brain_engage_confirm", konfig=True,
+           icon="mdi:timer-check"),
+    Regler("ride_through_abwurf", REGLER_ZAHL, "ride_through_abwurf", 60, maximum=1800,
+           schritt=30, einheit="s", alt_entity="input_number.brain_ride_through_abwurf",
+           konfig=True, icon="mdi:timer-sand"),
+    Regler("ev_headroom", REGLER_ZAHL, "ev_headroom", 11000, minimum=1400, maximum=11000,
+           schritt=100, einheit="W", alt_entity="input_number.brain_ev_headroom",
+           konfig=True, icon="mdi:ev-station"),
+    Regler("ev_laedt_ab", REGLER_ZAHL, "ev_laedt_ab", 300, minimum=50, maximum=2000,
+           schritt=50, einheit="W", alt_entity="input_number.brain_ev_laedt_ab",
+           konfig=True, icon="mdi:flash"),
+    Regler("einspeise_minsoc_frei", REGLER_ZAHL, "einspeise_minsoc_frei", 300,
+           maximum=3000, schritt=50, einheit="W",
+           alt_entity="input_number.brain_einspeise_minsoc_frei", konfig=True,
+           icon="mdi:transmission-tower-export"),
+    Regler("greedy_verdraengung", REGLER_SCHALTER, "greedy_verdraengung", True,
+           alt_entity="input_boolean.brain_greedy_verdraengung", konfig=True,
+           icon="mdi:arrow-collapse-down"),
 )
 
 # Boost der Pool-Wärmepumpe: heizt unabhängig von Modus und Freigabe bis
@@ -393,8 +439,7 @@ WALLBOX: tuple[Feld, ...] = (
     Feld("steckt", ART_ENTITY, ("binary_sensor",)),
     # Gierig: reserviert ev_headroom, verdrängt niederpriore Lasten.
     Feld("gierig", ART_BOOL, standard=True),
-    # Gewollte Akku-Entladung fürs Auto in der Spätschicht (PVmitSpeicher).
-    Feld("speicher_offset", ART_ENTITY, _ZAHL, pflicht=False),
+    # Gewollte Akku-Entladung fürs Auto: seit 0.9.0 Regler (WALLBOX_ZUSATZ)
 )
 
 # Ladeplan (ersetzt ev_minsoc_planer + ev1_soc_einstellen, 0.6.0).
@@ -489,7 +534,7 @@ HAUSAKKU_REGLER: tuple[Regler, ...] = (
 )
 
 # Anzeige-Sensoren des Hausakkus (sensor.brain_<kennung>_<schluessel>)
-HAUSAKKU_SENSOREN = ("ziel_soc", "ziel_herleitung", "ladestart", "ladestatus",
+HAUSAKKU_SENSOREN = ("ziel_soc", "ziel_herleitung", "ladestart", "soc_prognose", "ladestatus",
                      "nacht_kwh", "nacht_start_soc", "nacht_ziel_soc", "letzte_vollladung")
 
 # ---- Die Typen ------------------------------------------------------------
@@ -585,7 +630,7 @@ GRUPPEN: dict[str, tuple[bool, tuple[str, ...]]] = {
     "schutz": (True, (
         "min_laufzeit", "min_pause", "reset_zeit", "abschaltzeit", "zwangslauf",
         "pumpe", "phasen_hysterese")),
-    "auto": (True, ("restenergie", "speicher_offset")),
+    "auto": (True, ("restenergie",)),
     "ladeplan": (True, (
         "kalender", "nacht_beginn", "nacht_ende", "fenster_ende", "abgleich_zeit")),
     "modbus": (False, ("hub", "slave", "register", "modus_sensor", "modus_extern")),
@@ -660,7 +705,13 @@ HAUPT_IDS: dict[str, str] = {
         "akku_voll_um", "pv_prognose_morgen", "pv_vertrauen", "pv_verfahren",
         "pv_fehler", "verbrauch_gelernt", "pv_kalibriertage",
         # Dynamischer MinSOC (seit 0.7.0)
-        "minsoc_budget", "minsoc_reserve")},
+        "minsoc_budget", "minsoc_reserve",
+        # Grundverbrauch, eigene Rechnung statt Template-Helfer (seit 0.9.0)
+        "grundverbrauch", "ueberschuss", "bezug", "tagesmax", "pv_leistung",
+        "hausverbrauch")},
+    # Globale Regler (seit 0.9.0)
+    **{r.schluessel: f"{'switch' if r.art == REGLER_SCHALTER else 'number'}.brain_{r.schluessel}"
+       for r in HAUPT_REGLER},
     "minsoc_dynamisch": "switch.brain_minsoc_dynamisch",
     "minsoc_dyn_frei": "binary_sensor.brain_minsoc_dynamisch_frei",
 }

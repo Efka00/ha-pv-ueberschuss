@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -14,6 +14,13 @@ Changelog:
                        Akku-Kapazität.
     0.6.0  2026-12-14  Netz-Limit: Quelle Netzbezug am Zähler und Limit in W
                        (Hauptsicherung 3×35 A, nur die Wallboxen drosseln).
+    0.7.0  2026-12-16  Hausverbrauch als Quelle: Den Grundverbrauch rechnet die
+                       Integration selbst (Template-Helfer entfällt). Überschuss
+                       und Bezug aus der Akku-Leistung selbst gerechnet,
+                       Tagesmax direkt aus der Wettervorhersage, die globalen
+                       Regler sind eigene Entities (Helfer nur noch Startwert).
+                       PV-Ist mit Nebenanlagen (CONF_PV_ZUSATZ), Hausverbrauch
+                       selbst gerechnet, PV_NEUSTART für den Lernstand.
 """
 
 from __future__ import annotations
@@ -31,6 +38,10 @@ CONF_TYP = "typ"
 #
 # Standardwerte = die Entities, die pv_allocator.py v2.0 hart verdrahtet hat.
 
+# Seit 0.7.0 rechnet die Integration Überschuss, Bezug und Tagesmax selbst
+# (siehe unten). Diese drei Quellen sind nur noch der RÜCKFALL, falls die
+# eigene Rechnung keinen Wert hat – im Formular optional und leerbar, damit
+# die alten Template-Helfer gelöscht werden können.
 CONF_UEBERSCHUSS = "ueberschuss"     # (Einspeisung + Batterieladung) * 0,9
 CONF_SOC = "soc"                     # Hausakku-SOC in %
 CONF_BEZUG = "bezug"                 # Netzbezug + Akku-Entladung = Abwurfsignal
@@ -74,12 +85,36 @@ PROGNOSE_STANDARD: dict[str, str] = {
 # Grundverbrauch = Hausverbrauch OHNE die Lasten des Brains: Daraus lernt
 # die Integration ihr Verbrauchsprofil (prognose.py). PV-Ist = Leistung
 # aller Module; daraus der Tagesertrag für die Kalibrierung der Prognose.
+#
+# Seit 0.7.0: Hausverbrauch GESAMT (Wechselrichter). Den Grundverbrauch
+# rechnet die Integration selbst: Hausverbrauch minus alle Lasten des
+# Brains (prognose.grundverbrauch). Der
+# alte Grundverbrauch-Sensor gilt nur noch, wenn Hausverbrauch leer ist.
+#
+# Seit 0.7.0 außerdem (Umbau der PV-Messung am 14./15.12.2026):
+# * PV-Ist = Dach (Wechselrichter, DC) PLUS die Nebenanlagen (Carport,
+#   Spielhaus – eigene Wechselrichter mit Shelly). Vorher nur das Dach,
+#   die Prognose enthielt aber den Carport -> der gelernte Faktor konnte
+#   nie bei 1 landen.
+# * Hausverbrauch rechnet die Integration selbst: PV gesamt + Netzbezug −
+#   Einspeisung + Akku-Leistung (negativ = laden). sensor.haus_eigenbedarf
+#   kannte nur das Dach. Der Sensor im Feld "Hausverbrauch" ist Rückfall.
+CONF_HAUSVERBRAUCH = "hausverbrauch"
 CONF_VERBRAUCH = "verbrauch"
 CONF_PV_IST = "pv_ist"
 BILANZ_QUELLEN: dict[str, str] = {
+    CONF_HAUSVERBRAUCH: "sensor.haus_eigenbedarf",
     CONF_VERBRAUCH: "sensor.hausleistung_basis",
     CONF_PV_IST: "sensor.sw_sum_of_all_pv_inputs",
 }
+# Liste (mehrere Entities); fehlt der Schlüssel -> Standard, [] -> keine
+CONF_PV_ZUSATZ = "pv_ist_zusatz"
+PV_ZUSATZ_STANDARD: list[str] = ["sensor.au_cp_solarmodul_power",   # Carport
+                                 "sensor.au_gt_steckdose_power"]    # Spielhaus
+# Ab diesem Tag gelten PV-Ist und Prognose in der heutigen Form. Ältere
+# Stunden im Lernarchiv passen nicht dazu (nur Dach, alte Solcast-Flächen)
+# und werden einmal verworfen (tagesbilanz.py, Lernstand v4).
+PV_NEUSTART = "2026-12-15"
 # Nutzbarer Inhalt des Hausakkus (BYD, wie sensor.verbleibende_energie)
 CONF_AKKU_KAPAZITAET = "akku_kapazitaet"
 AKKU_KAPAZITAET_STANDARD = 12.8
@@ -92,13 +127,38 @@ NETZ_QUELLEN: dict[str, str] = {CONF_NETZ_BEZUG: "sensor.ksem_active_power_from_
 CONF_NETZ_LIMIT = "netz_limit"
 NETZ_LIMIT_STANDARD = 22000
 
+# ---- Hauptentry: eigene Rechnung statt Template-Helfer (seit 0.7.0) ----------
+#
+# Akku-Leistung des Wechselrichters, NEGATIV = laden (Kostal battery_power,
+# wie im alten Template "Batterie Ladeleistung": -p wenn p < 0). Daraus:
+#   Überschuss = (Einspeisung + Akku-Ladung) × 0,9   (wie sensor.pv_reserve_total)
+#   Bezug      = Netzbezug am Zähler + Akku-Entladung (wie sensor.plenticore_bezug)
+# Die 0,9 sind der Sicherheitsabschlag des Altsystems (Messung schwankt,
+# lieber eine Last zu spät als Netzbezug).
+CONF_AKKU_LEISTUNG = "akku_leistung"
+AKKU_QUELLEN: dict[str, str] = {CONF_AKKU_LEISTUNG: "sensor.plenticore_battery_power"}
+UEBERSCHUSS_FAKTOR = 0.9
+
+# Wettervorhersage für die Tagesmax-Prognose (ersetzt die Automation "Wetter:
+# Tagesmax-Prognose in Helfer schreiben" samt Helfer; wetter.py).
+CONF_WETTER = "wetter"
+WETTER_QUELLEN: dict[str, str] = {CONF_WETTER: "weather.forecast_home"}
+
+# Quellen, die im Formular OPTIONAL sind, obwohl sie in QUELLEN_STANDARD
+# stehen (Rückfall, siehe oben)
+QUELLEN_RUECKFALL = (CONF_UEBERSCHUSS, CONF_BEZUG, CONF_TAGESMAX)
+# Hausverbrauch steht in OPTIONALE_QUELLEN (Standard gesetzt, leerbar) und
+# ist seit 0.7.0 ebenfalls nur Rückfall.
+
 # Alle optionalen Entity-Quellen des Hauptentry (Formular, Speichern)
-OPTIONALE_QUELLEN: dict[str, str] = {**PROGNOSE_STANDARD, **BILANZ_QUELLEN, **NETZ_QUELLEN}
+OPTIONALE_QUELLEN: dict[str, str] = {**AKKU_QUELLEN, **WETTER_QUELLEN, **PROGNOSE_STANDARD,
+                                     **BILANZ_QUELLEN, **NETZ_QUELLEN}
 
 # ---- Hauptentry: globale Regler -------------------------------------------
 #
-# Phase 1: Verweise auf die bestehenden Helfer. Phase 2: eigene
-# number-/switch-Entities der Integration.
+# Seit 0.7.0 eigene number-/switch-Entities am Brain (lasttypen.HAUPT_REGLER),
+# Werte im Speicher des Brains. Die Helfer unten liefern nur noch EINMAL den
+# Startwert (Schlüssel im Entry = Helfer-ID aus der Phase 1, sonst diese).
 
 CONF_ENGAGE_DELAY = "engage_delay"
 CONF_DISENGAGE_DELAY = "disengage_delay"
@@ -120,13 +180,10 @@ REGLER_STANDARD: dict[str, str] = {
     CONF_GREEDY: "input_boolean.brain_greedy_verdraengung",
 }
 
-# Ersatzwerte, falls ein Regler-Helfer dauerhaft fehlt.
-#
-# WARUM DIESE WERTE: Im Altsystem standen hier eigene Code-Defaults
-# (Engage-Delay 300 s, Einspeise-Schwelle 200 W), die NICHT zu den
-# eingestellten Helfern passten. Fiel ein Helfer weg, änderte sich das
-# Verhalten still. Jetzt = Helferstand vom 04.12.2026, dazu eine Reparatur-
-# meldung, damit der Ausfall auffällt.
+# Standardwerte der globalen Regler, falls es keinen Helfer als Startwert gibt
+# (neue Anlage). = Helferstand vom 04.12.2026. Bis 0.14.0 waren das die
+# Ersatzwerte bei fehlendem Helfer (samt Reparaturmeldung) – seit die Regler
+# eigene Entities sind, kann kein Regler mehr "fehlen".
 REGLER_ERSATZ: dict[str, float] = {
     CONF_ENGAGE_DELAY: 120.0,
     CONF_DISENGAGE_DELAY: 90.0,

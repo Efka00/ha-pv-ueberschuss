@@ -1,8 +1,15 @@
 """Hausakku in Home Assistant: Nachladung, Vollladung, Entladesperre.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
+    0.2.0  2026-12-16  Ladestart auch tagsüber: SOC zum Fensterbeginn wird
+                       aus gelerntem Verbrauch und PV vorhergesagt (eigener
+                       Sensor), daraus die Startzeit. Läuft/lief das Laden in
+                       diesem Fenster, steht dort die ECHTE Startzeit und
+                       wandert nicht mehr mit dem steigenden SOC. Lade-Status
+                       sagt außerhalb des Fensters "Kein Laden nötig", wenn
+                       die Prognose über der unteren Bandgrenze liegt.
     0.1.0  2026-12-15  Ersatz der Automationen "Speicher Netzladung (00-05 Uhr)"
                        und "Speicher Watchdog Batteriemodus" samt Template-
                        Helfern. Entscheidungen in speicher.py (rein, getestet),
@@ -29,8 +36,16 @@ ENTLADESPERRE
     Kostal "min home consumption" gehört dem Hausakku. Die Wallbox ent-
     scheidet nach ihrer Regel (wallbox.akku_soll), geschrieben wird hier.
 
+LADESTART (seit 0.2.0)
+    * Laden läuft oder lief in diesem Fenster: die echte Startzeit.
+    * Vor dem Fenster: aus der SOC-Prognose zum Fensterbeginn
+      (speicher.soc_prognose). Ohne gelerntes Profil: aus dem SOC von jetzt.
+    * Im Fenster: aus dem echten SOC (wie bisher).
+    Leer = kein Laden nötig. Die Prognose ist nur Anzeige – die Entscheidung
+    fällt im Fenster mit dem echten SOC.
+
 SPEICHER (aktordaten des Subentry)
-    laedt, nacht {datum, start_soc, ziel_soc, kwh}, letzte_voll (Datum).
+    laedt, nacht {datum, start, start_soc, ziel_soc, kwh}, letzte_voll (Datum).
 """
 
 from __future__ import annotations
@@ -93,6 +108,7 @@ class Hausakku:
         self.unten: float | None = None
         self.oben: float | None = None
         self.start: datetime | None = None
+        self.soc_prognose: float | None = None    # SOC zum Fensterbeginn
         self.status: str | None = None
         self.faellig = False
 
@@ -158,7 +174,7 @@ class Hausakku:
     def rechnen(self, jetzt: datetime | None = None) -> None:
         """Ziel, Band, Startzeit und Vollladung neu bestimmen."""
         jetzt = jetzt or dt_util.now()
-        beginn, ladeende, _ende = self._fenster(jetzt)
+        beginn, ladeende, ende = self._fenster(jetzt)
         pv, verbrauch = self.brain.bilanz.stunden(ladeende.date())
         reserve = self._wert("min_soc_wr")
         max_soc = self._zahl("max_soc", 90)
@@ -172,9 +188,52 @@ class Hausakku:
         self.unten, self.oben = sp.band(self.ziel.soc, self._zahl("hysterese", 5),
                                         max_soc, self.faellig)
         soc = self.brain.quelle_wert("soc")
-        self.start = (None if soc is None or soc >= self.unten else
-                      sp.startzeit(soc, self.oben, self.kapazitaet,
-                                   self._zahl("ladeleistung", 2500), ladeende, beginn))
+        # Vor dem Fenster: SOC zum Fensterbeginn vorhersagen, sonst hätte der
+        # Ladestart tagsüber (Akku über der Bandgrenze) keinen Wert.
+        self.soc_prognose = None
+        basis = soc
+        if soc is not None and jetzt < beginn:
+            scheiben = self._scheiben(jetzt, beginn)
+            if scheiben is not None:
+                self.soc_prognose = sp.soc_prognose(
+                    soc, scheiben, self.kapazitaet,
+                    reserve if reserve is not None else 10.0)
+                basis = self.soc_prognose
+        gestartet = self._gestartet(beginn, ende)
+        if gestartet is not None:
+            # Echte Startzeit: rechnete man sie weiter aus dem steigenden
+            # SOC, wanderte sie alle paar Minuten nach hinten (15./16.12.).
+            self.start = gestartet
+        else:
+            self.start = (None if basis is None or basis >= self.unten else
+                          sp.startzeit(basis, self.oben, self.kapazitaet,
+                                       self._zahl("ladeleistung", 2500), ladeende, beginn))
+
+    def _scheiben(self, von: datetime, bis: datetime) -> list[tuple[float, float]] | None:
+        """(PV, Verbrauch) in kWh je angebrochener Stunde von ``von`` bis
+        ``bis``. None = Verbrauchsprofil noch nicht gelernt. Fehlt die PV
+        eines Tages, zählt sie 0 (vorsichtig: Start eher früher)."""
+        tage: dict[date, tuple[Any, Any]] = {}
+        aus: list[tuple[float, float]] = []
+        t = von
+        while t < bis:
+            naechste = min(t.replace(minute=0, second=0, microsecond=0)
+                           + timedelta(hours=1), bis)
+            anteil = (naechste - t).total_seconds() / 3600
+            if t.date() not in tage:
+                tage[t.date()] = self.brain.bilanz.stunden(t.date())
+            pv, verbrauch = tage[t.date()]
+            if verbrauch is None:
+                return None
+            aus.append(((pv or {}).get(t.hour, 0.0) * anteil, verbrauch[t.hour] * anteil))
+            t = naechste
+        return aus
+
+    def _gestartet(self, beginn: datetime, ende: datetime) -> datetime | None:
+        """Startzeit des Ladens in DIESEM Fenster, sonst None."""
+        wert = self.nacht.get("start")
+        t = dt_util.parse_datetime(wert) if wert else None
+        return t if t is not None and beginn <= t < ende else None
 
     # -- Takt -----------------------------------------------------------------------
 
@@ -218,8 +277,10 @@ class Hausakku:
             self._daten["laedt"] = True
             # Bericht der Nacht: Start-SOC nur beim ERSTEN Start dieser Nacht
             if self.nacht.get("datum") != jetzt.date().isoformat():
-                self._daten["nacht"] = {"datum": jetzt.date().isoformat(), "start_soc": soc,
+                self._daten["nacht"] = {"datum": jetzt.date().isoformat(),
+                                        "start": jetzt.isoformat(), "start_soc": soc,
                                         "ziel_soc": self.oben, "kwh": None}
+                self.start = jetzt
             else:
                 self._daten["nacht"]["ziel_soc"] = self.oben
             self.brain.speichern()
@@ -330,6 +391,10 @@ class Hausakku:
         if self.laedt:
             return f"Lädt mit {self._zahl('ladeleistung', 2500):.0f} W bis {self.oben:.0f} %"
         if not im_fenster:
+            if (self.start is None and self.soc_prognose is not None
+                    and self.unten is not None and self.soc_prognose >= self.unten):
+                return (f"Kein Laden nötig (Prognose {self.soc_prognose:.0f} % ≥ "
+                        f"{self.unten:.0f} %)")
             return "Außerhalb Fenster"
         if soc is not None and self.unten is not None and soc >= self.unten:
             return f"Im Band ({self.unten:.0f}–{self.oben:.0f} %)"

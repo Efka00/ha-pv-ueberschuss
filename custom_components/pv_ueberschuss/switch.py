@@ -32,14 +32,16 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from . import PVConfigEntry
 from .brain import Brain, Last
 from .entity import BrainEntity, LastEntity, nur_freie
-from .lasttypen import HAUPT_IDS, REGLER_SCHALTER, Regler, alle_regler
+from .lasttypen import HAUPT_IDS, HAUPT_REGLER, REGLER_SCHALTER, Regler, alle_regler
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
     async_add_entities(nur_freie(hass, [BrainAktivSwitch(brain),
-                                        MinsocDynamischSwitch(brain)]))
+                                        MinsocDynamischSwitch(brain)]
+                                 + [HauptReglerSwitch(brain, r) for r in HAUPT_REGLER
+                                    if r.art == REGLER_SCHALTER]))
     for last in brain.geraete:
         entities = [ReglerSwitch(brain, last, r) for r in alle_regler(last.typ)
                     if r.art == REGLER_SCHALTER]
@@ -116,3 +118,24 @@ class MinsocDynamischSwitch(BrainEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.brain.global_setzen("minsoc_dynamisch", False)
 
+
+class HauptReglerSwitch(BrainEntity, SwitchEntity):
+    """Globaler Schalter des Brains (Greedy-Verdrängung) statt
+    input_boolean-Helfer. Wert im Speicher des Brains."""
+
+    def __init__(self, brain: Brain, regler: Regler) -> None:
+        super().__init__(brain, regler.schluessel, HAUPT_IDS[regler.schluessel])
+        self._regler = regler
+        self._attr_icon = regler.icon
+        if regler.konfig:
+            self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.brain.haupt_regler(self._regler.schluessel))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.brain.haupt_regler_setzen(self._regler.schluessel, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.brain.haupt_regler_setzen(self._regler.schluessel, False)

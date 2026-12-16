@@ -1,8 +1,12 @@
 """Nachladung des Hausakkus aus dem Netz – rein, ohne Home Assistant.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
+    0.2.0  2026-12-16  soc_prognose: SOC zum Fensterbeginn aus gelerntem
+                       Verbrauch und PV, damit der Ladestart schon tagsüber
+                       eine Uhrzeit hat (vorher "unbekannt", solange der Akku
+                       über der unteren Bandgrenze lag).
     0.1.0  2026-12-15  Ersatz der Automation "Speicher Netzladung (00-05 Uhr)"
                        und ihrer Template-Helfer (Ziel-SOC, Band, Ladestart,
                        Morgenpuffer). Ansteuerung unverändert, Ziel neu als
@@ -29,7 +33,7 @@ ZIEL-SOC (neu)
     Mitternacht nie unter die Reserve fällt (Min-SOC des Wechselrichters).
     Der Morgenpuffer steckt darin (die Stunden bis zur PV), ebenso, dass
     der Akku sich mittags wieder füllt. Verbrauch = gelerntes Profil der
-    Tagesbilanz (ohne Auto, Pool-WP, Klimas – die laufen nur auf Überschuss),
+    Tagesbilanz (ohne die Lasten des Brains – Auto, Pool, Klimas, Entfeuchter),
     PV = gelernt korrigierte Prognose (pvlernen.py). Begrenzt auf Max-SOC.
 
     Fehlwerte: Kein Profil -> Max-SOC (lieber zu voll). Keine PV-Prognose ->
@@ -41,6 +45,13 @@ BAND UND START (unverändert)
     Akku zum Ladeende (04:30) fertig ist; der Rest bis 05:00 ist Puffer.
     Läuft das Laden, zählt die Startzeit nicht mehr (die schrumpfende
     Fehlmenge schöbe sie sonst nach hinten).
+
+SOC-PROGNOSE (seit 0.2.0)
+    Bis zum Fensterbeginn (00:05) Stunde für Stunde: PV lädt bis 100 %,
+    der Verbrauch entlädt bis zur Reserve – darunter deckt der Wechsel-
+    richter aus dem Netz, der Akku fällt nicht weiter. OHNE Sicherheits-
+    faktor: Das ist nur die Anzeige des voraussichtlichen Starts. Ob und
+    wann geladen wird, entscheidet im Fenster weiter der ECHTE SOC.
 
 WINTER-VOLLLADUNG (neu, entschieden 15.12.2026)
     September bis März alle VOLLLADUNG_TAGE Tage (Regler, Standard 14) eine
@@ -160,6 +171,21 @@ def startzeit(soc: float, oben: float, kapazitaet_kwh: float, leistung_w: float,
     fehl = max(oben - soc, 0.0) / 100 * kapazitaet_kwh
     dauer = timedelta(hours=fehl / max(leistung_w / 1000, 0.1))
     return max(ende - dauer, fenster_beginn)
+
+
+def soc_prognose(soc: float, scheiben: list[tuple[float, float]],
+                 kapazitaet_kwh: float, reserve_soc: float) -> float:
+    """SOC nach den Zeitscheiben ``(pv_kwh, verbrauch_kwh)``.
+
+    Unter der Reserve entlädt der Akku nicht weiter. Steht er schon
+    darunter (Reserve gerade erhöht), bleibt er, wo er ist."""
+    kap = max(kapazitaet_kwh, 0.1)
+    kwh = soc / 100 * kap
+    reserve = reserve_soc / 100 * kap
+    for pv, verbrauch in scheiben:
+        boden = min(kwh, reserve)
+        kwh = min(kap, max(boden, kwh + pv - verbrauch))
+    return round(kwh / kap * 100, 1)
 
 
 def entscheiden(*, aktiv: bool, im_fenster: bool, modus_ok: bool, laedt: bool,

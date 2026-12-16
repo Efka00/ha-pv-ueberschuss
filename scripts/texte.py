@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.12.0
+Version 0.13.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -22,6 +22,10 @@ Changelog:
     0.11.0 2026-12-14  Lernende Lasten: Leistung gelernt, Einschalten ab (Sensoren).
                        MinSOC dynamisch: Schalter, Budget, Reserve, Freigabe.
     0.12.0 2026-12-15  Hausakku: Felder, Regler, Sensoren, Menü, Reparatur.
+    0.13.0 2026-12-16  Hausverbrauch (Quelle), Grundverbrauch, SOC zum Fensterbeginn.
+                       Akku-Leistung, Wettervorhersage; Überschuss/Bezug/Tagesmax
+                       als Rückfall; globale Regler als Entities statt Formularfeld.
+                       PV-Nebenanlagen, PV-Leistung gesamt, Hausverbrauch.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -45,25 +49,29 @@ _spec.loader.exec_module(_lt)
 GRUPPEN = _lt.GRUPPEN
 
 T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
- "ueberschuss": ("PV-Überschuss", "PV surplus", "(Einspeisung + Batterieladung) · 0,9, z. B. sensor.pv_reserve_total.", "(Export + battery charging) · 0.9."),
+ "ueberschuss": ("PV-Überschuss (Rückfall)", "PV surplus (fallback)", "Nur falls die eigene Rechnung keinen Wert hat (Akku-Leistung oder Einspeisung fehlt). Leer = kein Rückfall.", "Only used if the own calculation has no value."),
  "soc": ("Hausakku-SOC", "Home battery SOC", "", ""),
- "bezug": ("Bezug (Netz + Akku-Entladung)", "Draw (grid + battery discharge)", "Abwurfsignal.", "Signal for shedding."),
+ "bezug": ("Bezug (Rückfall)", "Draw (fallback)", "Nur falls die eigene Rechnung keinen Wert hat (Akku-Leistung oder Netzbezug am Zähler fehlt). Leer = kein Rückfall.", "Only used if the own calculation has no value."),
  "einspeisung": ("Netzeinspeisung", "Grid export", "Für den MinSOC-Bypass bei echter Einspeisung.", "For the min-SOC bypass while exporting."),
- "tagesmax": ("Tagesmax-Prognose heute", "Today's max temperature forecast", "Fehlt der Wert, wird nicht gesperrt (fail-open).", "If missing, nothing is blocked (fail-open)."),
- "engage_delay": ("Engage-Delay", "Engage delay", "", ""),
- "disengage_delay": ("Disengage-Delay", "Disengage delay", "", ""),
- "ev_headroom": ("EV-Headroom", "EV headroom", "", ""),
- "ev_laedt_ab": ("EV lädt ab", "EV charging from", "", ""),
- "ride_through_abwurf": ("Ride-through Abwurf", "Shedding ride-through", "", ""),
- "engage_confirm": ("Engage-Bestätigung", "Engage confirmation", "", ""),
- "einspeise_minsoc_frei": ("Einspeisung MinSOC frei ab", "Export min-SOC bypass from", "", ""),
- "greedy_verdraengung": ("Greedy-Verdrängung", "Greedy displacement", "", ""),
- "verbrauch": ("Grundverbrauch", "Base consumption",
-   "Hausverbrauch in W OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Daraus lernt die Integration, wie viel das Haus zu welcher Stunde braucht (Tagesbilanz). Leer = keine Tagesbilanz.",
-   "House consumption in W without the brain's loads. Used to learn the hourly profile."),
- "pv_ist": ("PV-Erzeugung jetzt", "PV production now",
-   "Leistung aller Module in W (z. B. sensor.sw_sum_of_all_pv_inputs). Daraus der Tagesertrag, gegen den die Prognose kalibriert wird. Leer = keine Kalibrierung.",
-   "Current power of all modules in W, used to calibrate the forecast."),
+ "tagesmax": ("Tagesmax-Prognose (Rückfall)", "Max temperature forecast (fallback)", "Nur falls die Wettervorhersage keinen Wert liefert. Fehlen beide, wird nicht gesperrt (fail-open). Leer = kein Rückfall.", "Only used if the weather forecast has no value."),
+ "akku_leistung": ("Akku-Leistung", "Battery power",
+   "Lade-/Entladeleistung des Hausakkus in W, NEGATIV = laden (Kostal: sensor.plenticore_battery_power). Daraus rechnet die Integration Überschuss = (Einspeisung + Akku-Ladung) × 0,9 und Bezug = Netzbezug am Zähler + Akku-Entladung. Leer = die Rückfall-Quellen gelten.",
+   "Battery power in W, negative = charging. Used to compute surplus and draw."),
+ "wetter": ("Wettervorhersage", "Weather forecast",
+   "Wetter-Entity mit Tagesvorhersage (z. B. weather.forecast_home). Daraus die Höchsttemperatur heute für die Klima-Sperre (alle 30 min abgefragt). Leer = Rückfall-Quelle Tagesmax.",
+   "Weather entity with daily forecast, for today's max temperature."),
+ "hausverbrauch": ("Hausverbrauch gesamt (Rückfall)", "Total house consumption (fallback)",
+   "Den Hausverbrauch rechnet die Integration selbst: PV aller Anlagen + Netzbezug − Einspeisung + Akku-Leistung. Dieser Sensor (z. B. sensor.haus_eigenbedarf) gilt nur, wenn ein Baustein fehlt. Davon zieht sie alle Lasten mit Leistungssensor ab = Grundverbrauch, daraus lernt sie, wie viel das Haus zu welcher Stunde braucht. Leer = kein Rückfall.",
+   "Only used if the own calculation (PV + grid import − export + battery) has no value."),
+ "verbrauch": ("Grundverbrauch (alt)", "Base consumption (legacy)",
+   "Nur wenn Hausverbrauch leer ist: fertiger Sensor für den Hausverbrauch OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Leer und Hausverbrauch leer = keine Tagesbilanz.",
+   "Only used if total house consumption is empty: consumption without the brain's loads."),
+ "pv_ist": ("PV-Erzeugung Dach", "PV production roof",
+   "Leistung der Module am Wechselrichter in W (z. B. sensor.sw_sum_of_all_pv_inputs). Zusammen mit den Nebenanlagen der Ertrag, gegen den die Prognose kalibriert wird – muss dieselben Anlagen umfassen wie die Prognose.",
+   "Power of the modules at the inverter in W."),
+ "pv_ist_zusatz": ("PV-Erzeugung Nebenanlagen", "PV production other systems",
+   "Weitere PV-Anlagen mit eigenem Wechselrichter, in W (z. B. Carport sensor.au_cp_solarmodul_power, Spielhaus sensor.au_gt_steckdose_power). Werden zum Dach addiert. Leer = nur das Dach.",
+   "Further PV systems with their own inverter, added to the roof."),
  "netz_bezug": ("Netzbezug am Zähler", "Grid import at the meter",
    "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
    "Current grid import at the meter in W. Used to keep below the main fuse."),
@@ -194,9 +202,6 @@ L = {
  "restenergie": ("Energie heute verfügbar", "Energy available today",
    "Akku-Inhalt plus restliche PV-Prognose heute in kWh (z. B. sensor.verbleibende_energie). Spätschicht: ab 31 kWh darf PV-Laden auch bei Hausakku unter MinSOC starten, ab 35 kWh mit Akku laden, unter 25 kWh zurück auf reines PV.",
    "Battery content plus remaining PV forecast today, kWh."),
- "speicher_offset": ("Akku-Anteil fürs Auto", "Battery share for the car",
-   "Helfer in W: so viel Akku-Entladung zählt in der Spätschicht zum EV-Budget.",
-   "Helper in W: battery discharge added to the EV budget in late shift."),
  # -- Hausakku -------------------------------------------------------------------
  "hub": ("Modbus-Hub", "Modbus hub", "Name des Modbus-Hubs des Wechselrichters (wie in der alten Automation: kostal_wr).", "Modbus hub of the inverter."),
  "slave": ("Modbus-Slave", "Modbus slave", "Geräteadresse, Kostal: 71.", "Device address, Kostal: 71."),
@@ -269,6 +274,15 @@ TYPEN = {"generisch": ("Generisch", "Generic"), "pool_pumpe": ("Pool-Pumpe", "Po
 
 # Regler der Wallbox (Ladeplan): Name de, en
 ZAHL_REGLER = {
+ # Globale Regler des Brains (seit 0.13.0 Entities statt Formularfeld)
+ "engage_delay": ("Engage-Delay", "Engage delay"),
+ "disengage_delay": ("Disengage-Delay", "Disengage delay"),
+ "engage_confirm": ("Engage-Bestätigung", "Engage confirmation"),
+ "ride_through_abwurf": ("Ride-through Abwurf", "Shedding ride-through"),
+ "ev_headroom": ("EV-Headroom", "EV headroom"),
+ "ev_laedt_ab": ("EV lädt ab", "EV charging from"),
+ "einspeise_minsoc_frei": ("Einspeisung MinSOC frei ab", "Export min-SOC bypass from"),
+ "speicher_offset": ("Speicherentladung fürs Auto", "Battery discharge for the car"),
  "minsoc_ev": ("MinSOC Auto (Tag)", "Car min SOC (day)"),
  "maxsoc_ev": ("MaxSOC Auto", "Car max SOC"),
  "minsoc_sonnig": ("MinSOC Hausakku sonnig", "Home battery min SOC (sunny)"),
@@ -292,6 +306,7 @@ ZAHL_REGLER = {
  "vollladung_tage": ("Vollladung alle", "Full charge every"),
 }
 SCHALTER_REGLER = {
+ "greedy_verdraengung": ("Greedy-Verdrängung", "Greedy displacement"),
  "vollladen": ("Vollladen", "Charge to full"),
  "nacht_voll": ("Octopus-Nacht", "Octopus night"),
  "speicher_support": ("Spätschicht-Support", "Late shift support"),
@@ -325,7 +340,7 @@ def bau(i):
       "abort": {"single_instance_allowed": "PV-Überschuss ist bereits eingerichtet." if de else "Already configured."},
       "step": {
        "user": s("PV-Brain einrichten" if de else "Set up PV brain",
-                 ("Quellen und globale Regler. Lasten legst du danach über das Zahnrad an („Last hinzufügen“). "
+                 ("Quellen. Lasten legst du danach über das Zahnrad an („Last hinzufügen“). "
                   "Der Brain setzt erst etwas um, wenn „Brain aktiv“ an ist." if de
                   else "Sources and global controls. Add loads afterwards via the gear icon."),
                  haupt, haupt_b)}},
@@ -354,8 +369,9 @@ def bau(i):
                    "lasten_loeschen": "Lasten löschen" if de else "Delete loads",
                    "hausakku": "Hausakku" if de else "Home battery"}},
        "anlage": s("Anlage einstellen" if de else "Configure system",
-                   ("Messquellen und globale Regler des Brains. Speichern lädt die Integration neu; "
-                    "laufende Wartezeiten (Bestätigung, Abwurf) beginnen dann von vorn." if de
+                   ("Messquellen des Brains. Die globalen Regler (Engage-Delay usw.) sind Entities am Gerät "
+                    "„PV-Brain“. Speichern lädt die Integration neu; laufende Wartezeiten (Bestätigung, Abwurf) "
+                    "beginnen dann von vorn." if de
                     else "Sources and global controls. Saving reloads the integration."),
                    haupt, haupt_b),
        "last_neu": s("Last hinzufügen" if de else "Add load", "",
@@ -416,11 +432,18 @@ def bau(i):
                  "ladebedarf": {"name": "Ladebedarf bis Ziel" if de else "Energy to target"},
                  "leistung_gelernt": {"name": "Leistung gelernt" if de else "Learned power"},
                  "minsoc_budget": {"name": "Budget unter MinSOC" if de else "Budget below min SOC"},
+                 "grundverbrauch": {"name": "Grundverbrauch" if de else "Base consumption"},
+                 "pv_leistung": {"name": "PV-Leistung gesamt" if de else "PV power total"},
+                 "hausverbrauch": {"name": "Hausverbrauch" if de else "House consumption"},
+                 "ueberschuss": {"name": "PV-Überschuss" if de else "PV surplus"},
+                 "bezug": {"name": "Bezug (Netz + Akku)" if de else "Draw (grid + battery)"},
+                 "tagesmax": {"name": "Tagesmax-Prognose heute" if de else "Max temperature today"},
                  "minsoc_reserve": {"name": "Reserve MinSOC dynamisch" if de else "Dynamic min SOC reserve"},
                  "einschalten_ab": {"name": "Einschalten ab" if de else "Switch on from"},
                  "ziel_soc": {"name": "Ziel-SOC Nacht" if de else "Night target SOC"},
                  "ziel_herleitung": {"name": "Ziel-Herleitung" if de else "Target derivation"},
                  "ladestart": {"name": "Ladestart" if de else "Charge start"},
+                 "soc_prognose": {"name": "SOC zum Fensterbeginn" if de else "SOC at window start"},
                  "ladestatus": {"name": "Lade-Status" if de else "Charge status"},
                  "nacht_kwh": {"name": "Netzladung letzte Nacht" if de else "Grid charge last night"},
                  "nacht_start_soc": {"name": "Start-SOC letzte Nacht" if de else "Start SOC last night"},

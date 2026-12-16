@@ -1,6 +1,6 @@
 """Zahlen-Entities: Priorität je Last und eigene Regler.
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Phase 2: Priorität (Rangliste) für jede Last,
@@ -15,6 +15,9 @@ Changelog:
                        bleiben.
     0.4.0  2026-12-15  Regler des Hausakkus (Max-SOC, Ladeleistung, Hysterese,
                        Sicherheitsfaktor, Vollladung alle … Tage).
+    0.5.0  2026-12-16  Globale Regler am Brain (Engage-/Disengage-Delay, Engage-
+                       Bestätigung, Ride-through, EV-Headroom, EV lädt ab,
+                       Einspeisung MinSOC frei) statt input_number-Helfer.
 
 PRIORITÄT
     Jede Last hat number.brain_<kennung>_prioritaet, 1..Anzahl Lasten.
@@ -38,14 +41,16 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import PVConfigEntry
 from .brain import Brain, Last
 from .const import DOMAIN
-from .entity import LastEntity, nur_freie
-from .lasttypen import REGLER_ZAHL, Regler, alle_regler
+from .entity import BrainEntity, LastEntity, nur_freie
+from .lasttypen import HAUPT_IDS, HAUPT_REGLER, REGLER_ZAHL, Regler, alle_regler
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
     registry = er.async_get(hass)
+    async_add_entities(nur_freie(hass, [HauptReglerNumber(brain, r) for r in HAUPT_REGLER
+                                        if r.art == REGLER_ZAHL]))
     for last in brain.lasten:
         if last.typ.lernt:
             # Seit 0.13.0 gelernt: alte Number "Einschalten ab" entfernen
@@ -111,3 +116,28 @@ class ReglerNumber(LastEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         self.brain.regler_setzen(self.last, self._regler.schluessel, value)
+
+
+class HauptReglerNumber(BrainEntity, NumberEntity):
+    """Globaler Regler des Brains (seit 0.5.0) statt input_number-Helfer.
+    Wert im Speicher des Brains (global_werte["regler"])."""
+
+    _attr_mode = NumberMode.BOX
+
+    def __init__(self, brain: Brain, regler: Regler) -> None:
+        super().__init__(brain, regler.schluessel, HAUPT_IDS[regler.schluessel])
+        self._regler = regler
+        self._attr_native_min_value = regler.minimum
+        self._attr_native_max_value = regler.maximum
+        self._attr_native_step = regler.schritt
+        self._attr_native_unit_of_measurement = regler.einheit
+        self._attr_icon = regler.icon
+        if regler.konfig:
+            self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def native_value(self) -> float:
+        return self.brain.haupt_regler(self._regler.schluessel)
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.brain.haupt_regler_setzen(self._regler.schluessel, value)

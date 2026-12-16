@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.10.0
+Version 0.11.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -43,6 +43,16 @@ Changelog:
     0.10.0 2026-12-15  Hausakku (hausakku.py) als eigenes Gerät: kein Teil der
                        Zuteilung (self.lasten), aber Regler und Aktordaten im
                        Speicher wie eine Last (self.geraete).
+    0.11.0 2026-12-16  Grundverbrauch selbst gerechnet (self.grundverbrauch):
+                       Hausverbrauch minus alle Lasten (prognose.grund-
+                       verbrauch). Die Tagesbilanz lernt daraus ihr Profil.
+                       Überschuss und Bezug aus der Akku-Leistung selbst
+                       gerechnet, Tagesmax aus der Wettervorhersage
+                       (wetter.py) – die alten Quellen nur noch als Rückfall.
+                       Globale Regler im Speicher (global_werte["regler"])
+                       statt Helfer; Startwert einmal aus dem Helfer.
+                       PV-Leistung = Dach + Nebenanlagen (self.pv_leistung),
+                       Hausverbrauch selbst gerechnet (self.hausverbrauch).
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -125,6 +135,10 @@ from homeassistant.util import dt as dt_util
 from .aktor import AKTOREN, Aktor, FreigabeAktor
 from .const import (
     ALT_KLIMA_BETRIEBSART,
+    CONF_AKKU_LEISTUNG,
+    CONF_HAUSVERBRAUCH,
+    CONF_PV_IST,
+    CONF_PV_ZUSATZ,
     CONF_BEZUG,
     CONF_DISENGAGE_DELAY,
     CONF_EINSPEISE_FREI,
@@ -135,16 +149,19 @@ from .const import (
     CONF_EV_LAEDT_AB,
     CONF_GREEDY,
     CONF_KENNUNG,
+    CONF_NETZ_BEZUG,
     CONF_RIDE_THROUGH,
     CONF_SOC,
     CONF_TAGESMAX,
     CONF_TYP,
     CONF_UEBERSCHUSS,
+    CONF_WETTER,
     DOMAIN,
     KARENZ_S,
+    OPTIONALE_QUELLEN,
+    PV_ZUSATZ_STANDARD,
     QUELLEN_STANDARD,
-    REGLER_ERSATZ,
-    REGLER_STANDARD,
+    UEBERSCHUSS_FAKTOR,
     SUBENTRY_LAST,
     TAKT_S,
 )
@@ -153,6 +170,7 @@ from .hausakku import Hausakku
 from .lastlernen import PROBE_ABSTAND_S, Lerner, schwelle
 from .lasttypen import (
     BETRIEBSARTEN,
+    HAUPT_REGLER,
     LASTTYPEN,
     REGLER_AUSWAHL,
     REGLER_SCHALTER,
@@ -163,7 +181,9 @@ from .lasttypen import (
 )
 from .logik import Ergebnis, Global, LastKonfig, LastWerte, Zustand, zuteilen
 from .rangliste import einsortieren, normalisieren
+from .prognose import grundverbrauch
 from .tagesbilanz import Tagesbilanz
+from .wetter import Wetter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -263,6 +283,16 @@ class Brain:
         self._abmelden: list[CALLBACK_TYPE] = []
         # Tagesbilanz: wird der Hausakku heute noch voll? (nur Anzeige)
         self.bilanz = Tagesbilanz(hass, self)
+        # Je Zyklus in W (None = Quelle fehlt): PV aller Anlagen,
+        # Hausverbrauch und Grundverbrauch (Hausverbrauch ohne Lasten)
+        self.pv_leistung: float | None = None
+        self.hausverbrauch: float | None = None
+        self.grundverbrauch: float | None = None
+        # Tagesmax aus der Wettervorhersage (None = Quelle leer)
+        wetter = self.quelle_id(CONF_WETTER)
+        self.wetter: Wetter | None = Wetter(hass, self, wetter) if wetter else None
+        # Eingänge des letzten Zyklus (Sensoren Überschuss, Bezug, Tagesmax)
+        self.global_stand: Global | None = None
         self.hausakku: Hausakku | None = (
             Hausakku(hass, self, self.hausakku_last) if self.hausakku_last else None)
         # Leistung lernen (LEISTUNG LERNEN): seit wann frei in Automatik,
@@ -325,6 +355,10 @@ class Brain:
         self.aktordaten = {last.subentry_id: dict(aktordaten[last.subentry_id])
                            for last in self.geraete if last.subentry_id in aktordaten}
         self.global_werte = dict(gespeichert.get("global", {}))
+        werte = self.global_werte.setdefault("regler", {})
+        for r in HAUPT_REGLER:
+            if r.schluessel not in werte:
+                werte[r.schluessel] = self._haupt_startwert(r)
         if self.hat_klima and "klima_betriebsart" not in self.global_werte:
             alt = self.hass.states.get(ALT_KLIMA_BETRIEBSART)
             self.global_werte["klima_betriebsart"] = (
@@ -354,6 +388,38 @@ class Brain:
         zustand = self.hass.states.get(entity_id)
         wert = zahl(zustand.state if zustand else None)
         return None if wert is None else int(round(wert))
+
+    def _haupt_startwert(self, r: Any) -> Any:
+        """Startwert eines globalen Reglers: der Helfer, auf den der
+        Hauptentry bisher verwies (Phase 1), sonst der Standard."""
+        eid = self.entry.data.get(r.alt_feld) or r.alt_entity
+        zustand = self.hass.states.get(eid) if eid else None
+        if zustand is not None:
+            if r.art == REGLER_SCHALTER:
+                if zustand.state in ("on", "off"):
+                    return zustand.state == "on"
+            else:
+                wert = zahl(zustand.state)
+                if wert is not None:
+                    return min(r.maximum, max(r.minimum, wert))
+        return r.standard
+
+    def haupt_regler(self, schluessel: str) -> Any:
+        return self.global_werte["regler"][schluessel]
+
+    @callback
+    def haupt_regler_setzen(self, schluessel: str, wert: Any) -> None:
+        self.global_werte["regler"][schluessel] = wert
+        self.speichern()
+        self._zyklus()
+
+    def quelle_id(self, schluessel: str) -> str | None:
+        """Entity einer Quelle des Hauptentry. Fehlt der Schlüssel (Entry
+        älter als die Quelle): Standard; "" = bewusst leer."""
+        d = self.entry.data
+        if schluessel in d:
+            return d[schluessel] or None
+        return {**QUELLEN_STANDARD, **OPTIONALE_QUELLEN}.get(schluessel) or None
 
     def _regler_startwert(self, last: Last, r: Any) -> Any:
         alt = last.daten.get(r.alt_feld) if r.alt_feld else None
@@ -429,9 +495,14 @@ class Brain:
         self._zyklus()
 
     def quelle_wert(self, schluessel: str) -> float | None:
-        """Aktueller Wert einer Quelle des Hauptentry (für Aktoren)."""
-        eid = self.entry.data.get(schluessel, QUELLEN_STANDARD[schluessel])
-        z = self.hass.states.get(eid)
+        """Aktueller Wert einer Quelle des Hauptentry (für Aktoren).
+        Überschuss, Bezug, Tagesmax: der selbst gerechnete Wert des letzten
+        Zyklus (mit Rückfall), nicht mehr der alte Helfer."""
+        g = self.global_stand
+        if g is not None and schluessel in (CONF_UEBERSCHUSS, CONF_BEZUG, CONF_TAGESMAX):
+            return getattr(g, schluessel)
+        eid = self.quelle_id(schluessel)
+        z = self.hass.states.get(eid) if eid else None
         return zahl(z.state if z else None)
 
     @callback
@@ -468,9 +539,9 @@ class Brain:
             self.hass, self._takt, timedelta(seconds=TAKT_S)))
         # Wie im Altsystem: zusätzlich bei Änderung der Messquellen und der
         # Steck-Sensoren rechnen, damit nichts bis zu 30 s wartet.
-        d = self.entry.data
-        quellen = [d.get(k, QUELLEN_STANDARD[k])
-                   for k in (CONF_UEBERSCHUSS, CONF_BEZUG, CONF_EINSPEISUNG)]
+        quellen = [eid for k in (CONF_UEBERSCHUSS, CONF_BEZUG, CONF_EINSPEISUNG,
+                                 CONF_AKKU_LEISTUNG, CONF_NETZ_BEZUG)
+                   if (eid := self.quelle_id(k))]
         steckt = [last.daten["steckt"] for last in self.lasten
                   if last.daten.get("steckt")]
         self._abmelden.append(async_track_state_change_event(
@@ -480,6 +551,8 @@ class Brain:
         self.bilanz.async_start()
         if self.hausakku is not None:
             self.hausakku.async_start()
+        if self.wetter is not None:
+            self.wetter.async_start()
         self._zyklus()
 
     @callback
@@ -500,6 +573,8 @@ class Brain:
         self.bilanz.async_stop()
         if self.hausakku is not None:
             self.hausakku.async_stop()
+        if self.wetter is not None:
+            self.wetter.async_stop()
 
     @callback
     def _takt(self, _jetzt: Any) -> None:
@@ -523,30 +598,22 @@ class Brain:
         return halte.lesen(zustand.state if zustand else None, jetzt)
 
     def _global(self, jetzt: float, fehlend: list[str]) -> Global:
-        d = self.entry.data
-
         def quelle(schluessel: str) -> Lesung:
-            return self._lies(d.get(schluessel, QUELLEN_STANDARD[schluessel]), jetzt)
+            return self._lies(self.quelle_id(schluessel), jetzt)
 
-        def regler(schluessel: str, umwandeln: Callable = zahl) -> Any:
-            lesung = self._lies(d.get(schluessel, REGLER_STANDARD[schluessel]),
-                                jetzt, umwandeln)
-            if lesung.wert is None:
-                # Fehlt ein Regler dauerhaft: Ersatzwert = Helferstand vom
-                # 04.12.2026 (const.REGLER_ERSATZ), und melden.
-                fehlend.append(f"Regler {schluessel}")
-                return REGLER_ERSATZ[schluessel]
-            return lesung.wert
+        def regler(schluessel: str) -> Any:
+            return self.haupt_regler(schluessel)
 
-        ue, soc, bezug = quelle(CONF_UEBERSCHUSS), quelle(CONF_SOC), quelle(CONF_BEZUG)
-        einsp, tmax = quelle(CONF_EINSPEISUNG), quelle(CONF_TAGESMAX)
+        soc, einsp = quelle(CONF_SOC), quelle(CONF_EINSPEISUNG)
+        ue, bezug = self._ueberschuss_bezug(einsp, quelle)
+        tmax = self._tagesmax(quelle)
         jetzt_lokal = dt_util.now()
         return Global(
             ueberschuss=ue.wert,
             soc=soc.wert,
             bezug=bezug.wert,
             einspeisung=einsp.wert,
-            tagesmax=tmax.wert,
+            tagesmax=tmax,
             ueberschuss_frisch=ue.wert is not None and not ue.ueberbrueckt,
             bezug_frisch=bezug.wert is not None and not bezug.ueberbrueckt,
             engage_delay=regler(CONF_ENGAGE_DELAY),
@@ -556,11 +623,40 @@ class Brain:
             ride_through=regler(CONF_RIDE_THROUGH),
             engage_confirm=regler(CONF_ENGAGE_CONFIRM),
             einspeise_minsoc_frei=regler(CONF_EINSPEISE_FREI),
-            greedy=bool(regler(CONF_GREEDY, schalter)),
+            greedy=bool(regler(CONF_GREEDY)),
             minsoc_dyn_frei=self.minsoc_dyn_frei,
             jetzt=jetzt,
             uhrzeit=jetzt_lokal.strftime("%H:%M"),
         )
+
+    def _ueberschuss_bezug(self, einsp: Lesung,
+                           quelle: Callable[[str], Lesung]) -> tuple[Lesung, Lesung]:
+        """Überschuss und Bezug aus Akku-Leistung (negativ = laden),
+        Einspeisung und Netzbezug am Zähler – wie die alten Helfer
+        sensor.pv_reserve_total und sensor.plenticore_bezug. Fehlt ein
+        Baustein (nach Karenz), gilt die alte Quelle als Rückfall.
+        Überbrückt ist das Ergebnis, sobald ein Baustein überbrückt ist."""
+        akku = quelle(CONF_AKKU_LEISTUNG)
+        netz = quelle(CONF_NETZ_BEZUG)
+        if akku.wert is not None and einsp.wert is not None:
+            ladung = max(-akku.wert, 0.0)
+            ue = Lesung(round((max(einsp.wert, 0.0) + ladung) * UEBERSCHUSS_FAKTOR, 1),
+                        akku.ueberbrueckt or einsp.ueberbrueckt, None)
+        else:
+            ue = quelle(CONF_UEBERSCHUSS)
+        if akku.wert is not None and netz.wert is not None:
+            entladung = max(akku.wert, 0.0)
+            bezug = Lesung(round(max(netz.wert, 0.0) + entladung, 1),
+                           akku.ueberbrueckt or netz.ueberbrueckt, None)
+        else:
+            bezug = quelle(CONF_BEZUG)
+        return ue, bezug
+
+    def _tagesmax(self, quelle: Callable[[str], Lesung]) -> float | None:
+        """Wettervorhersage, sonst die alte Quelle (Helfer der Automation)."""
+        if self.wetter is not None and self.wetter.wert is not None:
+            return self.wetter.wert
+        return quelle(CONF_TAGESMAX).wert
 
     def _last_werte(self, last: Last, jetzt: float, fehlend: list[str]) -> LastWerte:
         d = last.daten
@@ -626,7 +722,7 @@ class Brain:
             min_tagesmax=fest("min_tagesmax", zahl),
             steckt=lies("steckt", schalter).wert,
             lademerker=lademerker,
-            speicher_offset=lies("speicher_offset").wert,
+            speicher_offset=wert("speicher_offset", "speicher_offset"),
             reserve_w=reserve_w,
         )
 
@@ -684,12 +780,15 @@ class Brain:
         jetzt = time.monotonic()
         fehlend: list[str] = []
         g = self._global(jetzt, fehlend)
+        self.global_stand = g
         werte = {last.kennung: self._last_werte(last, jetzt, fehlend)
                  for last in self.lasten}
         ergebnis = zuteilen(self.konfigs, werte, g, self.zustand)
         fehlend = [f"Quelle {n}" for n in ergebnis.fehlend] + fehlend
 
         self.ergebnis = ergebnis
+        self.pv_leistung, self.hausverbrauch = self._pv_und_haus(g, jetzt)
+        self.grundverbrauch = self._grundverbrauch(werte)
         # Gelernte Proben gebündelt speichern (höchstens alle 10 min)
         if self._lern_offen and jetzt - self._lern_gespeichert >= 600:
             self._lern_offen = False
@@ -719,6 +818,43 @@ class Brain:
 
         for cb in list(self._listener):
             cb()
+
+    def pv_quellen(self) -> list[str]:
+        """Alle PV-Leistungssensoren: Dach (Wechselrichter) + Nebenanlagen."""
+        zusatz = self.entry.data.get(CONF_PV_ZUSATZ, PV_ZUSATZ_STANDARD) or []
+        if isinstance(zusatz, str):
+            zusatz = [zusatz]
+        dach = self.quelle_id(CONF_PV_IST)
+        return [e for e in (dach, *zusatz) if e]
+
+    def _pv_und_haus(self, g: Global, jetzt: float) -> tuple[float | None, float | None]:
+        """PV-Leistung aller Anlagen und Hausverbrauch in W.
+
+        PV: Summe, jede Quelle nie negativ (nachts zeigt der Wechselrichter
+        ein paar W Eigenverbrauch). Fehlt EINE Quelle (nach Karenz), ist die
+        Summe unbekannt – eine zu kleine Summe würde die Kalibrierung der
+        Prognose verfälschen, eine Lücke lernt sie einfach nicht.
+
+        Haus = PV + Netzbezug − Einspeisung + Akku-Leistung (negativ =
+        laden), wie das alte Template sensor.haus_eigenbedarf, aber mit den
+        Nebenanlagen. Fehlt ein Baustein: Rückfall-Sensor (Feld Hausverbrauch)."""
+        quellen = self.pv_quellen()
+        teile = [self._lies(eid, jetzt).wert for eid in quellen]
+        pv = (round(sum(max(t, 0.0) for t in teile), 1)
+              if quellen and all(t is not None for t in teile) else None)
+        netz = self._lies(self.quelle_id(CONF_NETZ_BEZUG), jetzt).wert
+        akku = self._lies(self.quelle_id(CONF_AKKU_LEISTUNG), jetzt).wert
+        if None not in (pv, netz, akku, g.einspeisung):
+            haus = round(max(pv + max(netz, 0.0) - max(g.einspeisung, 0.0) + akku, 0.0), 1)
+        else:
+            haus = self._lies(self.quelle_id(CONF_HAUSVERBRAUCH), jetzt).wert
+        return pv, haus
+
+    def _grundverbrauch(self, werte: dict[str, LastWerte]) -> float | None:
+        """Hausverbrauch minus alle Lasten mit Leistungssensor (prognose.py)."""
+        return grundverbrauch(self.hausverbrauch, [
+            (last.daten["leistung"], werte[last.kennung].leistung)
+            for last in self.lasten if last.daten.get("leistung")])
 
     @callback
     def _fehlend_melden(self, fehlend: list[str]) -> None:

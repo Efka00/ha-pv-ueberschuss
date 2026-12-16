@@ -159,3 +159,20 @@ class DynamischerMinsoc(unittest.TestCase):
         self.assertFalse(frei)
         self.assertLessEqual(geladen, 6.0 - reserve / 2 + 2.5)
         self.assertGreaterEqual(spielraum, 0.0 - 2.5)
+
+
+class Grundverbrauch(unittest.TestCase):
+    """Hausverbrauch minus ALLE Lasten (seit 0.4.0, entschieden 16.12.2026)."""
+
+    def test_alle_lasten_heraus(self):
+        lasten = [("sensor.klima", 400.0), ("sensor.pumpe", 180.0), ("sensor.goe", 3000.0)]
+        self.assertEqual(P.grundverbrauch(4000.0, lasten), 420.0)
+
+    def test_geteilter_sensor_einmal(self):
+        lasten = [("sensor.shelly", 500.0), ("sensor.shelly", 500.0)]
+        self.assertEqual(P.grundverbrauch(1200.0, lasten), 700.0)
+
+    def test_nie_negativ_und_fehlwerte(self):
+        self.assertEqual(P.grundverbrauch(300.0, [("a", 500.0)]), 0.0)
+        self.assertEqual(P.grundverbrauch(300.0, [("a", None)]), 300.0)
+        self.assertIsNone(P.grundverbrauch(None, [("a", 100.0)]))

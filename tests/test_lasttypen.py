@@ -208,8 +208,31 @@ class Wallbox(unittest.TestCase):
                     "winter_boden": 50, "plan_frei": 35, "plan_frueh": 50,
                     "plan_spaet_min": 40, "plan_spaet_max": 55, "plan_srb_min": 60,
                     "plan_srb_max": 70, "plan_srb_we": 40, "pv_wenig": 8, "pv_viel": 25,
-                    "pv_nachmittag": 20, "kwh_pro_prozent": 0.854}
+                    "pv_nachmittag": 20, "kwh_pro_prozent": 0.854,
+                    # seit 0.9.0 Regler statt Helfer (Stand Helfer 15.12.2026)
+                    "speicher_offset": 3000}
         self.assertEqual(werte, erwartet)
+
+
+class HauptRegler(unittest.TestCase):
+    """Globale Regler des Brains (seit 0.9.0 Entities statt Helfer)."""
+
+    def test_standard_wie_helferstand(self):
+        werte = {r.schluessel: r.standard for r in T.HAUPT_REGLER}
+        self.assertEqual(werte, {
+            "engage_delay": 120, "disengage_delay": 90, "engage_confirm": 60,
+            "ride_through_abwurf": 60, "ev_headroom": 11000, "ev_laedt_ab": 300,
+            "einspeise_minsoc_frei": 300, "greedy_verdraengung": True})
+
+    def test_startwert_aus_dem_alten_helfer(self):
+        for r in T.HAUPT_REGLER:
+            self.assertEqual(r.alt_feld, r.schluessel)          # Schlüssel im Hauptentry
+            self.assertTrue(r.alt_entity.split(".")[1].startswith("brain_"))
+
+    def test_entity_ids(self):
+        self.assertEqual(T.HAUPT_IDS["engage_delay"], "number.brain_engage_delay")
+        self.assertEqual(T.HAUPT_IDS["greedy_verdraengung"],
+                         "switch.brain_greedy_verdraengung")
 
     def test_planwerte_wie_ladeplan(self):
         # Eine Quelle für Standards: Regler und ladeplan.Einstellungen gleich

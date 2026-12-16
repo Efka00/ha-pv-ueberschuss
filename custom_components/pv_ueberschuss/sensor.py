@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.10.0
+Version 0.11.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -29,6 +29,11 @@ Changelog:
                        Hauptgerät: Budget und Reserve des dynamischen MinSOC.
     0.10.0 2026-12-15  Hausakku: Ziel-SOC, Herleitung, Ladestart, Status,
                        letzte Nacht (kWh, Start-SOC, Ziel), letzte Vollladung.
+    0.11.0 2026-12-16  Grundverbrauch (W, selbst gerechnet) am Brain, SOC zum
+                       Fensterbeginn (Prognose) am Hausakku. Überschuss, Bezug
+                       und Tagesmax-Prognose (selbst gerechnet bzw. aus der
+                       Wettervorhersage) am Brain. PV-Leistung gesamt und
+                       Hausverbrauch (selbst gerechnet).
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -60,6 +65,7 @@ from homeassistant.const import (
     UnitOfElectricCurrent,
     UnitOfEnergy,
     UnitOfPower,
+    UnitOfTemperature,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
@@ -479,6 +485,13 @@ def _kwh(wert: float | None) -> float | None:
     return None if wert is None else round(wert, 2)
 
 
+def _eingang(b: Brain, feld: str) -> float | None:
+    """Eingang der Zuteilung aus dem letzten Zyklus (Brain.global_stand)."""
+    g = b.global_stand
+    wert = getattr(g, feld) if g is not None else None
+    return None if wert is None else round(wert, 1)
+
+
 # (Schlüssel, Wert aus Brain, Einheit, Geräteklasse, Kategorie, Icon)
 BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
     ("spielraum_heute", lambda b: _kwh(b.bilanz.ergebnis and b.bilanz.ergebnis.spielraum),
@@ -509,6 +522,25 @@ BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
      "d", None, EntityCategory.DIAGNOSTIC, "mdi:calendar-check"),
     # Dynamischer MinSOC (prognose.py): was Lasten heute noch unter MinSOC
     # nehmen dürfen, und der Sicherheitsabstand dafür
+    # Grundverbrauch (seit 0.11.0): Hausverbrauch ohne die Lasten,
+    # daraus lernt das Verbrauchsprofil
+    ("grundverbrauch", lambda b: (None if (w := b.bilanz.grundverbrauch_w()) is None
+                                  else round(w)),
+     UnitOfPower.WATT, SensorDeviceClass.POWER, None, "mdi:home-lightning-bolt-outline"),
+    # PV aller Anlagen und Hausverbrauch, selbst gerechnet (seit 0.11.0)
+    ("pv_leistung", lambda b: None if b.pv_leistung is None else round(b.pv_leistung),
+     UnitOfPower.WATT, SensorDeviceClass.POWER, None, "mdi:solar-power"),
+    ("hausverbrauch", lambda b: None if b.hausverbrauch is None else round(b.hausverbrauch),
+     UnitOfPower.WATT, SensorDeviceClass.POWER, None, "mdi:home-lightning-bolt"),
+    # Eingänge der Zuteilung, selbst gerechnet (seit 0.11.0, ersetzen die
+    # Helfer sensor.pv_reserve_total, sensor.plenticore_bezug und
+    # input_number.wetter_tagesmax_heute_prognose)
+    ("ueberschuss", lambda b: _eingang(b, "ueberschuss"),
+     UnitOfPower.WATT, SensorDeviceClass.POWER, None, "mdi:solar-power-variant"),
+    ("bezug", lambda b: _eingang(b, "bezug"),
+     UnitOfPower.WATT, SensorDeviceClass.POWER, None, "mdi:transmission-tower-import"),
+    ("tagesmax", lambda b: _eingang(b, "tagesmax"),
+     UnitOfTemperature.CELSIUS, SensorDeviceClass.TEMPERATURE, None, "mdi:thermometer-high"),
     ("minsoc_budget", lambda b: _kwh(b.bilanz.budget),
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:battery-plus-variant"),
     ("minsoc_reserve", lambda b: _kwh(b.bilanz.reserve),
@@ -530,6 +562,9 @@ class BilanzSensor(BrainEntity, SensorEntity):
         self._attr_icon = icon
         if klasse == SensorDeviceClass.ENUM:
             self._attr_options = list(VERFAHREN)
+        if klasse in (SensorDeviceClass.POWER, SensorDeviceClass.TEMPERATURE):
+            # Für Statistik und einen Integral-Helfer (kWh)
+            self._attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
     def native_value(self) -> Any:
@@ -590,6 +625,8 @@ HAUSAKKU: tuple[tuple[str, Any, Any, Any, str], ...] = (
      None, None, "mdi:calculator-variant-outline"),
     ("ladestart", lambda b: b.hausakku.start if b.hausakku else None,
      None, SensorDeviceClass.TIMESTAMP, "mdi:clock-start"),
+    ("soc_prognose", lambda b: b.hausakku.soc_prognose if b.hausakku else None,
+     PERCENTAGE, None, "mdi:battery-clock-outline"),
     ("ladestatus", lambda b: b.hausakku.status if b.hausakku else None,
      None, None, "mdi:information-outline"),
     ("nacht_kwh", lambda b: _nacht(b, "kwh"),

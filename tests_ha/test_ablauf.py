@@ -18,8 +18,7 @@ POOL = {"freigabe": "input_boolean.freigabe_poolpumpe",
         "ein": "input_number.at_poolpumpe_poweron", "aus": "input_number.at_poolpumpe_poweroff",
         "minsoc": "input_number.at_poolpumpe_minsoc", "leistung": "sensor.pump_power",
         "nominal_w": 200}
-WALLBOX_MIT_LEISTUNG = {**WALLBOX, "leistung": "sensor.go_echarger_208116_nrg_12",
-                        "speicher_offset": "input_number.byd_speicherentladung_ev"}
+WALLBOX_MIT_LEISTUNG = {**WALLBOX, "leistung": "sensor.go_echarger_208116_nrg_12"}
 
 ZUSTAENDE = {
     # Quellen
@@ -152,17 +151,24 @@ async def test_fehlender_eingang_nach_karenz_gemeldet(hass, uhr):
     assert ir.async_get(hass).async_get_issue(DOMAIN, "eingaenge_fehlen") is None
 
 
-async def test_regler_fehlt_ersatzwert(hass, uhr):
-    """Ein fehlender Regler-Helfer nimmt den Helferstand vom 04.12.2026."""
+async def test_regler_helfer_geloescht_aendert_nichts(hass, uhr):
+    """Seit 0.15.0 sind die globalen Regler Entities: Der alte Helfer gab
+    nur den Startwert. Wird er gelöscht, bleibt der Wert, nichts fehlt."""
     await _aufbauen(hass)
+    assert float(hass.states.get("number.brain_engage_delay").state) == 0   # aus dem Helfer
     hass.states.async_remove(REGLER_STANDARD["engage_delay"])
-    # Karenz zählt ab dem ersten Zyklus, der den Ausfall sieht
     uhr.t += 10
     await _zyklus(hass)
     uhr.t += 61
     await _zyklus(hass)
     diag = hass.states.get("binary_sensor.brain_eingaenge_fehlen")
-    assert "Regler engage_delay" in diag.attributes["fehlend"]
+    assert not any(f.startswith("Regler") for f in diag.attributes["fehlend"])
+    assert float(hass.states.get("number.brain_engage_delay").state) == 0
+    # Verstellen über die Entity
+    await hass.services.async_call("number", "set_value", {
+        "entity_id": "number.brain_engage_delay", "value": 300}, blocking=True)
+    assert hass.config_entries.async_entries(DOMAIN)[0].runtime_data.haupt_regler(
+        "engage_delay") == 300
 
 
 ISSUE = "eingaenge_fehlen"

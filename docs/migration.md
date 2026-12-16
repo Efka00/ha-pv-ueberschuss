@@ -528,3 +528,83 @@ ist, lädt die Integration nicht (Lade-Status „Alte Automation aktiv“).
    (`sensor.brain_hausakku_nacht_kwh`, `_nacht_start_soc`, `_nacht_ziel_soc`).
 3. Nach der ersten Nacht prüfen; Helfer und Automationen erst dann löschen.
 
+## Nachtrag 0.15.0: Ladestart tagsüber, keine Helfer mehr
+
+**Ladestart:** War bisher leer („unbekannt“), solange der Akku über der
+unteren Bandgrenze lag – also fast den ganzen Tag. Jetzt sagt die
+Integration den SOC zum Fensterbeginn (00:05) voraus: gelernter Verbrauch
+und PV Stunde für Stunde, nie unter den Min-SOC, nie über 100 %. Neuer
+Sensor `sensor.brain_hausakku_soc_prognose` („SOC zum Fensterbeginn“).
+Daraus die Startzeit. Läuft oder lief das Laden in diesem Fenster, steht
+dort die echte Startzeit (sie wanderte vorher mit dem steigenden SOC).
+Leer = kein Laden nötig; der Lade-Status sagt dann „Kein Laden nötig
+(Prognose … % ≥ … %)“. Nur Anzeige: Ob geladen wird, entscheidet im
+Fenster weiter der echte SOC.
+
+**PV-Ist aller Anlagen:** Bisher zählte als Ist nur das Dach
+(`sensor.sw_sum_of_all_pv_inputs`), die Prognose enthielt aber Carport und
+Spielhaus. Der gelernte Faktor (0,44) konnte so nie stimmen. Neues Feld
+„PV-Erzeugung Nebenanlagen“ (Standard `sensor.au_cp_solarmodul_power`,
+`sensor.au_gt_steckdose_power`), wird zum Dach addiert; jede Anlage nie
+negativ. Fehlt eine Anlage, lernt die Stunde nicht. Neuer Sensor
+`sensor.brain_pv_leistung`.
+
+**PV-Lernstand neu:** Beim ersten Start von 0.15.0 wird das Lernarchiv
+einmal verworfen und ab dem 15.12.2026 (Umbau von Messung und Solcast)
+neu aus dem Recorder gefüllt. Bis 3 Tage beisammen sind, gilt die rohe
+Prognose („roh“), danach lernt der Faktor neu. Das Verbrauchsprofil
+bleibt.
+
+**Hausverbrauch:** rechnet die Integration selbst: PV aller Anlagen +
+Netzbezug − Einspeisung + Akku-Leistung (`sensor.brain_hausverbrauch`).
+`sensor.haus_eigenbedarf` kannte nur das Dach und ist nur noch Rückfall.
+
+**Grundverbrauch:** Hausverbrauch minus IMMER alle Lasten
+mit Leistungssensor ab – Auto, Pool-WP, Klimas, Pool-Pumpe, Entfeuchter –,
+auch wenn sie von Hand laufen. Die großen Lasten würden das Profil sonst
+verzerren. Neu gegenüber dem Helfer: Pool-Pumpe und Entfeuchter fallen
+ebenfalls heraus. Neuer Sensor `sensor.brain_grundverbrauch` (W). Das
+Verbrauchsprofil lernt ab dem Update daraus und gleicht sich über die
+nächsten Wochen an.
+
+**Überschuss und Bezug:** Neue Quelle „Akku-Leistung“ (Standard
+`sensor.plenticore_battery_power`, negativ = laden). Daraus wie bisher in
+den Helfern:
+* Überschuss = (Einspeisung + Akku-Ladung) × 0,9 – war `sensor.pv_reserve_total`
+* Bezug = Netzbezug am Zähler + Akku-Entladung – war `sensor.plenticore_bezug`
+Neue Sensoren `sensor.brain_ueberschuss`, `sensor.brain_bezug`. Die alten
+Felder „Überschuss“ und „Bezug“ sind nur noch Rückfall (optional, leerbar).
+
+**Tagesmax-Prognose:** Neue Quelle „Wettervorhersage“ (Standard
+`weather.forecast_home`). Die Integration fragt alle 30 min, um 00:03 und
+nach dem Start `weather.get_forecasts` ab – wie bisher die Automation
+„Wetter: Tagesmax-Prognose in Helfer schreiben“. Neuer Sensor
+`sensor.brain_tagesmax`. Das alte Feld „Tagesmax“ ist nur noch Rückfall.
+
+**Globale Regler:** Engage-Delay, Disengage-Delay, Engage-Bestätigung,
+Ride-through Abwurf, EV-Headroom, EV lädt ab, Einspeisung MinSOC frei
+(`number.brain_*`) und Greedy-Verdrängung (`switch.brain_greedy_verdraengung`)
+sind Entities am Gerät „PV-Brain“ (Kategorie Konfiguration). Startwert
+einmal aus den Helfern; danach hängt nichts mehr an ihnen. Kein
+Formularfeld mehr.
+
+**Speicherentladung fürs Auto:** `number.brain_wallbox_speicher_offset`
+statt `input_number.byd_speicherentladung_ev` (Startwert aus dem Helfer).
+
+**Umstieg:**
+1. Update, Neustart. Startwerte werden beim ersten Start übernommen.
+2. Prüfen: neue Regler-Entities zeigen die Helferwerte, `sensor.brain_ueberschuss`
+   ≈ `sensor.pv_reserve_total`, `sensor.brain_bezug` ≈ `sensor.plenticore_bezug`,
+   `sensor.brain_tagesmax` = Helfer.
+3. Dashboards auf die neuen Entities umstellen.
+4. Zahnrad → Anlage: Rückfall-Felder Überschuss, Bezug, Tagesmax und
+   „Grundverbrauch (alt)“ leeren.
+5. Dann löschbar (vorher prüfen, ob noch etwas anderes sie nutzt):
+   die 8 `brain_*`-Helfer, `input_number.byd_speicherentladung_ev`,
+   `input_number.wetter_tagesmax_heute_prognose` + Automation,
+   `sensor.hausleistung_basis` + Integral „Hausenergie Basis“,
+   `sensor.pv_reserve_total`, `sensor.pv_reserve_total_netto`,
+   `sensor.plenticore_bezug`. NICHT ohne Prüfung: `sensor.haus_eigenbedarf`
+   (für den Brain nur Rückfall, kennt aber nur das Dach – andere Nutzer
+   prüfen), `sensor.batterie_ladeleistung/_entladeleistung` – die nutzen
+   auch Kosten-Automationen und das Energie-Dashboard.

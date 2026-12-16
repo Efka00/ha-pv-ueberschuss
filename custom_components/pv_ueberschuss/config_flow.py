@@ -1,6 +1,6 @@
 """Config Flow: Hauptentry und Menü (Anlage, Lasten) wie bei der Bewässerung.
 
-Version 0.8.0
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -26,6 +26,11 @@ Changelog:
     0.8.0  2026-12-15  Menüpunkt "Hausakku": legt das Gerät Hausakku an bzw.
                        bearbeitet es. Er steht nicht unter "Last hinzufügen"
                        und nicht in den Listen der Lasten (keine Zuteilung).
+    0.9.0  2026-12-16  Anlage: neue Quellen Akku-Leistung, Wettervorhersage,
+                       Hausverbrauch. Überschuss, Bezug und Tagesmax nur noch
+                       Rückfall (optional, leerbar). Die globalen Regler sind
+                       kein Formularfeld mehr (eigene Entities am Brain).
+                       PV-Nebenanlagen (mehrere Sensoren) zum PV-Ist.
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Menü: welche Quelle, welche Last mit
@@ -73,9 +78,13 @@ from .const import (
     CONF_AKKU_KAPAZITAET,
     CONF_NETZ_LIMIT,
     NETZ_LIMIT_STANDARD,
+    CONF_WETTER,
+    CONF_PV_IST,
+    CONF_PV_ZUSATZ,
     OPTIONALE_QUELLEN,
+    PV_ZUSATZ_STANDARD,
+    QUELLEN_RUECKFALL,
     QUELLEN_STANDARD,
-    REGLER_STANDARD,
     SUBENTRY_LAST,
 )
 from .lasttypen import (
@@ -105,15 +114,28 @@ _QUELLEN_DOMAINS = ("sensor", "input_number", "number")
 def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
     felder: dict[Any, Any] = {}
     for schluessel, standard in QUELLEN_STANDARD.items():
-        felder[vol.Required(schluessel, default=werte.get(schluessel, standard))] = (
-            selector.EntitySelector(
-                selector.EntitySelectorConfig(domain=list(_QUELLEN_DOMAINS))))
+        auswahl = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=list(_QUELLEN_DOMAINS)))
+        if schluessel in QUELLEN_RUECKFALL:
+            # Seit 0.15.0 nur Rückfall (Integration rechnet selbst): leerbar,
+            # damit die alten Template-Helfer gelöscht werden können
+            felder[vol.Optional(schluessel, description={
+                "suggested_value": werte.get(schluessel, standard) or None})] = auswahl
+        else:
+            felder[vol.Required(schluessel, default=werte.get(schluessel, standard))] = auswahl
     # Optional: leer = nicht genutzt. Vorschlag statt default, sonst ließe
     # sich ein Feld nicht leeren (HA setzte den default wieder ein).
     for schluessel, standard in OPTIONALE_QUELLEN.items():
         felder[vol.Optional(schluessel, description={
             "suggested_value": werte.get(schluessel, standard) or None})] = (
-            selector.EntitySelector(selector.EntitySelectorConfig(domain=["sensor"])))
+            selector.EntitySelector(selector.EntitySelectorConfig(
+                domain=["weather"] if schluessel == CONF_WETTER else ["sensor"])))
+        if schluessel == CONF_PV_IST:
+            # Nebenanlagen (Carport, Spielhaus): mehrere, direkt nach dem Dach
+            felder[vol.Optional(CONF_PV_ZUSATZ, description={
+                "suggested_value": werte.get(CONF_PV_ZUSATZ, PV_ZUSATZ_STANDARD) or None})] = (
+                selector.EntitySelector(selector.EntitySelectorConfig(
+                    domain=["sensor"], multiple=True)))
     felder[vol.Required(CONF_AKKU_KAPAZITAET, default=werte.get(
         CONF_AKKU_KAPAZITAET, AKKU_KAPAZITAET_STANDARD))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=200, step=0.1, unit_of_measurement="kWh",
@@ -122,19 +144,16 @@ def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
         CONF_NETZ_LIMIT, NETZ_LIMIT_STANDARD))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=100000, step=100, unit_of_measurement="W",
                                       mode=selector.NumberSelectorMode.BOX))
-    for schluessel, standard in REGLER_STANDARD.items():
-        domain = standard.split(".", 1)[0]
-        felder[vol.Required(schluessel, default=werte.get(schluessel, standard))] = (
-            selector.EntitySelector(selector.EntitySelectorConfig(
-                domain=[domain, "switch"] if domain == "input_boolean"
-                else [domain, "number"])))
+    # Die globalen Regler sind seit 0.15.0 eigene Entities am Brain
+    # (lasttypen.HAUPT_REGLER) – kein Formularfeld mehr.
     return vol.Schema(felder)
 
 
 def _mit_prognose(eingabe: dict[str, Any]) -> dict[str, Any]:
     """Geleerte optionale Felder als "" speichern: Ein FEHLENDER Schlüssel
     heißt "Entry älter als diese Quelle" und bekommt den Standard (const.py)."""
-    return {**{k: "" for k in OPTIONALE_QUELLEN}, **eingabe}
+    return {**{k: "" for k in (*OPTIONALE_QUELLEN, *QUELLEN_RUECKFALL)},
+            CONF_PV_ZUSATZ: [], **eingabe}
 
 
 class PVUeberschussConfigFlow(ConfigFlow, domain=DOMAIN):

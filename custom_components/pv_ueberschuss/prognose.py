@@ -1,6 +1,6 @@
 """Tagesbilanz: Wird der Hausakku heute noch voll? – rein, ohne HA.
 
-Version 0.3.0
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung (Idee aus Akkudoktor-EOS, entschieden
@@ -14,6 +14,9 @@ Changelog:
     0.3.0  2026-12-14  Dynamischer MinSOC: reserve() und minsoc_frei() (siehe
                        DYNAMISCHER MINSOC). Die Bilanz wirkt jetzt auf die
                        Zuteilung.
+    0.4.0  2026-12-16  grundverbrauch(): Hausverbrauch minus alle Lasten des
+                       Brains (ersetzt den Template-Helfer
+                       sensor.hausleistung_basis).
 
 DIE FRAGE
     Ein fester MinSOC (Wallbox 70 %, Entfeuchter 80 %) ist ein Ersatz für
@@ -246,3 +249,28 @@ def minsoc_frei(spielraum: float | None, reserve_kwh: float, war_frei: bool) -> 
         return False
     return spielraum >= (reserve_kwh / 2 if war_frei else reserve_kwh)
 
+
+# ---- Grundverbrauch (seit 0.4.0) ---------------------------------------------------
+#
+# Alle Lasten des Brains fallen IMMER heraus, egal ob auf Überschuss oder
+# von Hand (entschieden 16.12.2026): Auto, Pool-WP und Klimas sind so groß,
+# dass sie das gelernte Profil verzerren würden – einmal von Hand geheizt,
+# und die Nachladung rechnete wochenlang mit zu viel Verbrauch. Das Profil
+# ist der Verbrauch des Hauses OHNE die steuerbaren Lasten.
+# Vorher (Template-Helfer): Auto, Pool-WP und Klimas abgezogen, Pool-Pumpe
+# und Entfeuchter nicht – jetzt einheitlich alle.
+
+def grundverbrauch(haus_w: float | None,
+                   lasten: list[tuple[str, float | None]]) -> float | None:
+    """Hausverbrauch minus die Lasten ``(sensor, leistung_w)``.
+
+    Teilen sich Lasten einen Sensor (Klima Ankleide und Bad an einem
+    Shelly), zählt er einmal. Fehlt die Leistung einer Last, zählt sie 0.
+    Nie unter 0 (Messzeitpunkte der Sensoren laufen leicht auseinander)."""
+    if haus_w is None:
+        return None
+    abzug: dict[str, float] = {}
+    for sensor, leistung in lasten:
+        if leistung is not None:
+            abzug[sensor] = max(leistung, 0.0)
+    return max(haus_w - sum(abzug.values()), 0.0)
