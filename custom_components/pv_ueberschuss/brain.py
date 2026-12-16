@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.11.0
+Version 0.11.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -53,6 +53,9 @@ Changelog:
                        statt Helfer; Startwert einmal aus dem Helfer.
                        PV-Leistung = Dach + Nebenanlagen (self.pv_leistung),
                        Hausverbrauch selbst gerechnet (self.hausverbrauch).
+    0.11.1 2026-12-16  Tagesmax über Neustarts: gemerkter Wetterwert aus dem
+                       Speicher (global_werte["wetter"]); bis zur ersten
+                       Abfrage kein "Quelle tagesmax" fehlt (Wetter.wartet).
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -359,6 +362,9 @@ class Brain:
         for r in HAUPT_REGLER:
             if r.schluessel not in werte:
                 werte[r.schluessel] = self._haupt_startwert(r)
+        # Tagesmax vom letzten Lauf (wetter.py, ÜBER NEUSTARTS)
+        if self.wetter is not None:
+            self.wetter.wiederherstellen(self.global_werte.get("wetter"))
         if self.hat_klima and "klima_betriebsart" not in self.global_werte:
             alt = self.hass.states.get(ALT_KLIMA_BETRIEBSART)
             self.global_werte["klima_betriebsart"] = (
@@ -784,7 +790,12 @@ class Brain:
         werte = {last.kennung: self._last_werte(last, jetzt, fehlend)
                  for last in self.lasten}
         ergebnis = zuteilen(self.konfigs, werte, g, self.zustand)
-        fehlend = [f"Quelle {n}" for n in ergebnis.fehlend] + fehlend
+        quellen_fehlend = ergebnis.fehlend
+        if self.wetter is not None and self.wetter.wartet:
+            # Erste Wetterabfrage steht noch aus: noch kein fehlender
+            # Eingang (wetter.py, ÜBER NEUSTARTS)
+            quellen_fehlend = [n for n in quellen_fehlend if n != "tagesmax"]
+        fehlend = [f"Quelle {n}" for n in quellen_fehlend] + fehlend
 
         self.ergebnis = ergebnis
         self.pv_leistung, self.hausverbrauch = self._pv_und_haus(g, jetzt)

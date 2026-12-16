@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.8.0
+Version 0.8.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -30,6 +30,12 @@ Changelog:
                        Solar Forecast für Dach, Carport, Spielhaus. Die Felder
                        "zusätzlich" (prognose2_*) entfallen; alte Einträge
                        werden beim Lesen übernommen (prognose_ids).
+    0.8.1  2026-12-16  Standard "PV-Erzeugung Dach" ist der DC-Eingang des
+                       Wechselrichters (sensor.plenticore_sum_power_of_all_
+                       pv_dc_inputs). Der bisherige Standard sw_sum_of_all_
+                       pv_inputs ("PV – Ertrag Gesamt") enthält Carport und
+                       Spielhaus schon – mit den Nebenanlagen zählten sie
+                       doppelt.
 """
 
 from __future__ import annotations
@@ -150,7 +156,10 @@ CONF_PV_IST = "pv_ist"
 BILANZ_QUELLEN: dict[str, str] = {
     CONF_HAUSVERBRAUCH: "",                  # Rückfall, kein Standard (0.7.1)
     CONF_VERBRAUCH: "",                      # Rückfall, kein Standard (0.7.1)
-    CONF_PV_IST: "sensor.sw_sum_of_all_pv_inputs",
+    # NUR das Dach: Die Nebenanlagen kommen über CONF_PV_ZUSATZ dazu. Nicht
+    # sensor.sw_sum_of_all_pv_inputs – der enthält sie schon (bis 1.0.1 der
+    # Standard, Carport und Spielhaus zählten doppelt).
+    CONF_PV_IST: "sensor.plenticore_sum_power_of_all_pv_dc_inputs",
 }
 # Liste (mehrere Entities); fehlt der Schlüssel -> Standard, [] -> keine
 CONF_PV_ZUSATZ = "pv_ist_zusatz"

@@ -1,6 +1,6 @@
 """Tagesbilanz in Home Assistant: messen, lernen, kalibrieren.
 
-Version 0.9.0
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung. Rechnet in prognose.py (rein,
@@ -47,6 +47,12 @@ Changelog:
                        (prognose.voll_seit/voll_stand).
                        Stand der Korrektur und des Prognosefehlers in Worten
                        (pvlernen.stand_korrektur/stand_fehler).
+    0.10.0 2026-12-16  Lernstand hängt auch an den PV-Ist-Quellen (Dach +
+                       Nebenanlagen), gemerkt unter "lern_quellen" statt
+                       "prognose_quellen". Anlass: Bis 1.0.1 zählten
+                       Carport und Spielhaus im Ist doppelt; nach dem
+                       Umstellen des Feldes baut das Archiv sich mit dem
+                       richtigen Sensor neu aus dem Recorder auf.
 
 TAKT (jede Minute)
     * Grundverbrauch (W) und PV-Ist (W) werden zur Energie der laufenden
@@ -68,12 +74,16 @@ STARTWERTE (einmalig, aus dem Recorder)
     seine Stundenwerte vom Recorder aus: mit Solcast lernt die Integration
     nur live. Fehlt der Recorder oder liefert er nichts, ebenso.
 
-LERNSTAND JE QUELLE (seit 0.7.0)
-    Das Archiv gehört zu genau den Prognose-Sensoren, mit denen es gefüllt
-    wurde (gemerkt unter "prognose_quellen"). Ändern sie sich (Zahnrad ->
-    Anlage einstellen), passt der gelernte Faktor nicht mehr – Open-Meteo
-    lag z. B. ganz anders daneben als Solcast. Dann wird das Archiv einmal
-    verworfen und neu aus dem Recorder gefüllt. Das Verbrauchsprofil bleibt.
+LERNSTAND JE QUELLE (seit 0.7.0, PV-Ist seit 0.10.0)
+    Das Archiv gehört zu genau den Prognose-Sensoren UND den PV-Ist-
+    Sensoren (Dach + Nebenanlagen), mit denen es gefüllt wurde (gemerkt
+    unter "lern_quellen"). Ändert sich eins davon (Zahnrad -> Anlage
+    einstellen), passt der gelernte Faktor nicht mehr – Open-Meteo lag
+    z. B. ganz anders daneben als Solcast, und ein Ist mit doppelt
+    gezählten Nebenanlagen (bis 1.0.1) machte die Korrektur zu
+    optimistisch. Dann wird das Archiv einmal verworfen und neu aus dem
+    Recorder gefüllt – mit den neuen Sensoren, also auch für die Tage
+    davor richtig. Das Verbrauchsprofil bleibt.
 
 PROGNOSE-TREFFER (seit 0.7.0)
     Basis ist die Prognose zum Tagesbeginn (erste volle Stunde bis
@@ -208,14 +218,17 @@ class Tagesbilanz:
         # v2 lief mit leerem Archiv (detailedHourly fehlt im Recorder) -> nachholen
         for alt in ("tag", "kalibrierung", "startwerte", "startwerte_v2"):
             self._daten.pop(alt, None)
-        # Lernstand je Prognose-Quelle (siehe Kopf). Ersetzt die Marke
-        # lernstand_v4 (0.15.0, Umbau PV-Ist): Der erste Start von 1.0.0
-        # findet keine gemerkten Quellen und fängt deshalb auch einmal neu an.
-        quellen = sorted(set(self.prognose_ids(0)) | set(self.prognose_ids(1)))
-        if self._daten.get("prognose_quellen") != quellen:
-            for alt in ("archiv", "startwerte_v3", "startwerte_v5", "lernstand_v4", "treffer"):
+        # Lernstand je Prognose- und PV-Ist-Quelle (siehe Kopf). Ersetzt
+        # "prognose_quellen" (1.0.0) und die Marke lernstand_v4 (0.15.0):
+        # Der erste Start von 1.0.2 findet keine "lern_quellen" und fängt
+        # deshalb einmal neu an – gewollt, das Ist bis dahin war zu hoch.
+        quellen = {"prognose": sorted(set(self.prognose_ids(0)) | set(self.prognose_ids(1))),
+                   "ist": sorted(self.brain.pv_quellen())}
+        if self._daten.get("lern_quellen") != quellen:
+            for alt in ("archiv", "startwerte_v3", "startwerte_v5", "lernstand_v4",
+                        "treffer", "prognose_quellen"):
                 self._daten.pop(alt, None)
-            self._daten["prognose_quellen"] = quellen
+            self._daten["lern_quellen"] = quellen
         self._abmelden.append(async_track_time_interval(self.hass, self._takt, TAKT))
         if not self._daten.get("startwerte_v5"):
             self._abmelden.append(async_call_later(

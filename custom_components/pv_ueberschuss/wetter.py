@@ -1,11 +1,15 @@
 """Tagesmax-Prognose direkt aus der Wettervorhersage.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-16  Ersatz der Automation "Wetter: Tagesmax-Prognose in
                        Helfer schreiben" und des Helfers
                        input_number.wetter_tagesmax_heute_prognose.
+    0.2.0  2026-12-16  Letzten Wert im Speicher des Brains halten (daten(),
+                       wiederherstellen()) und ``wartet`` bis zur ersten
+                       Abfrage. Vorher stand nach jedem Neustart rund 10 s
+                       "Eingänge fehlen: Quelle tagesmax".
 
 WARUM SO
     Die Vorhersage steht seit HA 2024 nicht mehr als Attribut am Wetter-
@@ -21,6 +25,18 @@ WELCHER WERT
     Abfrage, höchstens GUELTIG (26 h) – wie vorher der Helfer, der stehen
     blieb. Sonst wäre um Mitternacht bis zur Abfrage um 00:03 kurz "kein
     Wert" und die Integration meldete einen fehlenden Eingang.
+
+ÜBER NEUSTARTS (seit 0.2.0)
+    Der letzte gute Wert liegt im Speicher des Brains (global_werte
+    ["wetter"], mit Entity und Zeit) und gilt nach einem Neustart weiter,
+    solange er jünger als GUELTIG ist und vom selben Wetter-Entity stammt.
+    WARUM: Die erste Abfrage kommt erst ERSTE_ABFRAGE_S nach dem Start, und
+    beim HA-Start ist das Wetter-Entity oft noch gar nicht da. Ohne
+    gemerkten Wert fehlte Tagesmax so lange – bei einem Neustart kurz, bei
+    spät startendem Wetter bis zur nächsten Abfrage (30 min).
+    Gibt es keinen gemerkten Wert (Erstinstallation), meldet der Brain
+    Tagesmax erst nach der ersten Abfrage als fehlend (``wartet``) – vorher
+    weiß er schlicht noch nichts.
 
 FEHLT DER WERT
     None. Der Brain fällt dann auf die alte Quelle "Tagesmax" zurück, falls
@@ -80,6 +96,8 @@ class Wetter:
         self.entity_id = entity_id
         self._wert: float | None = None
         self._zeit: datetime | None = None
+        # Erste Abfrage noch nicht gelaufen (siehe ÜBER NEUSTARTS)
+        self._abgefragt = False
         self._abmelden: list[CALLBACK_TYPE] = []
 
     @property
@@ -87,6 +105,31 @@ class Wetter:
         if self._zeit is None or dt_util.utcnow() - self._zeit > GUELTIG:
             return None
         return self._wert
+
+    @property
+    def wartet(self) -> bool:
+        """Noch nie abgefragt und kein gemerkter Wert: Ein fehlender
+        Tagesmax ist dann (noch) kein fehlender Eingang."""
+        return not self._abgefragt and self.wert is None
+
+    def daten(self) -> dict[str, Any] | None:
+        """Für den Speicher des Brains (global_werte["wetter"])."""
+        if self._zeit is None:
+            return None
+        return {"entity_id": self.entity_id, "wert": self._wert,
+                "zeit": self._zeit.isoformat()}
+
+    def wiederherstellen(self, daten: Any) -> None:
+        """Gemerkten Wert übernehmen – nur vom selben Wetter-Entity (wurde
+        die Quelle im Zahnrad gewechselt, gilt der alte Wert nicht)."""
+        if not isinstance(daten, dict) or daten.get("entity_id") != self.entity_id:
+            return
+        wert = zahl(daten.get("wert"))
+        zeit = daten.get("zeit")
+        zeit = dt_util.parse_datetime(zeit) if isinstance(zeit, str) else None
+        if wert is None or wert <= PLAUSIBEL_AB or zeit is None:
+            return
+        self._wert, self._zeit = wert, zeit
 
     @callback
     def async_start(self) -> None:
@@ -101,6 +144,14 @@ class Wetter:
             self._abmelden.pop()()
 
     async def _abfragen(self, _jetzt: Any = None) -> None:
+        try:
+            await self._abfragen_einmal()
+        finally:
+            # Auch ein Fehlschlag zählt: Danach ist ein fehlender Wert ein
+            # echter fehlender Eingang.
+            self._abgefragt = True
+
+    async def _abfragen_einmal(self) -> None:
         if self.hass.states.get(self.entity_id) is None:
             _LOGGER.debug("Wetter: %s fehlt", self.entity_id)
             return
@@ -119,4 +170,6 @@ class Wetter:
         if wert is None:
             return
         self._wert, self._zeit = wert, dt_util.utcnow()
+        self.brain.global_werte["wetter"] = self.daten()
+        self.brain.speichern()
         self.brain.anstossen()

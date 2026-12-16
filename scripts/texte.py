@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.15.0
+Version 0.15.1
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -32,6 +32,9 @@ Changelog:
                        "zusätzlich" entfallen. Sensoren PV-Prognose heute,
                        Verbleibende Energie, Prognose-Treffer gestern/Schnitt.
     0.15.0 2026-12-16  Sensoren PV-Prognose Tag 3 bis 7.
+    0.15.1 2026-12-16  PV-Erzeugung Dach: Beispiel ist der DC-Eingang, mit
+                       Warnung vor einer Summe, die die Nebenanlagen schon
+                       enthält.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -73,7 +76,7 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
    "Fertiger Sensor für den Hausverbrauch OHNE die Lasten des Brains. Gilt nur, wenn die Integration den Grundverbrauch nicht selbst rechnen kann. Beim ersten Start liest sie aus seinem Verlauf außerdem das Verbrauchsprofil vor. Leer = kein Rückfall.",
    "Consumption without the brain's loads. Only used if the integration cannot calculate it itself; its history seeds the consumption profile on first start."),
  "pv_ist": ("PV-Erzeugung Dach", "PV production roof",
-   "Leistung der Module am Wechselrichter in W (z. B. sensor.sw_sum_of_all_pv_inputs). Zusammen mit den Nebenanlagen der Ertrag, gegen den die Prognose kalibriert wird – muss dieselben Anlagen umfassen wie die Prognose.",
+   "Leistung der Module am Wechselrichter in W, NUR das Dach (Kostal: sensor.plenticore_sum_power_of_all_pv_dc_inputs). Keine Summe, die Carport oder Spielhaus schon enthält – die kommen unter Nebenanlagen dazu, sonst zählen sie doppelt. Zusammen mit den Nebenanlagen der Ertrag, gegen den die Prognose kalibriert wird – muss dieselben Anlagen umfassen wie die Prognose. Ändert sich das Feld, lernt die PV-Korrektur einmal neu aus dem Recorder.",
    "Power of the modules at the inverter in W."),
  "pv_ist_zusatz": ("PV-Erzeugung Nebenanlagen", "PV production other systems",
    "Weitere PV-Anlagen mit eigenem Wechselrichter, in W (z. B. Carport sensor.au_cp_solarmodul_power, Spielhaus sensor.au_gt_steckdose_power). Werden zum Dach addiert. Leer = nur das Dach.",

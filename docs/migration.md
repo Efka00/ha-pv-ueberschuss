@@ -710,3 +710,48 @@ verteilte deren Tagessumme mit der Dach-Form. Jetzt:
 2. Uhr-Karte: `entity_day3` … `entity_day7` auf die neuen Sensoren;
    Statistik-Balken auf `sensor.brain_pv_prognose_heute`.
 3. Danach kann Solcast deaktiviert werden (auf Zuruf).
+
+## 1.0.2: PV-Ist ohne Doppelzählung, Tagesmax über Neustarts
+
+### Fehler: Carport und Spielhaus zählten im PV-Ist doppelt
+
+Die Vorbelegung von „PV-Erzeugung Dach“ war `sensor.sw_sum_of_all_pv_inputs`
+(„PV – Ertrag Gesamt“). Der enthält Carport und Spielhaus schon; unter
+„Nebenanlagen“ kamen sie ein zweites Mal dazu. Am 16.12. um 11:00 Uhr: Dach
+629 W, Summe 791 W, Brain-PV-Leistung 952 W. Folgen:
+
+* Die PV-Lernschicht lernte gegen ein zu hohes Ist – die Korrektur wäre zu
+  optimistisch geworden.
+* Hausverbrauch und Grundverbrauch waren tagsüber um die Nebenanlagen zu hoch
+  und gingen so ins Verbrauchsprofil (Nachtladeziel).
+
+Richtig ist der DC-Eingang des Wechselrichters,
+`sensor.plenticore_sum_power_of_all_pv_dc_inputs`. Das ist jetzt die
+Vorbelegung; der Formulartext warnt vor einer Summe mit den Nebenanlagen.
+
+Der Lernstand hängt jetzt auch an den PV-Ist-Sensoren (Speicher:
+„lern_quellen“ statt „prognose_quellen“). Wird das Feld umgestellt – und beim
+ersten Start von 1.0.2 –, wird das Archiv verworfen und aus dem Recorder neu
+gefüllt, mit den neuen Sensoren. Die Tage seit `PV_NEUSTART` (15.12.) bleiben
+so erhalten, nur richtig. Das Verbrauchsprofil bleibt; die zu hohen
+Tagesstunden vom 16.12. wachsen heraus.
+
+### Tagesmax über Neustarts
+
+* Der letzte Tagesmax aus der Wettervorhersage liegt jetzt im Speicher des
+  Brains und gilt nach einem Neustart sofort weiter (höchstens 26 h, nur vom
+  selben Wetter-Entity). Vorher fehlte er bis zur ersten Abfrage – nach dem
+  Neuladen rund 10 s, beim HA-Start bis das Wetter-Entity da ist.
+* Gibt es noch keinen gemerkten Wert (Erstinstallation), meldet der Brain
+  Tagesmax erst nach der ersten Abfrage als fehlend.
+* Damit kann das Feld „Tagesmax-Prognose (Rückfall)“ leer bleiben; der Helfer
+  `input_number.wetter_tagesmax_heute_prognose` und seine Automation werden
+  nicht mehr gebraucht.
+
+### Umstieg
+
+1. Zahnrad → Anlage einstellen → „PV-Erzeugung Dach“ auf
+   `sensor.plenticore_sum_power_of_all_pv_dc_inputs` (geht auch vor dem
+   Update; das Update baut das Archiv dann ohnehin neu).
+2. Update, Neustart. Im Log steht „Tagesbilanz: Startwerte aus …“ mit den
+   neu gelernten Faktoren.

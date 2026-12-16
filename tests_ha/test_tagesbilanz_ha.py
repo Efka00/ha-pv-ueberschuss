@@ -17,7 +17,8 @@ from altquellen import QUELLEN
 import test_wallbox_ha
 from test_wallbox_ha import GOE, _einrichten, uhr  # noqa: F401
 
-VERBRAUCH, PV_IST = "sensor.hausleistung_basis", "sensor.sw_sum_of_all_pv_inputs"
+# PV_IST = Standard "PV-Erzeugung Dach" seit 1.0.2 (nur Dach, DC-Eingang)
+VERBRAUCH, PV_IST = "sensor.hausleistung_basis", "sensor.plenticore_sum_power_of_all_pv_dc_inputs"
 CARPORT, SPIELHAUS = "sensor.au_cp_solarmodul_power", "sensor.au_gt_steckdose_power"
 HAUS = "sensor.haus_eigenbedarf"
 # Open-Meteo Solar Forecast je Anlage (Standard seit 1.0.0)
@@ -174,15 +175,17 @@ async def test_pv_ist_fehlt_eine_anlage_keine_summe(hass, uhr, berlin, monkeypat
 
 
 async def test_lernstand_haengt_an_den_prognose_quellen(hass, uhr, berlin, monkeypatch):
-    """Erster Start von 1.0.0: Quellen gemerkt, Archiv (Solcast) verworfen;
-    danach nur Startwerte ab PV_NEUSTART."""
+    """Erster Start: Quellen gemerkt, Archiv verworfen; danach nur
+    Startwerte ab PV_NEUSTART."""
     from custom_components.pv_ueberschuss import tagesbilanz as tb
     monkeypatch.setattr(tb, "PV_NEUSTART", "2026-12-08")
     berlin.move_to("2026-12-10T12:00:00+01:00")
     entry = await _einrichten(hass, GOE)
     bilanz = entry.runtime_data.bilanz
-    assert DACH_HEUTE in bilanz._daten["prognose_quellen"]
-    assert "sensor.pv_dach_energy_production_tomorrow" in bilanz._daten["prognose_quellen"]
+    quellen = bilanz._daten["lern_quellen"]
+    assert DACH_HEUTE in quellen["prognose"]
+    assert "sensor.pv_dach_energy_production_tomorrow" in quellen["prognose"]
+    assert quellen["ist"] == sorted([PV_IST, CARPORT, SPIELHAUS])
     assert "startwerte_v5" not in bilanz._daten               # Recorder neu laden
     pv_ist = [(_zeit(hass, f"2026-12-0{t}T10:00:00+01:00"), 0.3) for t in range(1, 10)]
 
@@ -191,6 +194,59 @@ async def test_lernstand_haengt_an_den_prognose_quellen(hass, uhr, berlin, monke
     monkeypatch.setattr(bilanz, "_verlauf_laden", verlauf)
     await bilanz._startwerte()
     assert sorted(bilanz.archiv.ist) == ["2026-12-08T10:00:00", "2026-12-09T10:00:00"]
+
+
+async def test_neues_pv_ist_baut_das_archiv_neu(hass, uhr, berlin, monkeypatch):
+    """1.0.2: Wird "PV-Erzeugung Dach" umgestellt (bis 1.0.1 zählte eine
+    Summe die Nebenanlagen doppelt), wird das Archiv verworfen und aus dem
+    Recorder neu gefüllt. Der Verbrauch (Profil) bleibt. Ebenso wirft der
+    erste Start mit 1.0.2 einen Lernstand von 1.0.1 ("prognose_quellen")
+    einmal weg."""
+    from custom_components.pv_ueberschuss import tagesbilanz as tb
+    monkeypatch.setattr(tb, "PV_NEUSTART", "2026-12-08")
+    berlin.move_to("2026-12-10T12:00:00+01:00")
+    entry = await _einrichten(hass, GOE)
+    brain = entry.runtime_data
+    bilanz = brain.bilanz
+    a = bilanz.archiv
+    a.ist_merken(_zeit(hass, "2026-12-09T10:00:00+01:00"), 0.9)
+    bilanz._archiv_merken(a)
+    bilanz._daten["startwerte_v5"] = True
+    bilanz._profil_merken(pg.profil_aus_verlauf(
+        [(_zeit(hass, "2026-12-09T10:00:00+01:00"), 0.5)]))
+    profil = bilanz._daten["profil"]
+    assert profil
+    await brain.async_sichern()
+
+    # Gleiche Quellen: Neuladen behält das Archiv
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.bilanz.archiv.ist == {"2026-12-09T10:00:00": 0.9}
+
+    # Dach umgestellt: Archiv weg, Startwerte neu, Profil bleibt
+    neu = "sensor.anderes_dach"
+    hass.states.async_set(neu, "0")
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "pv_ist": neu})
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    bilanz = entry.runtime_data.bilanz
+    assert bilanz.archiv.ist == {}
+    assert "startwerte_v5" not in bilanz._daten
+    assert bilanz._daten["lern_quellen"]["ist"] == sorted([neu, CARPORT, SPIELHAUS])
+    assert bilanz._daten["profil"] == profil
+
+    # Lernstand von 1.0.1 (nur "prognose_quellen"): einmal neu
+    bilanz._daten.pop("lern_quellen")
+    bilanz._daten["prognose_quellen"] = ["x"]
+    a = bilanz.archiv
+    a.ist_merken(_zeit(hass, "2026-12-09T10:00:00+01:00"), 0.9)
+    bilanz._archiv_merken(a)
+    await entry.runtime_data.async_sichern()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    bilanz = entry.runtime_data.bilanz
+    assert bilanz.archiv.ist == {}
+    assert "prognose_quellen" not in bilanz._daten
 
 
 async def test_startwerte_bauen_das_archiv(hass, uhr, berlin, monkeypatch):

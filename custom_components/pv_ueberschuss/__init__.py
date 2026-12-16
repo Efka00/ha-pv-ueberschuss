@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 1.0.1
+Version 1.0.2
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -82,6 +82,18 @@ Changelog:
                        zu schreiben, Attribut "stand" sagt in Worten, warum
                        keine Uhrzeit dasteht. Dasselbe Attribut an PV-
                        Korrektur nächste Stunde und PV-Prognosefehler.
+    1.0.2  2026-12-16  Tagesmax über Neustarts (wetter.py, brain.py): der
+                       letzte Wert aus der Wettervorhersage bleibt im
+                       Speicher; bis zur ersten Abfrage meldet der Brain
+                       Tagesmax nicht als fehlenden Eingang. Vorher stand
+                       nach jedem Neuladen ~10 s "Eingänge fehlen".
+                       PV-Erzeugung Dach: Standard und Formulartext auf den
+                       DC-Eingang (const.py) – die bisherige Vorbelegung
+                       "PV – Ertrag Gesamt" enthielt Carport und Spielhaus
+                       schon, sie zählten doppelt. Der Lernstand hängt jetzt
+                       auch am PV-Ist (tagesbilanz.py) und baut sich beim
+                       Umstellen und beim ersten Start einmal neu aus dem
+                       Recorder auf.
 """
 
 from __future__ import annotations
