@@ -6,12 +6,13 @@ Lokal:  pip install pytest-homeassistant-custom-component && pytest
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
-from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
+from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD
+from altquellen import QUELLEN
 from custom_components.pv_ueberschuss.lasttypen import LASTTYPEN, verschachteln
 
 # Formular des Hauptentry: nur Quellen. Die globalen Regler sind seit 0.15.0
 # Entities (Startwert aus den Helfern), kein Formularfeld mehr.
-HAUPT = dict(QUELLEN_STANDARD)
+HAUPT = dict(QUELLEN)
 WALLBOX = {"frc": "select.go_echarger_208116_frc", "psm": "select.go_echarger_208116_psm",
   "amp": "number.go_echarger_208116_amp", "acs": "switch.go_echarger_208116_acs",
   "auto_status": "sensor.go_echarger_208116_car", "soc_auto": "sensor.ev1_soc_effektiv",
@@ -125,3 +126,27 @@ async def test_menue_anlage_und_loeschen(hass):
     assert r["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.data["soc"] == "sensor.anderer_soc"
+
+
+async def test_neue_anlage_ohne_rueckfall_vorbelegung(hass):
+    """0.15.1: Eine neue Anlage schlägt für die Rückfall-Quellen nichts vor –
+    die alten Helfer dahinter gibt es nicht mehr. Nur "Absenden" ergibt
+    leere Rückfälle, und "Eingänge fehlen" nennt keine gelöschten Helfer."""
+    rueckfall = ("ueberschuss", "bezug", "tagesmax", "hausverbrauch", "verbrauch")
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    vorschlag = {str(k): (k.description or {}).get("suggested_value")
+                 for k in r["data_schema"].schema}
+    for schluessel in rueckfall:
+        assert vorschlag[schluessel] is None, schluessel
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] == FlowResultType.CREATE_ENTRY, r
+    await hass.async_block_till_done()
+    entry = r["result"]
+    brain = entry.runtime_data
+    for schluessel in rueckfall:
+        assert entry.data[schluessel] == ""
+        assert brain.quelle_id(schluessel) is None
+    # Älterer Entry ohne die Schlüssel: auch dann kein alter Helfer
+    hass.config_entries.async_update_entry(
+        entry, data={k: v for k, v in entry.data.items() if k not in rueckfall})
+    assert all(brain.quelle_id(s) is None for s in rueckfall)

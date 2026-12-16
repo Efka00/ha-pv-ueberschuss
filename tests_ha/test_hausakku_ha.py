@@ -13,15 +13,16 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
+from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD
+from altquellen import QUELLEN
 from custom_components.pv_ueberschuss.lasttypen import LASTTYPEN, verschachteln
 
 import test_wallbox_ha
 from test_flow import _haupt, _menue
 from test_wallbox_ha import GOE, STATUS, SOC as EV_SOC, uhr  # noqa: F401
 
-HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
-AKKU_SOC = QUELLEN_STANDARD["soc"]
+HAUPT = {**QUELLEN, **REGLER_STANDARD}
+AKKU_SOC = QUELLEN["soc"]
 MODUS = "sensor.kostal_batteriemodus"
 SPERRE = "number.plenticore_battery_min_home_consumption"
 ZAEHLER = "sensor.plenticore_battery_charge_from_grid_day"
@@ -215,7 +216,7 @@ async def test_entladesperre_ueber_den_hausakku(hass, berlin, uhr):  # noqa: F81
     entry, _ = await _einrichten(hass, mit_wallbox=True)
     hass.states.async_set(EV_SOC, "15")
     uhr.t += 30
-    hass.states.async_set(QUELLEN_STANDARD["ueberschuss"], "3000", force_update=True)
+    hass.states.async_set(QUELLEN["ueberschuss"], "3000", force_update=True)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.brain_wallbox_lademerker").state == "MinSOC"
     assert hass.states.get(SPERRE).state == "15000"

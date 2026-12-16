@@ -608,3 +608,23 @@ statt `input_number.byd_speicherentladung_ev` (Startwert aus dem Helfer).
    (für den Brain nur Rückfall, kennt aber nur das Dach – andere Nutzer
    prüfen), `sensor.batterie_ladeleistung/_entladeleistung` – die nutzen
    auch Kosten-Automationen und das Energie-Dashboard.
+
+## Nachtrag 0.15.1: Rückfall-Quellen ohne Vorbelegung
+
+Das Formular einer NEUEN Anlage schlug für Überschuss, Bezug, Tagesmax,
+Hausverbrauch und „Grundverbrauch (alt)“ noch die alten Helfer vor
+(`sensor.pv_reserve_total`, `sensor.plenticore_bezug`,
+`input_number.wetter_tagesmax_heute_prognose`, `sensor.haus_eigenbedarf`,
+`sensor.hausleistung_basis`). Die sind gelöscht; wer nur „Absenden“ klickte,
+bekam sofort „Eingänge fehlen“. Jetzt stehen diese Felder leer, und auch ein
+alter Entry ohne die Schlüssel greift nicht mehr auf sie zurück.
+
+Für die laufende Anlage ändert sich nichts: Die Felder sind seit dem
+16.12. ohnehin geleert. Kein Schritt nötig außer Update und Neustart.
+
+Geprüft mit einem nackten Home Assistant (keine Kostal-, Solcast-, Shelly-
+oder Wetter-Entities, kein Recorder), je Gerätetyp eine Last, 26 h Laufzeit:
+keine Fehler im Log, Integration bleibt geladen, „Eingänge fehlen“ und die
+Reparatur-Meldungen nennen, was fehlt. Weiter vorbelegt (und auf fremden
+Systemen anzupassen) bleiben SOC, Einspeisung, Akku-Leistung, Netzbezug,
+Wetter, Prognosen und PV-Ist – das sind die Kostal/KSEM/Solcast/Shelly-IDs dieser Anlage.

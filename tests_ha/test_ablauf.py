@@ -9,7 +9,8 @@ import pytest
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.pv_ueberschuss import brain as brain_modul
-from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
+from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD
+from altquellen import QUELLEN
 
 from test_flow import HAUPT, WALLBOX, _haupt, _last
 
@@ -22,9 +23,9 @@ WALLBOX_MIT_LEISTUNG = {**WALLBOX, "leistung": "sensor.go_echarger_208116_nrg_12
 
 ZUSTAENDE = {
     # Quellen
-    QUELLEN_STANDARD["ueberschuss"]: "3000", QUELLEN_STANDARD["soc"]: "90",
-    QUELLEN_STANDARD["bezug"]: "0", QUELLEN_STANDARD["einspeisung"]: "0",
-    QUELLEN_STANDARD["tagesmax"]: "28",
+    QUELLEN["ueberschuss"]: "3000", QUELLEN["soc"]: "90",
+    QUELLEN["bezug"]: "0", QUELLEN["einspeisung"]: "0",
+    QUELLEN["tagesmax"]: "28",
     # Regler (Bestätigung/Delays 0, damit ein Zyklus reicht)
     REGLER_STANDARD["engage_delay"]: "0", REGLER_STANDARD["disengage_delay"]: "0",
     REGLER_STANDARD["ev_headroom"]: "11000", REGLER_STANDARD["ev_laedt_ab"]: "300",
@@ -77,7 +78,7 @@ async def _aufbauen(hass):
     return entry
 
 
-async def _zyklus(hass, eid=QUELLEN_STANDARD["ueberschuss"], wert=None):
+async def _zyklus(hass, eid=QUELLEN["ueberschuss"], wert=None):
     """Zyklus auslösen über eine Zustandsänderung einer Quelle."""
     alt = hass.states.get(eid).state
     hass.states.async_set(eid, wert if wert is not None else alt, force_update=True)

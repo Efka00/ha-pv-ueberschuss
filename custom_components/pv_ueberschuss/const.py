@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.7.0
+Version 0.7.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -21,6 +21,10 @@ Changelog:
                        Regler sind eigene Entities (Helfer nur noch Startwert).
                        PV-Ist mit Nebenanlagen (CONF_PV_ZUSATZ), Hausverbrauch
                        selbst gerechnet, PV_NEUSTART für den Lernstand.
+    0.7.1  2026-12-16  Rückfall-Quellen ohne Vorbelegung: Überschuss, Bezug,
+                       Tagesmax, Hausverbrauch und Grundverbrauch (alt) stehen
+                       im Formular einer neuen Anlage leer. Die alten Helfer
+                       dahinter sind gelöscht.
 """
 
 from __future__ import annotations
@@ -37,6 +41,15 @@ CONF_TYP = "typ"
 # ---- Hauptentry: Quellen --------------------------------------------------
 #
 # Standardwerte = die Entities, die pv_allocator.py v2.0 hart verdrahtet hat.
+# Sie dienen zweimal: als Vorschlag im Formular einer NEUEN Anlage und als
+# Wert, wenn einem älteren Entry der Schlüssel fehlt.
+#
+# Seit 0.7.1 haben die Rückfall-Quellen KEINEN Standard mehr (""). WARUM:
+# Die Helfer dahinter (sensor.pv_reserve_total, sensor.plenticore_bezug,
+# input_number.wetter_tagesmax_heute_prognose, sensor.haus_eigenbedarf,
+# sensor.hausleistung_basis) sind gelöscht bzw. werden es; die Integration
+# rechnet die Werte selbst. Ein Vorschlag auf eine nicht vorhandene Entity
+# brachte bei einer Neuinstallation nur "Eingänge fehlen".
 
 # Seit 0.7.0 rechnet die Integration Überschuss, Bezug und Tagesmax selbst
 # (siehe unten). Diese drei Quellen sind nur noch der RÜCKFALL, falls die
@@ -49,11 +62,11 @@ CONF_EINSPEISUNG = "einspeisung"     # echte Netzeinspeisung (MinSOC-Bypass)
 CONF_TAGESMAX = "tagesmax"           # Tagesmax-PROGNOSE heute (°C)
 
 QUELLEN_STANDARD: dict[str, str] = {
-    CONF_UEBERSCHUSS: "sensor.pv_reserve_total",
+    CONF_UEBERSCHUSS: "",                    # Rückfall, kein Standard (0.7.1)
     CONF_SOC: "sensor.plenticore_battery_soc",
-    CONF_BEZUG: "sensor.plenticore_bezug",
+    CONF_BEZUG: "",                          # Rückfall, kein Standard (0.7.1)
     CONF_EINSPEISUNG: "sensor.ksem_active_power_to_grid",
-    CONF_TAGESMAX: "input_number.wetter_tagesmax_heute_prognose",
+    CONF_TAGESMAX: "",                       # Rückfall, kein Standard (0.7.1)
 }
 
 # ---- Hauptentry: PV-Prognose (seit 0.4.0) ----------------------------------
@@ -103,8 +116,8 @@ CONF_HAUSVERBRAUCH = "hausverbrauch"
 CONF_VERBRAUCH = "verbrauch"
 CONF_PV_IST = "pv_ist"
 BILANZ_QUELLEN: dict[str, str] = {
-    CONF_HAUSVERBRAUCH: "sensor.haus_eigenbedarf",
-    CONF_VERBRAUCH: "sensor.hausleistung_basis",
+    CONF_HAUSVERBRAUCH: "",                  # Rückfall, kein Standard (0.7.1)
+    CONF_VERBRAUCH: "",                      # Rückfall, kein Standard (0.7.1)
     CONF_PV_IST: "sensor.sw_sum_of_all_pv_inputs",
 }
 # Liste (mehrere Entities); fehlt der Schlüssel -> Standard, [] -> keine

@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 0.15.0
+Version 0.15.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -61,6 +61,11 @@ Changelog:
                        Wallbox sind eigene Entities. PV-Ist = Dach + Neben-
                        anlagen, Hausverbrauch selbst gerechnet, PV-Lernstand
                        einmal neu ab dem Umbau am 15.12.2026.
+    0.15.1 2026-12-16  Neue Anlage ohne Vorbelegung der Rückfall-Quellen
+                       (Überschuss, Bezug, Tagesmax, Hausverbrauch,
+                       Grundverbrauch alt): Die Helfer dahinter gibt es nicht
+                       mehr, auf einem fremden System erst recht nicht. Nur
+                       const.py, Formulartexte und Tests.
 """
 
 from __future__ import annotations

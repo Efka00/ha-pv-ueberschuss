@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 0.15.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 0.15.1:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -29,6 +29,9 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > und Bezug rechnet sie aus den Geräte-Sensoren, die Tagesmax-Prognose holt sie
 > aus der Wettervorhersage, die globalen Regler sind eigene Entities. PV-Ist
 > umfasst jetzt alle Anlagen (Dach, Carport, Spielhaus) wie die Prognose.
+> Seit 0.15.1 schlägt das Formular einer neuen Anlage für die Rückfall-Quellen
+> nichts mehr vor; auf einem frischen System startet die Integration sauber
+> (Hauptschalter aus, „Eingänge fehlen“ nennt, was noch einzutragen ist).
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau

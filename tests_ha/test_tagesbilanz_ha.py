@@ -12,7 +12,7 @@ import pytest
 
 from custom_components.pv_ueberschuss import prognose as pg
 from custom_components.pv_ueberschuss import pvlernen as pl
-from custom_components.pv_ueberschuss.const import QUELLEN_STANDARD
+from altquellen import QUELLEN
 
 import test_wallbox_ha
 from test_wallbox_ha import GOE, _einrichten, uhr  # noqa: F401
@@ -90,7 +90,7 @@ async def test_spielraum_sensoren(hass, uhr, berlin, monkeypatch):
     berlin.move_to("2026-12-10T12:00:00+01:00")
     detail = [{"period_start": f"2026-12-10T{h}:00:00+01:00", "pv_estimate": k}
               for h, k in ((12, 4.0), (13, 4.0), (14, 2.0))]
-    monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, QUELLEN_STANDARD["soc"], "50")
+    monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, QUELLEN["soc"], "50")
     entry = await _einrichten(hass, GOE)
     hass.states.async_set(SOLCAST, "10.0", {"detailedHourly": detail})
     hass.states.async_set("sensor.energy_production_today", "0")
@@ -201,7 +201,7 @@ async def test_startwerte_bauen_das_archiv(hass, uhr, berlin, monkeypatch):
 
 async def test_korrektur_wirkt_auf_den_spielraum(hass, uhr, berlin, monkeypatch):
     berlin.move_to("2026-12-10T12:00:00+01:00")
-    monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, QUELLEN_STANDARD["soc"], "50")
+    monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, QUELLEN["soc"], "50")
     entry = await _einrichten(hass, GOE)
     hass.states.async_set(SOLCAST, "10.0", {"detailedHourly": DETAIL})
     hass.states.async_set("sensor.energy_production_today", "0")

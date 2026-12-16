@@ -15,11 +15,12 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.pv_ueberschuss import brain as brain_modul
-from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
+from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD
+from altquellen import QUELLEN
 
 from test_ablauf import Uhr
 
-HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
+HAUPT = {**QUELLEN, **REGLER_STANDARD}
 SCHALTER = "switch.gosund_s13"
 
 # Subentry so, wie er nach Phase 1 in HA steht (alte Helfer-IDs, kein Schalter)
@@ -41,9 +42,9 @@ ENT_NEU = {"kennung": "luftentfeuchter", "typ": "entfeuchter", "schalter": SCHAL
            "min_laufzeit": 5, "min_pause": 5, "reset_zeit": "00:06:00", "nominal_w": 300}
 
 ZUSTAENDE = {
-    QUELLEN_STANDARD["ueberschuss"]: "0", QUELLEN_STANDARD["soc"]: "90",
-    QUELLEN_STANDARD["bezug"]: "0", QUELLEN_STANDARD["einspeisung"]: "0",
-    QUELLEN_STANDARD["tagesmax"]: "28",
+    QUELLEN["ueberschuss"]: "0", QUELLEN["soc"]: "90",
+    QUELLEN["bezug"]: "0", QUELLEN["einspeisung"]: "0",
+    QUELLEN["tagesmax"]: "28",
     REGLER_STANDARD["engage_delay"]: "0", REGLER_STANDARD["disengage_delay"]: "0",
     REGLER_STANDARD["ev_headroom"]: "11000", REGLER_STANDARD["ev_laedt_ab"]: "300",
     REGLER_STANDARD["ride_through_abwurf"]: "0", REGLER_STANDARD["engage_confirm"]: "0",
@@ -99,7 +100,7 @@ async def _einrichten(hass, *subs):
 
 
 async def _zyklus(hass, wert=None):
-    eid = QUELLEN_STANDARD["ueberschuss"]
+    eid = QUELLEN["ueberschuss"]
     hass.states.async_set(eid, wert if wert is not None else hass.states.get(eid).state,
                           force_update=True)
     await hass.async_block_till_done()
@@ -343,7 +344,7 @@ async def test_dynamischer_minsoc_oeffnet_gate(hass, uhr):
     """Akku 50 % < MinSOC 80 %: gesperrt – außer die Tagesbilanz sagt, der
     Akku wird bis PV-Ende trotzdem voll."""
     entry = await _entfeuchter(hass, uhr)
-    hass.states.async_set(QUELLEN_STANDARD["soc"], "50")
+    hass.states.async_set(QUELLEN["soc"], "50")
     uhr.t += 30
     await _zyklus(hass, "1000")
     assert hass.states.get(SCHALTER).state == "off"
@@ -357,7 +358,7 @@ async def test_dynamischer_minsoc_oeffnet_gate(hass, uhr):
 
 async def test_dynamischer_minsoc_hauptschalter(hass, uhr):
     entry = await _entfeuchter(hass, uhr)
-    hass.states.async_set(QUELLEN_STANDARD["soc"], "50")
+    hass.states.async_set(QUELLEN["soc"], "50")
     assert hass.states.get("switch.brain_minsoc_dynamisch").state == "on"   # Standard
     entry.runtime_data.global_setzen("minsoc_dynamisch", False)
     entry.runtime_data.bilanz.minsoc_frei = True

@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.13.0
+Version 0.13.1
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -26,6 +26,8 @@ Changelog:
                        Akku-Leistung, Wettervorhersage; Überschuss/Bezug/Tagesmax
                        als Rückfall; globale Regler als Entities statt Formularfeld.
                        PV-Nebenanlagen, PV-Leistung gesamt, Hausverbrauch.
+    0.13.1 2026-12-16  Hausverbrauch/Grundverbrauch (alt): keine gelöschten
+                       Helfer mehr als Beispiel, Wirkung richtig beschrieben.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -61,11 +63,11 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
    "Wetter-Entity mit Tagesvorhersage (z. B. weather.forecast_home). Daraus die Höchsttemperatur heute für die Klima-Sperre (alle 30 min abgefragt). Leer = Rückfall-Quelle Tagesmax.",
    "Weather entity with daily forecast, for today's max temperature."),
  "hausverbrauch": ("Hausverbrauch gesamt (Rückfall)", "Total house consumption (fallback)",
-   "Den Hausverbrauch rechnet die Integration selbst: PV aller Anlagen + Netzbezug − Einspeisung + Akku-Leistung. Dieser Sensor (z. B. sensor.haus_eigenbedarf) gilt nur, wenn ein Baustein fehlt. Davon zieht sie alle Lasten mit Leistungssensor ab = Grundverbrauch, daraus lernt sie, wie viel das Haus zu welcher Stunde braucht. Leer = kein Rückfall.",
+   "Den Hausverbrauch rechnet die Integration selbst: PV aller Anlagen + Netzbezug − Einspeisung + Akku-Leistung. Ein Sensor hier (z. B. Hausverbrauch des Wechselrichters) gilt nur, wenn ein Baustein fehlt. Davon zieht sie alle Lasten mit Leistungssensor ab = Grundverbrauch, daraus lernt sie, wie viel das Haus zu welcher Stunde braucht. Leer = kein Rückfall.",
    "Only used if the own calculation (PV + grid import − export + battery) has no value."),
  "verbrauch": ("Grundverbrauch (alt)", "Base consumption (legacy)",
-   "Nur wenn Hausverbrauch leer ist: fertiger Sensor für den Hausverbrauch OHNE die Lasten des Brains (z. B. sensor.hausleistung_basis). Leer und Hausverbrauch leer = keine Tagesbilanz.",
-   "Only used if total house consumption is empty: consumption without the brain's loads."),
+   "Fertiger Sensor für den Hausverbrauch OHNE die Lasten des Brains. Gilt nur, wenn die Integration den Grundverbrauch nicht selbst rechnen kann. Beim ersten Start liest sie aus seinem Verlauf außerdem das Verbrauchsprofil vor. Leer = kein Rückfall.",
+   "Consumption without the brain's loads. Only used if the integration cannot calculate it itself; its history seeds the consumption profile on first start."),
  "pv_ist": ("PV-Erzeugung Dach", "PV production roof",
    "Leistung der Module am Wechselrichter in W (z. B. sensor.sw_sum_of_all_pv_inputs). Zusammen mit den Nebenanlagen der Ertrag, gegen den die Prognose kalibriert wird – muss dieselben Anlagen umfassen wie die Prognose.",
    "Power of the modules at the inverter in W."),

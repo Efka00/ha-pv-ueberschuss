@@ -14,12 +14,13 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.pv_ueberschuss import aktor as aktor_modul
-from custom_components.pv_ueberschuss.const import DOMAIN, QUELLEN_STANDARD, REGLER_STANDARD
+from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD
+from altquellen import QUELLEN
 
 from test_ablauf import Uhr
 from test_flow import WALLBOX
 
-HAUPT = {**QUELLEN_STANDARD, **REGLER_STANDARD}
+HAUPT = {**QUELLEN, **REGLER_STANDARD}
 FRC, PSM, AMP, ACS = ("select.go_echarger_208116_frc", "select.go_echarger_208116_psm",
                       "number.go_echarger_208116_amp", "switch.go_echarger_208116_acs")
 STATUS, STECKT, SOC = ("sensor.go_echarger_208116_car", "binary_sensor.go_echarger_208116_car",
@@ -38,9 +39,9 @@ ALT = {"kennung": "wallbox", "typ": "wallbox", "freigabe": "input_boolean.freiga
        "steckt": STECKT, "gierig": True}
 
 ZUSTAENDE = {
-    QUELLEN_STANDARD["ueberschuss"]: "3000", QUELLEN_STANDARD["soc"]: "90",
-    QUELLEN_STANDARD["bezug"]: "0", QUELLEN_STANDARD["einspeisung"]: "0",
-    QUELLEN_STANDARD["tagesmax"]: "5",
+    QUELLEN["ueberschuss"]: "3000", QUELLEN["soc"]: "90",
+    QUELLEN["bezug"]: "0", QUELLEN["einspeisung"]: "0",
+    QUELLEN["tagesmax"]: "5",
     REGLER_STANDARD["engage_delay"]: "0", REGLER_STANDARD["disengage_delay"]: "0",
     REGLER_STANDARD["ev_headroom"]: "11000", REGLER_STANDARD["ev_laedt_ab"]: "300",
     REGLER_STANDARD["ride_through_abwurf"]: "60", REGLER_STANDARD["engage_confirm"]: "0",
@@ -96,7 +97,7 @@ async def _einrichten(hass, daten):
 
 async def _zyklus(hass, uhr, wert=None):
     uhr.t += 30
-    eid = QUELLEN_STANDARD["ueberschuss"]
+    eid = QUELLEN["ueberschuss"]
     hass.states.async_set(eid, wert or hass.states.get(eid).state, force_update=True)
     await hass.async_block_till_done()
 
@@ -391,7 +392,7 @@ async def test_nachts_kein_pv_laden_durch_akku_netzladung(hass, uhr, monkeypatch
     """Nacht 05./06.12.2026, 03:55: Hausakku lädt 3 kW aus dem Netz,
     pv_reserve_total 2700 W, Bezug 3567 W, Hausakku über MinSOC. Früher
     startete ab 03:59 viermal PV-Laden."""
-    monkeypatch.setitem(ZUSTAENDE, QUELLEN_STANDARD["bezug"], "3567")
+    monkeypatch.setitem(ZUSTAENDE, QUELLEN["bezug"], "3567")
     entry = await _einrichten(hass, GOE)
     _aktiv(entry)
     for _ in range(5):

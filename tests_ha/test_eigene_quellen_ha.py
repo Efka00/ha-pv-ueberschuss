@@ -14,7 +14,7 @@ import pytest
 from homeassistant.core import SupportsResponse
 from homeassistant.util import dt as dt_util
 
-from custom_components.pv_ueberschuss.const import QUELLEN_STANDARD
+from altquellen import QUELLEN
 from custom_components.pv_ueberschuss.wetter import tagesmax_heute
 
 import test_wallbox_ha
@@ -22,7 +22,7 @@ from test_wallbox_ha import GOE, _einrichten, _zyklus, uhr  # noqa: F401
 
 AKKU = "sensor.plenticore_battery_power"         # negativ = laden
 NETZ = "sensor.ksem_active_power_from_grid"
-EINSPEISUNG = QUELLEN_STANDARD["einspeisung"]
+EINSPEISUNG = QUELLEN["einspeisung"]
 WETTER = "weather.forecast_home"
 
 
