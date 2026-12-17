@@ -12,6 +12,13 @@ Netzbezug ZUGLEICH an, rechnet der Port den Bezug aus dem Überschuss heraus
 deshalb physikalisch stimmig gewürfelt: entweder Überschuss oder Bezug.
 Den geänderten Fall prüft tests/test_ueberschuss.py.
 
+BEWUSSTE ABWEICHUNG (logik 0.5.0, 17.12.2026): Der Greedy-Schalter ist weg.
+Lädt das Auto, verdrängt es laufende Lasten dahinter nur noch, soweit der
+Überschuss über seinem Headroom sie nicht trägt (v2.0: alle oder, Schalter
+aus, keine). Gewürfelt wird die Wallbox deshalb nur mit Leistungen unter
+"EV lädt ab" (300 W) – dann rechnen beide gleich. Den geänderten Fall
+prüft tests/test_fallstricke.py (Verdrängung, ZweiWallboxen).
+
 Braucht Altsystem/pv_allocator.py (liegt nur lokal, nicht im Repo) –
 fehlt die Datei, wird übersprungen.
 """
@@ -137,7 +144,6 @@ def _global(s: dict, alt, uhr: _Uhr) -> "L.Global":
         ride_through=f("input_number.brain_ride_through_abwurf"),
         engage_confirm=f("input_number.brain_engage_confirm"),
         einspeise_minsoc_frei=f("input_number.brain_einspeise_minsoc_frei"),
-        greedy=s["input_boolean.brain_greedy_verdraengung"] == "on",
         jetzt=uhr.t,
         uhrzeit=uhr.wand.strftime("%H:%M"),
     )
@@ -162,8 +168,11 @@ def _wuerfeln(rnd: random.Random, alt, s: dict, erstmal: bool) -> None:
     s[alt.soc_sensor] = str(rnd.choice([5, 13, 45, 65, 85, 100, rnd.uniform(0, 100)]))
     for dev in alt.devices:
         if dev["power_sensor"]:
-            maxw = 11000 if dev.get("is_ev") else 1600
-            s[dev["power_sensor"]] = str(rnd.choice([0, 0, 40, 200, rnd.uniform(0, maxw)]))
+            if dev.get("is_ev"):
+                # Nie "lädt" (siehe BEWUSSTE ABWEICHUNG 17.12.2026)
+                s[dev["power_sensor"]] = str(rnd.choice([0, 0, 40, 200, rnd.uniform(0, 300)]))
+            else:
+                s[dev["power_sensor"]] = str(rnd.choice([0, 0, 40, 200, rnd.uniform(0, 1600)]))
         if dev.get("connected_sensor") and (erstmal or rnd.random() < 0.05):
             s[dev["connected_sensor"]] = rnd.choice(["on", "on", "off"])
 
@@ -184,7 +193,7 @@ def _wuerfeln(rnd: random.Random, alt, s: dict, erstmal: bool) -> None:
         "input_number.brain_klima_min_tagesmax": [23],
     }.items():
         s[e] = str(rnd.choice(werte))
-    s["input_boolean.brain_greedy_verdraengung"] = rnd.choice(["on", "off"])
+    s["input_boolean.brain_greedy_verdraengung"] = "on"
     prios = list(range(1, len(alt.devices) + 1))
     rnd.shuffle(prios)
     schwellen = [0, 200, 350, 450, 600, 1200, 1500]

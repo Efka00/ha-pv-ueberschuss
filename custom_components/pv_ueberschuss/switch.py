@@ -1,6 +1,6 @@
 """Master-Schalter „Brain aktiv“.
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst.
@@ -11,6 +11,9 @@ Changelog:
     0.4.0  2026-12-14  Hauptschalter "MinSOC dynamisch" (Tagesbilanz darf das
                        MinSOC-Gate öffnen), Standard an.
     0.5.0  2026-12-15  Hausakku: Netzladung, Winter-Vollladung.
+    0.6.0  2026-12-17  Schalter "Greedy-Verdrängung" entfernt (auch aus der
+                       Entity-Registry): Das Auto verdrängt seit 1.1.0
+                       gezielt, ein Schalter dafür ergibt keinen Sinn mehr.
 
 WARUM
     Konvention: Neue Funktionen bekommen einen Master-Schalter. Außerdem
@@ -26,11 +29,13 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import STATE_ON, EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import PVConfigEntry
 from .brain import Brain, Last
+from .const import DOMAIN
 from .entity import BrainEntity, LastEntity, nur_freie
 from .lasttypen import HAUPT_IDS, HAUPT_REGLER, REGLER_SCHALTER, Regler, alle_regler
 
@@ -38,6 +43,13 @@ from .lasttypen import HAUPT_IDS, HAUPT_REGLER, REGLER_SCHALTER, Regler, alle_re
 async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
+    # Seit 1.1.0 kein Regler mehr: alte Entity aus der Registry nehmen,
+    # sonst bliebe sie als "nicht verfügbar" stehen.
+    registry = er.async_get(hass)
+    alt = registry.async_get_entity_id("switch", DOMAIN,
+                                       f"{entry.entry_id}_greedy_verdraengung")
+    if alt is not None:
+        registry.async_remove(alt)
     async_add_entities(nur_freie(hass, [BrainAktivSwitch(brain),
                                         MinsocDynamischSwitch(brain)]
                                  + [HauptReglerSwitch(brain, r) for r in HAUPT_REGLER
@@ -120,8 +132,9 @@ class MinsocDynamischSwitch(BrainEntity, SwitchEntity):
 
 
 class HauptReglerSwitch(BrainEntity, SwitchEntity):
-    """Globaler Schalter des Brains (Greedy-Verdrängung) statt
-    input_boolean-Helfer. Wert im Speicher des Brains."""
+    """Globaler Schalter des Brains statt input_boolean-Helfer. Wert im
+    Speicher des Brains. Seit 1.1.0 ohne Regler (Greedy-Verdrängung ist
+    weg) – bleibt für künftige globale Schalter."""
 
     def __init__(self, brain: Brain, regler: Regler) -> None:
         super().__init__(brain, regler.schluessel, HAUPT_IDS[regler.schluessel])

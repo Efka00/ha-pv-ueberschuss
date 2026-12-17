@@ -48,7 +48,7 @@ ZUSTAENDE = {
     REGLER_STANDARD["engage_delay"]: "0", REGLER_STANDARD["disengage_delay"]: "0",
     REGLER_STANDARD["ev_headroom"]: "11000", REGLER_STANDARD["ev_laedt_ab"]: "300",
     REGLER_STANDARD["ride_through_abwurf"]: "0", REGLER_STANDARD["engage_confirm"]: "0",
-    REGLER_STANDARD["einspeise_minsoc_frei"]: "300", REGLER_STANDARD["greedy_verdraengung"]: "on",
+    REGLER_STANDARD["einspeise_minsoc_frei"]: "300",
     # Helfer, Stand 04.12.2026
     "input_number.poolpumpe_prioritat": "1", "input_number.prioritat_luftentfeuchter1": "8",
     "input_boolean.freigabe_poolpumpe": "off", "input_select.poolpumpe_dropdown": "Manuell",

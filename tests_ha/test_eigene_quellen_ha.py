@@ -158,8 +158,9 @@ async def test_globale_regler_und_speicherentladung_aus_helfern(hass, uhr, monke
     entry = await _einrichten(hass, GOE)
     brain = entry.runtime_data
     assert brain.haupt_regler("ev_headroom") == 11000
-    assert brain.haupt_regler("greedy_verdraengung") is True
-    assert hass.states.get("switch.brain_greedy_verdraengung").state == "on"
+    # Greedy-Verdrängung gibt es seit 1.1.0 nicht mehr
+    assert "greedy_verdraengung" not in brain.global_werte["regler"]
+    assert hass.states.get("switch.brain_greedy_verdraengung") is None
     assert _wert(hass, "number.brain_wallbox_speicher_offset") == 2500
     # Helfer später geändert: zählt nicht mehr (nur Startwert)
     hass.states.async_set("input_number.brain_ev_headroom", "5000")

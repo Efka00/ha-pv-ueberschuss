@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.11.1
+Version 0.12.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -56,6 +56,18 @@ Changelog:
     0.11.1 2026-12-16  Tagesmax über Neustarts: gemerkter Wetterwert aus dem
                        Speicher (global_werte["wetter"]); bis zur ersten
                        Abfrage kein "Quelle tagesmax" fehlt (Wetter.wartet).
+    0.12.0 2026-12-17  Zweite Wallbox vorbereitet: ``wallboxen`` (Vorrang-
+                       Reihenfolge), gemeinsame Leitung (leitung_grenze,
+                       leitung_freimachen, wallbox.py) und Entladesperre über
+                       alle Wallboxen (akku_soll_andere). Mit einer Wallbox
+                       ändert sich nichts. Regler greedy_verdraengung entfällt.
+                       Geteilt wird nach Ladebedarf bis MaxSOC (LastWerte.
+                       bedarf, LeitungsBox.gewicht): wer mehr braucht, mehr.
+
+ZWEI WALLBOXEN (seit 0.12.0)
+    Jede Wallbox hat ihren Aktor; was sie gemeinsam haben, liegt hier, weil
+    nur der Brain alle kennt: die Leitung (wer wie viel Strom darf) und die
+    Entladesperre des Hausakkus (gesperrt, sobald eine es verlangt).
 
 AUFGABE
     Verbindet Home Assistant mit der reinen Logik. Entschieden wird hier
@@ -138,6 +150,7 @@ from homeassistant.util import dt as dt_util
 from .aktor import AKTOREN, Aktor, FreigabeAktor
 from .const import (
     ALT_KLIMA_BETRIEBSART,
+    ERSTE_WALLBOX,
     CONF_AKKU_LEISTUNG,
     CONF_HAUSVERBRAUCH,
     CONF_PV_IST,
@@ -150,8 +163,8 @@ from .const import (
     CONF_ENGAGE_DELAY,
     CONF_EV_HEADROOM,
     CONF_EV_LAEDT_AB,
-    CONF_GREEDY,
     CONF_KENNUNG,
+    CONF_LEITUNG,
     CONF_NETZ_BEZUG,
     CONF_RIDE_THROUGH,
     CONF_SOC,
@@ -161,6 +174,7 @@ from .const import (
     CONF_WETTER,
     DOMAIN,
     KARENZ_S,
+    LEITUNG_STANDARD,
     OPTIONALE_QUELLEN,
     PV_ZUSATZ_STANDARD,
     QUELLEN_STANDARD,
@@ -171,6 +185,7 @@ from .const import (
 from .eingaben import Haltewert, Lesung, schalter, text, zahl
 from .hausakku import Hausakku
 from .lastlernen import PROBE_ABSTAND_S, Lerner, schwelle
+from . import wallbox as wb
 from .lasttypen import (
     BETRIEBSARTEN,
     HAUPT_REGLER,
@@ -182,7 +197,8 @@ from .lasttypen import (
     entity_ids,
     regler_standard,
 )
-from .logik import Ergebnis, Global, LastKonfig, LastWerte, Zustand, zuteilen
+from .logik import (Ergebnis, Global, LastKonfig, LastWerte, Zustand, bedarf_gewichte,
+                    zuteilen)
 from .rangliste import einsortieren, normalisieren
 from .prognose import grundverbrauch
 from .tagesbilanz import Tagesbilanz
@@ -362,6 +378,8 @@ class Brain:
         for r in HAUPT_REGLER:
             if r.schluessel not in werte:
                 werte[r.schluessel] = self._haupt_startwert(r)
+        # Seit 1.1.0 kein Regler mehr (gezielte Verdrängung, logik.py)
+        werte.pop("greedy_verdraengung", None)
         # Tagesmax vom letzten Lauf (wetter.py, ÜBER NEUSTARTS)
         if self.wetter is not None:
             self.wetter.wiederherstellen(self.global_werte.get("wetter"))
@@ -410,6 +428,55 @@ class Brain:
                     return min(r.maximum, max(r.minimum, wert))
         return r.standard
 
+    # -- Mehrere Wallboxen (seit 0.12.0) -----------------------------------------
+
+    @property
+    def wallboxen(self) -> list[Any]:
+        """Wallbox-Aktoren in der Reihenfolge des Vorrangs (Rangliste)."""
+        boxen = [(self.raenge.get(last.subentry_id, 99), i, self.aktoren[last.kennung])
+                 for i, last in enumerate(self.lasten)
+                 if last.typ.aktor == "wallbox" and last.kennung in self.aktoren]
+        return [a for _, _, a in sorted(boxen, key=lambda t: (t[0], t[1]))]
+
+    def _leitung_limit(self) -> int:
+        """Gemeinsame Leitung in A je Phase (Anlage, Standard 16)."""
+        return int(self.entry.data.get(CONF_LEITUNG, LEITUNG_STANDARD))
+
+    def _leitung_boxen(self, aktor: Any, phasen: int | None,
+                       wunsch: int) -> list[wb.LeitungsBox]:
+        boxen = self.wallboxen
+        gew = bedarf_gewichte([a.bedarf_bis_max for a in boxen])
+        return [a.leitung_box(phasen, wunsch, g) if a is aktor else a.leitung_box(gewicht=g)
+                for a, g in zip(boxen, gew)]
+
+    def leitung_grenze(self, aktor: Any, phasen: int | None, wunsch: int) -> int | None:
+        """Höchster Strom für ``aktor`` an der gemeinsamen Leitung, wenn er
+        ``wunsch`` A mit ``phasen`` Phasen laden will. None = nur eine
+        Wallbox (dann gilt nichts Neues)."""
+        if len(self.wallboxen) < 2:
+            return None
+        return wb.leitung_grenze(self._leitung_limit(),
+                                 self._leitung_boxen(aktor, phasen, wunsch),
+                                 aktor.last.kennung)
+
+    async def leitung_freimachen(self, aktor: Any, phasen: int | None, wunsch: int) -> None:
+        """Bevor ``aktor`` startet oder hochregelt: andere Wallboxen, die
+        über ihrem fairen Anteil liegen, SOFORT herunter (nicht erst in
+        ihrem nächsten Takt) – so wird die Leitung nie überlastet."""
+        boxen = self.wallboxen
+        if len(boxen) < 2:
+            return
+        liste = self._leitung_boxen(aktor, phasen, wunsch)
+        anteile = wb.leitung_verteilen(self._leitung_limit(), liste)
+        for andere, box in zip(boxen, liste):
+            if andere is aktor or box.ist <= anteile[box.kennung]:
+                continue
+            await andere.leitung_herunter(max(wb.AMPERE_MIN, anteile[box.kennung]))
+
+    def akku_soll_andere(self, aktor: Any) -> list[str | None]:
+        """Was die ANDEREN Wallboxen für die Entladesperre verlangen."""
+        return [a.akku_soll_eigen() for a in self.wallboxen if a is not aktor]
+
     def haupt_regler(self, schluessel: str) -> Any:
         return self.global_werte["regler"][schluessel]
 
@@ -429,7 +496,12 @@ class Brain:
 
     def _regler_startwert(self, last: Last, r: Any) -> Any:
         alt = last.daten.get(r.alt_feld) if r.alt_feld else None
-        zustand = self.hass.states.get(alt or r.alt_entity) if (alt or r.alt_entity) else None
+        alt_entity = r.alt_entity
+        if last.typ.aktor == "wallbox" and last.kennung != ERSTE_WALLBOX:
+            # Die ev1_*-Helfer gehören zum ersten Auto – eine zweite Wallbox
+            # startet mit den Standardwerten (seit 0.12.0)
+            alt_entity = None
+        zustand = self.hass.states.get(alt or alt_entity) if (alt or alt_entity) else None
         if zustand is not None:
             if r.art == REGLER_AUSWAHL:
                 wert = (r.alt_zuordnung or {}).get(zustand.state, zustand.state)
@@ -629,7 +701,6 @@ class Brain:
             ride_through=regler(CONF_RIDE_THROUGH),
             engage_confirm=regler(CONF_ENGAGE_CONFIRM),
             einspeise_minsoc_frei=regler(CONF_EINSPEISE_FREI),
-            greedy=bool(regler(CONF_GREEDY)),
             minsoc_dyn_frei=self.minsoc_dyn_frei,
             jetzt=jetzt,
             uhrzeit=jetzt_lokal.strftime("%H:%M"),
@@ -730,6 +801,7 @@ class Brain:
             lademerker=lademerker,
             speicher_offset=wert("speicher_offset", "speicher_offset"),
             reserve_w=reserve_w,
+            bedarf=getattr(aktor, "bedarf_bis_max", None),
         )
 
     # -- Leistung lernen (LEISTUNG LERNEN) --------------------------------------

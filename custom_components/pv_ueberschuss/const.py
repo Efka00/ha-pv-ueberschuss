@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.8.1
+Version 0.9.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -36,6 +36,10 @@ Changelog:
                        pv_inputs ("PV – Ertrag Gesamt") enthält Carport und
                        Spielhaus schon – mit den Nebenanlagen zählten sie
                        doppelt.
+    0.9.0  2026-12-17  CONF_GREEDY entfällt (gezielte Verdrängung, logik.py).
+                       Neu CONF_LEITUNG: gemeinsame Leitung der Wallboxen in A
+                       je Phase (Standard 16 A = 11 kW). ERSTE_WALLBOX: nur
+                       sie übernimmt Startwerte aus den ev1_*-Helfern.
 """
 
 from __future__ import annotations
@@ -181,6 +185,14 @@ NETZ_QUELLEN: dict[str, str] = {CONF_NETZ_BEZUG: "sensor.ksem_active_power_from_
 CONF_NETZ_LIMIT = "netz_limit"
 NETZ_LIMIT_STANDARD = 22000
 
+# Gemeinsame Leitung der Wallboxen (seit 1.1.0): Höchststrom je Phase für
+# ALLE Wallboxen zusammen. Bei Martin hängt eine zweite go-e am selben
+# 2,5-mm²-Kabel (16-A-Sicherung): Beide zusammen höchstens 16 A je Phase.
+# Mit einer Wallbox ändert sich nichts (die lädt ohnehin höchstens 16 A).
+# Mindestens 12 A: Zwei Autos müssen je 6 A bekommen können.
+CONF_LEITUNG = "wallbox_leitung"
+LEITUNG_STANDARD = 16
+
 # ---- Hauptentry: eigene Rechnung statt Template-Helfer (seit 0.7.0) ----------
 #
 # Akku-Leistung des Wechselrichters, NEGATIV = laden (Kostal battery_power,
@@ -222,7 +234,6 @@ CONF_EV_LAEDT_AB = "ev_laedt_ab"
 CONF_RIDE_THROUGH = "ride_through_abwurf"
 CONF_ENGAGE_CONFIRM = "engage_confirm"
 CONF_EINSPEISE_FREI = "einspeise_minsoc_frei"
-CONF_GREEDY = "greedy_verdraengung"
 
 REGLER_STANDARD: dict[str, str] = {
     CONF_ENGAGE_DELAY: "input_number.brain_engage_delay",
@@ -232,7 +243,6 @@ REGLER_STANDARD: dict[str, str] = {
     CONF_RIDE_THROUGH: "input_number.brain_ride_through_abwurf",
     CONF_ENGAGE_CONFIRM: "input_number.brain_engage_confirm",
     CONF_EINSPEISE_FREI: "input_number.brain_einspeise_minsoc_frei",
-    CONF_GREEDY: "input_boolean.brain_greedy_verdraengung",
 }
 
 # Standardwerte der globalen Regler, falls es keinen Helfer als Startwert gibt
@@ -247,7 +257,6 @@ REGLER_ERSATZ: dict[str, float] = {
     CONF_RIDE_THROUGH: 60.0,
     CONF_ENGAGE_CONFIRM: 60.0,
     CONF_EINSPEISE_FREI: 300.0,
-    CONF_GREEDY: 1.0,          # an
 }
 
 # ---- Zeiten ----------------------------------------------------------------
@@ -270,6 +279,9 @@ KARENZ_S = 60
 ALT_POOL_LAUFZEIT = "sensor.poolpumpe_laufzeit_heute"
 ALT_KLIMA_BETRIEBSART = "input_select.klimaanlagen_vorwahl"
 ALT_EV_LADEMERKER = "input_select.ev1_lademerker"
+# Kennung der Wallbox, die aus den ev1_*-Helfern übernommen wurde. Nur sie
+# liest beim ersten Start deren Werte; eine zweite Wallbox nicht (seit 1.1.0).
+ERSTE_WALLBOX = "wallbox"
 ALT_EV_PV_FREI = "input_boolean.pv_vorhanden_ev1"
 ALT_EV_FREIGABE = "input_boolean.freigabe_ev1"
 ALT_SOC_PUFFER = "input_number.ev1_soc_puffer"

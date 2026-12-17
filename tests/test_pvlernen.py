@@ -58,6 +58,17 @@ class ArchivTest(unittest.TestCase):
         self.assertEqual(a.prognosen["2026-12-10T12:00:00"],
                          {"2": {"roh": 0.8}, "1": {"roh": 0.5}})
 
+    def test_lerntage_ohne_nachtstunden(self):
+        """17.12.2026: Um 01:00 stand schon der neue Tag in "PV-Lerntage",
+        weil die Nachtstunde 00:00 mit 0 kWh im Archiv steht."""
+        a = archiv_dezember(tage=2, ab=date(2026, 12, 15))
+        self.assertEqual(a.tage_mit_ist, 2)
+        a.ist_merken(datetime(2026, 12, 17, 0), 0.0)
+        a.ist_merken(datetime(2026, 12, 17, 7), 0.004)     # Dämmerung, kein Ertrag
+        self.assertEqual(a.tage_mit_ist, 2)
+        a.ist_merken(datetime(2026, 12, 17, 9), 0.2)
+        self.assertEqual(a.tage_mit_ist, 3)
+
     def test_aufraeumen_und_speichern(self):
         a = archiv_dezember(tage=30, ab=date(2026, 11, 1))
         a.aufraeumen(date(2026, 12, 1))

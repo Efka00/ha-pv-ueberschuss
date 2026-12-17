@@ -21,6 +21,7 @@
           "pv_ist_zusatz": "PV-Erzeugung Nebenanlagen",
           "netz_bezug": "Netzbezug am Zähler",
           "netz_limit": "Netz-Limit",
+          "wallbox_leitung": "Wallbox-Leitung",
           "akku_kapazitaet": "Hausakku nutzbar",
           "prognose_heute": "PV-Prognose heute",
           "prognose_morgen": "PV-Prognose morgen"
@@ -38,6 +39,7 @@
           "pv_ist_zusatz": "Weitere PV-Anlagen mit eigenem Wechselrichter, in W (z. B. Carport sensor.au_cp_solarmodul_power, Spielhaus sensor.au_gt_steckdose_power). Werden zum Dach addiert. Leer = nur das Dach.",
           "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
           "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
+          "wallbox_leitung": "Höchster Strom je Phase für ALLE Wallboxen zusammen, in A (Sicherung der gemeinsamen Leitung, 16 A = 11 kW). Laden zwei Autos, teilt die Integration den Strom so auf, dass die Leitung nie überlastet wird. Mit einer Wallbox ohne Wirkung.",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
           "prognose_heute": "Je Anlage der Tages-Sensor „heute“ in kWh, z. B. Open-Meteo Solar Forecast für Dach, Carport und Spielhaus (sensor.pv_dach_energy_production_today usw.). Dieselben Anlagen wie beim PV-Ist, sonst lernt die Korrektur einen falschen Faktor. Die Stundenwerte kommen aus dem Attribut wh_period (Open-Meteo, Forecast.Solar) oder detailedHourly (Solcast). Leer = keine Prognose.",
           "prognose_morgen": "Wie oben, die Tages-Sensoren „morgen“, in derselben Reihenfolge."
@@ -87,6 +89,7 @@
           "pv_ist_zusatz": "PV-Erzeugung Nebenanlagen",
           "netz_bezug": "Netzbezug am Zähler",
           "netz_limit": "Netz-Limit",
+          "wallbox_leitung": "Wallbox-Leitung",
           "akku_kapazitaet": "Hausakku nutzbar",
           "prognose_heute": "PV-Prognose heute",
           "prognose_morgen": "PV-Prognose morgen"
@@ -104,6 +107,7 @@
           "pv_ist_zusatz": "Weitere PV-Anlagen mit eigenem Wechselrichter, in W (z. B. Carport sensor.au_cp_solarmodul_power, Spielhaus sensor.au_gt_steckdose_power). Werden zum Dach addiert. Leer = nur das Dach.",
           "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
           "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
+          "wallbox_leitung": "Höchster Strom je Phase für ALLE Wallboxen zusammen, in A (Sicherung der gemeinsamen Leitung, 16 A = 11 kW). Laden zwei Autos, teilt die Integration den Strom so auf, dass die Leitung nie überlastet wird. Mit einer Wallbox ohne Wirkung.",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
           "prognose_heute": "Je Anlage der Tages-Sensor „heute“ in kWh, z. B. Open-Meteo Solar Forecast für Dach, Carport und Spielhaus (sensor.pv_dach_energy_production_today usw.). Dieselben Anlagen wie beim PV-Ist, sonst lernt die Korrektur einen falschen Faktor. Die Stundenwerte kommen aus dem Attribut wh_period (Open-Meteo, Forecast.Solar) oder detailedHourly (Solcast). Leer = keine Prognose.",
           "prognose_morgen": "Wie oben, die Tages-Sensoren „morgen“, in derselben Reihenfolge."
@@ -138,6 +142,7 @@
               "nur_kuehlen": "Nur kühlen",
               "frc": "go-e: Laden erlauben/verhindern",
               "psm": "go-e: Phasen",
+              "phase_einphasig": "Phase beim einphasigen Laden",
               "amp": "go-e: Ladestrom",
               "acs": "go-e: Zugangskontrolle",
               "auto_status": "go-e: Ladestatus",
@@ -154,6 +159,7 @@
               "nur_kuehlen": "An: Diese Klima kühlt immer und folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
               "frc": "Auswahl „Charge“ / „Don't charge“ der go-e (frc).",
               "psm": "Auswahl 1- oder 3-phasig der go-e (psm).",
+              "phase_einphasig": "An welcher Phase die Wallbox einphasig lädt: 1 = L1. Eine zweite Wallbox an derselben Leitung mit gedrehten Phasen anschließen (L2-L3-L1) und hier 2 eintragen – dann teilen sich die beiden die Leitung besser.",
               "amp": "Ampere der go-e (6–16 A).",
               "acs": "An = Laden gesperrt, bis die Integration freigibt.",
               "auto_status": "Zeigt „Charging“, solange das Auto Strom zieht.",
@@ -358,6 +364,7 @@
               "nur_kuehlen": "Nur kühlen",
               "frc": "go-e: Laden erlauben/verhindern",
               "psm": "go-e: Phasen",
+              "phase_einphasig": "Phase beim einphasigen Laden",
               "amp": "go-e: Ladestrom",
               "acs": "go-e: Zugangskontrolle",
               "auto_status": "go-e: Ladestatus",
@@ -374,6 +381,7 @@
               "nur_kuehlen": "An: Diese Klima kühlt immer und folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
               "frc": "Auswahl „Charge“ / „Don't charge“ der go-e (frc).",
               "psm": "Auswahl 1- oder 3-phasig der go-e (psm).",
+              "phase_einphasig": "An welcher Phase die Wallbox einphasig lädt: 1 = L1. Eine zweite Wallbox an derselben Leitung mit gedrehten Phasen anschließen (L2-L3-L1) und hier 2 eintragen – dann teilen sich die beiden die Leitung besser.",
               "amp": "Ampere der go-e (6–16 A).",
               "acs": "An = Laden gesperrt, bis die Integration freigibt.",
               "auto_status": "Zeigt „Charging“, solange das Auto Strom zieht.",
@@ -566,7 +574,8 @@
   "selector": {
     "lasttyp": {
       "options": {
-        "generisch": "Generisch",
+        "verbraucher": "Verbraucher (Schalter)",
+        "generisch": "Generisch (alt, Helfer)",
         "pool_pumpe": "Pool-Pumpe",
         "pool_waermepumpe": "Pool-Wärmepumpe",
         "klima": "Klimaanlage",
@@ -784,9 +793,6 @@
       },
       "minsoc_dynamisch": {
         "name": "MinSOC dynamisch"
-      },
-      "greedy_verdraengung": {
-        "name": "Greedy-Verdrängung"
       },
       "vollladen": {
         "name": "Vollladen"

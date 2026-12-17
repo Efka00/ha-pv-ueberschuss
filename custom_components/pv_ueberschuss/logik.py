@@ -1,6 +1,6 @@
 """Zuteilungslogik (Allokator) – rein, ohne Home Assistant.
 
-Version 0.4.0
+Version 0.5.0
 
 Changelog:
     0.1.0  2026-12-04  Platzhalter.
@@ -25,6 +25,26 @@ Changelog:
                        laut Tagesbilanz trotzdem voll (prognose.py).
                        Gab es schon im Altsystem. Idee Martin: was aus dem
                        Netz kommt, ist kein Überschuss.
+    0.5.0  2026-12-17  Vorbereitet für eine zweite Wallbox (entschieden mit
+                       Martin 17.12.2026):
+                       * Gezielte Verdrängung statt Greedy-Schalter: Ein
+                         ladendes Auto wirft laufende niedrigere Lasten nur
+                         ab, soweit der Überschuss über seinem Headroom sie
+                         nicht trägt – die niedrigste zuerst. Vorher flogen
+                         ALLE, auch bei 14 kW PV (3 kW gingen ins Netz).
+                       * Headroom gilt für alle Autos zusammen (EV-Topf).
+                         Eine zweite Wallbox darf mitladen, wenn der Topf für
+                         beide mindestens 6 A einphasig hergibt.
+                       * EV-Budget geteilt: Laden zwei Autos mit PV, bekommt
+                         jedes die Hälfte. Vorher sah jede Box den ganzen
+                         Überschuss – zusammen hätten sie ihn doppelt
+                         genommen. Mit einer Wallbox rechnet alles wie bisher.
+                       * Grund zeigt das Teilen ("teilt PV mit ...") und bei
+                         Verdrängung, welches Auto wie viel W braucht.
+                       * Nach Bedarf gewichtet (Martin 17.12.: "der weniger
+                         hat, bekommt entsprechend mehr"): Über dem
+                         Mindestanteil teilen die Autos nach ihrem Ladebedarf
+                         bis MaxSOC (LastWerte.bedarf, bedarf_gewichte).
 
 ABLAUF EINES ZYKLUS (wie v2.0)
     1. Netto-Topf = Überschuss (ohne Netzbezug, seit 0.3.0) + Aufnahme der
@@ -36,12 +56,34 @@ ABLAUF EINES ZYKLUS (wie v2.0)
        Modus, Voraussetzung), dann "läuft schon" (mit Bypass-Rückweg),
        dann MinSOC, dann Überschuss mit Einschalt-Bestätigung und
        Engage-Delay. Höchstens EINE Last schaltet pro Zyklus zu.
-    2b. Greedy-Verdrängung: lädt eine gierige Last wirklich, fliegen alle
-       freigegebenen Lasten mit niedrigerer Priorität.
+    2b. Gezielte Verdrängung (seit 0.5.0): lädt ein Auto (gierige Last)
+       und reicht der Topf nach seinem Headroom nicht für die laufenden
+       Lasten dahinter, fliegen sie, die niedrigste zuerst – nur so viele
+       wie nötig.
     3. Abwurf-Pass, Priorität absteigend: bei Bezug über der Abwurfschwelle
        die niedrigste freigegebene Last – nach Ride-through und Disengage-
        Delay, höchstens EINE pro Zyklus.
     4. EV-Budget je Wallbox: ev_ist + Überschuss − ROHER Bezug (+ Offset).
+       Laden zwei Autos mit PV, wird die Summe geteilt (siehe EV-TOPF).
+
+EV-TOPF (seit 0.5.0, zweite Wallbox)
+    Der Headroom ist die Reservierung ALLER Autos zusammen, nicht je Auto –
+    an einer gemeinsamen 11-kW-Leitung können zwei Autos ohnehin nicht mehr
+    als 11 kW ziehen. Die erste freigegebene Wallbox (höchste Priorität)
+    öffnet den Topf: Sie reserviert max(Ist, Headroom). Eine weitere
+    Wallbox reserviert nichts zusätzlich (nur, was beide zusammen über die
+    Reservierung hinaus wirklich ziehen) und darf einschalten, wenn der Topf
+    nach dem Mindestanteil der schon ladenden Autos (6 A einphasig =
+    1380 W je Auto) noch ihre Einschaltschwelle hergibt – oder der
+    Überschuss über dem Topf reicht, wie bei jeder anderen Last.
+    Das Budget teilen sie so (Martin 17.12.: "dass beide was abbekommen",
+    "der weniger hat, bekommt entsprechend mehr"): jedes Auto erst seinen
+    Mindestanteil (1380 W), der Rest nach Ladebedarf bis MaxSOC in kWh.
+    Beispiel 8 kW, Auto A braucht 30 kWh, Auto B 5 kWh: A 1380 + 6/7 des
+    Rests ≈ 5,9 kW, B ≈ 2,1 kW. Bedarf unbekannt -> zählt wie der Schnitt
+    der anderen; alle unbekannt -> gleich. Reicht es nicht für beide je
+    1380 W, bekommt die Wallbox mit Vorrang alles; die andere lädt dann
+    mit 6 A und fliegt bei Bezug über den normalen Abwurf.
 
 ZEIT
     Keine Uhr hier. ``Global.jetzt`` (monotone Sekunden) und
@@ -91,6 +133,11 @@ AMPERE_MAX = 16
 EXTERN_SCHWELLE_W = 50
 
 PRIO_FEHLT = 99.0
+
+# Lademerker des Netz-Pflichtladens (wallbox.MINSOC). Ein Auto, das gerade
+# aus dem Netz lädt, teilt nicht am PV-Budget mit – seine Leistung ist kein
+# Überschuss, den die andere Wallbox bekommen könnte.
+MERKER_NETZ = "MinSOC"
 TAGESMAX_FEHLT = 99.0     # fail-open
 
 
@@ -134,6 +181,9 @@ class LastWerte:
     # Reservierung beim Einschalten (gelernte Leistung, lastlernen.py);
     # None = Nennleistung aus dem Subentry
     reserve_w: float | None = None
+    # Wallbox: Ladebedarf bis MaxSOC in kWh (Gewicht beim Teilen, seit
+    # 0.5.0); None = unbekannt
+    bedarf: float | None = None
 
 
 @dataclass(frozen=True)
@@ -155,7 +205,6 @@ class Global:
     ride_through: float = 60.0
     engage_confirm: float = 60.0
     einspeise_minsoc_frei: float = 300.0
-    greedy: bool = True
     # Tagesbilanz: Akku wird trotz Last bis PV-Ende voll (prognose.minsoc_frei)
     minsoc_dyn_frei: bool = False
     jetzt: float = 0.0              # monotone Sekunden
@@ -194,6 +243,10 @@ class EvErgebnis:
     phasen: int | None
     ampere: int | None
     offset: float
+    # Zwei Autos teilen den PV-Überschuss (seit 0.5.0, nur Anzeige):
+    # mit wem, und der eigene Ladebedarf bis MaxSOC in kWh
+    geteilt_mit: tuple[str, ...] = ()
+    bedarf: float | None = None
 
 
 @dataclass(frozen=True)
@@ -257,6 +310,23 @@ def vorschau(budget: float) -> tuple[int, int]:
 
 
 # ---- Zyklus -----------------------------------------------------------------
+
+def _kwh(bedarf: float | None) -> str:
+    """Ladebedarf für den Grund-Text ("30 kWh", unbekannt "?")."""
+    return "?" if bedarf is None else "%.0f kWh" % bedarf
+
+
+def bedarf_gewichte(bedarfe: list[float | None]) -> list[float]:
+    """Gewichte zum Teilen zwischen Autos aus dem Ladebedarf (kWh bis
+    MaxSOC). Unbekannt -> Schnitt der bekannten; alle unbekannt oder alle 0
+    -> gleich. Ein volles Auto (0 kWh) bekommt nur seinen Mindestanteil.
+    Summe immer > 0."""
+    bekannt = [max(0.0, b) for b in bedarfe if b is not None]
+    if not bekannt or sum(bekannt) <= 0:
+        return [1.0] * len(bedarfe)
+    schnitt = sum(bekannt) / len(bekannt)
+    return [max(0.0, b) if b is not None else schnitt for b in bedarfe]
+
 
 def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
              g: Global, z: Zustand) -> Ergebnis:
@@ -323,32 +393,18 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
         else:
             topf += last.nominal_w
 
-    # 4) EV-Budget je Wallbox (vorgezogen, hängt nicht von der Zuteilung ab).
-    # NICHT der Topf-Rest: der addiert die Leistung des Autos wieder hinzu
-    # und regelt nie runter (Fallstrick). Selbstkorrigierend über den ROHEN
-    # Bezug: zieht das Auto aus Akku oder Netz, fällt das Budget sofort.
-    ev: dict[str, EvErgebnis] = {}
-    for last in reihe:
-        if not last.ev_budget:
-            continue
-        offset = offsets.get(last.kennung, 0.0)
-        frisch = (g.ueberschuss is not None and g.ueberschuss_frisch
-                  and g.bezug is not None and g.bezug_frisch
-                  and (not last.leistungssensor
-                       or (w(last).leistung is not None and w(last).leistung_frisch)))
-        if not frisch:
-            ev[last.kennung] = EvErgebnis(None, None, None, offset)
-            continue
-        ev_ist = _oder(w(last).leistung, 0.0) if last.leistungssensor else 0.0
-        budget = max(0.0, ev_ist + surplus - bezug_roh + offset)
-        phasen, ampere = vorschau(budget)
-        ev[last.kennung] = EvErgebnis(budget, phasen, ampere, offset)
-
     # 2) ON-Pass
     remaining = topf
     granted: dict[str, bool] = {}
     grund: dict[str, str] = {}
     engaged_this_cycle = False
+    # EV-Topf (siehe Kopf): geöffnet von der ersten freigegebenen gierigen
+    # Last. pool_cap = was den Autos zur Verfügung stand, pool_res = was
+    # schon reserviert ist, pool_ist = was die Autos im Topf ziehen,
+    # pool_n = Autos im Topf (je ein Mindestanteil).
+    pool_offen = False
+    pool_cap = pool_res = pool_ist = 0.0
+    pool_n = 0
 
     for last in reihe:
         k = last.kennung
@@ -375,6 +431,15 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
 
         fehlt = [name for name, wert in (("Einschalt-Schwelle", on_thr),
                                          ("MinSOC", minsoc)) if wert is None]
+
+        # Was zum Einschalten zur Verfügung steht. Ein weiteres Auto darf
+        # zusätzlich aus dem EV-Topf schöpfen: was den Autos zustand
+        # (höchstens der Headroom), abzüglich je 1380 W Mindestanteil der
+        # Autos, die schon drin sind.
+        verfuegbar = remaining
+        if last.gierig and pool_offen:
+            verfuegbar = max(remaining,
+                             min(pool_cap, g.ev_headroom) - pool_n * PHASE1_MIN_W)
 
         if time_blocked:
             ok, gr = False, "Startzeit noch nicht erreicht (ab %s)" % gate_hm
@@ -414,7 +479,7 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
             ok, gr = False, "Bezug fehlt - kein Einschalten"
         elif soc < minsoc and not minsoc_offen:  # type: ignore[operator]
             ok, gr = False, "SOC %.0f%% < MinSOC %.0f%% (Einschalten)" % (soc, minsoc)
-        elif remaining >= on_thr:  # type: ignore[operator]
+        elif verfuegbar >= on_thr:  # type: ignore[operator]
             # Einschalt-Bestätigung: der Überschuss muss DURCHGEHEND reichen.
             # Ein einzelner Messwert darf nie eine Last schalten (01:23-Fall).
             t0 = prev_engage_t0 if prev_engage_t0 is not None else jetzt
@@ -431,42 +496,63 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
                                      % (max(wait, 0) / 60))
                 else:
                     ok, gr = True, ("Einschalten: Ueberschuss %.0f W >= %.0f W"
-                                    % (remaining, on_thr))
+                                    % (verfuegbar, on_thr))
                     z.last_engage = jetzt
                     engaged_this_cycle = True
         else:
             ok, gr = False, ("Ueberschuss zu klein (%.0f W < %.0f W)"
-                             % (remaining, on_thr))
+                             % (verfuegbar, on_thr))
 
         granted[k] = ok
         grund[k] = gr
         if ok:
-            if not currently:
-                # Neu: gierige Last reserviert den ganzen Headroom.
-                remaining -= (g.ev_headroom if last.gierig
-                              else _oder(lw.reserve_w, last.nominal_w))
-            else:
-                ist = leistung(last)
-                if last.gierig and ist > g.ev_laedt_ab:
-                    remaining -= max(ist, g.ev_headroom)
+            ist = leistung(last) if currently else 0.0
+            if last.gierig:
+                # EV-Topf: Die erste gierige Last reserviert den Headroom
+                # (neu) bzw. max(Ist, Headroom), wenn das Auto lädt. Jede
+                # weitere nur, was alle Autos zusammen darüber hinaus ziehen.
+                laedt = not currently or ist > g.ev_laedt_ab
+                if not pool_offen:
+                    pool_offen, pool_cap = True, max(remaining, 0.0)
+                    res = max(ist, g.ev_headroom) if laedt else ist
                 else:
-                    remaining -= ist
+                    res = max(0.0, pool_ist + ist - pool_res)
+                pool_ist += ist
+                pool_res += res
+                pool_n += 1
+                remaining -= res
+            elif not currently:
+                remaining -= _oder(lw.reserve_w, last.nominal_w)
+            else:
+                remaining -= ist
 
-    # 2b) Greedy-Verdrängung: Die Reservierung blockiert nur NEUE Lasten
-    # unter dem Auto; schon laufende blieben sonst an. Bewusst strikt.
-    if g.greedy:
-        greedy_prio = None
-        for last in reihe:
-            if (last.gierig and granted[last.kennung]
-                    and leistung(last) > g.ev_laedt_ab):
-                greedy_prio = prio(last)
+    # 2b) Gezielte Verdrängung (seit 0.5.0, ersetzt den Greedy-Schalter):
+    # Die Reservierung des Autos blockiert nur NEUE Lasten dahinter; schon
+    # laufende blieben sonst an und äßen dem Auto den Überschuss weg (die
+    # Wallbox regelt nach dem, was am Zähler übrig ist – Bezug entsteht nie,
+    # also griffe auch kein Abwurf). Darum: Lädt ein Auto und trägt der Topf
+    # die laufenden Lasten dahinter nicht mehr, fliegen sie – die niedrigste
+    # zuerst, nur so viele wie nötig. Bei 14 kW PV bleibt eine 3-kW-Klima
+    # hinter einem 11-kW-Auto also an (Martin 17.12.2026).
+    ladend = [last for last in reihe if last.gierig and granted[last.kennung]
+              and leistung(last) > g.ev_laedt_ab]
+    if ladend and remaining < 0:
+        auto = ladend[0]
+        auto_prio = prio(auto)
+        for last in reversed(reihe):
+            if remaining >= 0:
                 break
-        if greedy_prio is not None:
-            for last in reihe:
-                k = last.kennung
-                if granted[k] and prio(last) > greedy_prio:
-                    granted[k] = False
-                    grund[k] = "Verdraengt: gierige Last (Prio %d) laedt" % int(greedy_prio)
+            k = last.kennung
+            if (not granted[k] or last.gierig or not w(last).frei_ist
+                    or prio(last) <= auto_prio):
+                continue
+            # Fehlbetrag VOR dem Abwurf: so viel fehlte dem Auto, als diese
+            # Last flog (seit 1.1.0 mit Namen des Autos)
+            fehlt = -remaining
+            granted[k] = False
+            remaining += leistung(last)
+            grund[k] = ("Verdraengt: Auto %s (Prio %d) braucht den Ueberschuss (fehlen %.0f W)"
+                        % (auto.kennung, int(auto_prio), fehlt))
 
     # 3) Abwurf-Pass: niedrigste Priorität zuerst, eine Last pro Zyklus.
     # Ride-through statt Hysterese: bei Wolkenzug ist die DAUER das Problem.
@@ -516,6 +602,66 @@ def zuteilen(lasten: list[LastKonfig], werte: dict[str, LastWerte],
             grund[k] = ("Abwurf: Bezug fehlt" if bezug_fehlt else
                         "Abwurf: Netzbezug %.0f W > %.0f W" % (bezug, off_thr))
             break
+
+    # 4) EV-Budget je Wallbox (nach der Zuteilung: geteilt wird nur unter
+    # Autos, die der Brain gerade freigibt). NICHT der Topf-Rest: der
+    # addiert die Leistung des Autos wieder hinzu und regelt nie runter
+    # (Fallstrick). Selbstkorrigierend über den ROHEN Bezug: zieht das Auto
+    # aus Akku oder Netz, fällt das Budget sofort.
+    def ev_frisch(last: LastKonfig) -> bool:
+        return (g.ueberschuss is not None and g.ueberschuss_frisch
+                and g.bezug is not None and g.bezug_frisch
+                and (not last.leistungssensor
+                     or (w(last).leistung is not None and w(last).leistung_frisch)))
+
+    def ev_ist(last: LastKonfig) -> float:
+        return _oder(w(last).leistung, 0.0) if last.leistungssensor else 0.0
+
+    # Autos, die sich den PV-Überschuss teilen: freigegeben, gesteckt, nicht
+    # im Netz-Pflichtladen. Reihenfolge = Priorität (Vorrang vorne).
+    teilen = [last for last in reihe if last.ev_budget and granted[last.kennung]
+              and (not last.hat_steck_sensor or w(last).steckt)
+              and w(last).lademerker != MERKER_NETZ]
+    anteil: dict[str, float | None] = {}
+    if len(teilen) >= 2:
+        if all(ev_frisch(last) for last in teilen):
+            summe = max(0.0, surplus - bezug_roh + sum(
+                ev_ist(last) + offsets.get(last.kennung, 0.0) for last in teilen))
+            if summe >= len(teilen) * PHASE1_MIN_W:
+                # Mindestanteil für jedes, den Rest nach Ladebedarf
+                rest = summe - len(teilen) * PHASE1_MIN_W
+                gew = bedarf_gewichte([w(last).bedarf for last in teilen])
+                anteil = {last.kennung: PHASE1_MIN_W + rest * g_i / sum(gew)
+                          for last, g_i in zip(teilen, gew)}
+            else:
+                # Reicht nicht für alle: Vorrang bekommt alles
+                anteil = {last.kennung: (summe if i == 0 else 0.0)
+                          for i, last in enumerate(teilen)}
+        else:
+            anteil = {last.kennung: None for last in teilen}
+
+    ev: dict[str, EvErgebnis] = {}
+    for last in reihe:
+        if not last.ev_budget:
+            continue
+        offset = offsets.get(last.kennung, 0.0)
+        if last.kennung in anteil:
+            budget = anteil[last.kennung]
+        elif ev_frisch(last):
+            budget = max(0.0, ev_ist(last) + surplus - bezug_roh + offset)
+        else:
+            budget = None
+        andere = tuple(o.kennung for o in teilen if o is not last) if last.kennung in anteil else ()
+        if budget is None:
+            ev[last.kennung] = EvErgebnis(None, None, None, offset, andere, w(last).bedarf)
+            continue
+        phasen, ampere = vorschau(budget)
+        ev[last.kennung] = EvErgebnis(budget, phasen, ampere, offset, andere, w(last).bedarf)
+        if andere:
+            # Im Grund sichtbar, warum dieses Auto gerade so viel bekommt
+            grund[last.kennung] += " | teilt PV mit %s: %.0f W (Bedarf %s)" % (
+                ", ".join(andere), budget,
+                " zu ".join(_kwh(w(o).bedarf) for o in [last, *(t for t in teilen if t is not last)]))
 
     # Ergebnis je Last
     ergebnisse: dict[str, LastErgebnis] = {}

@@ -3,8 +3,13 @@
 Lokal:  pip install pytest-homeassistant-custom-component && pytest
 """
 
+from types import MappingProxyType
+
+import pytest
+
 from homeassistant import config_entries
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD
 from altquellen import QUELLEN
@@ -53,6 +58,42 @@ async def _last(hass, entry, name, kennung, typ, daten):
     await hass.async_block_till_done()
     return r
 
+async def _alt_last(hass, entry, name, kennung, typ, daten):
+    """Last eines Typs, der nicht mehr im Menü steht ("generisch", seit
+    1.1.0): direkt als Subentry anlegen, wie ihn der Flow früher gespeichert
+    hat. Solche Lasten gibt es in alten Installationen weiter."""
+    hass.config_entries.async_add_subentry(entry, ConfigSubentry(
+        data=MappingProxyType({"kennung": kennung, "typ": typ, **daten}),
+        subentry_type="last", title=name, unique_id=kennung))
+    await hass.async_block_till_done()
+
+
+VERBRAUCHER = {"schalter": "switch.steckdose_test", "nominal_w": 200}
+
+
+async def test_menue_bietet_verbraucher_statt_generisch(hass):
+    """Seit 1.1.0: "Verbraucher (Schalter)" vorausgewählt, der alte
+    Helfer-Typ ist nicht mehr wählbar. Ein neuer Verbraucher schaltet
+    selbst und steht erst einmal auf "Aus"."""
+    entry = await _haupt(hass)
+    r = await _menue(hass, entry, "last_neu")
+    feld = next(k for k in r["data_schema"].schema if str(k) == "typ")
+    optionen = r["data_schema"].schema[feld].config["options"]
+    assert "verbraucher" in optionen and "generisch" not in optionen
+    assert feld.default() == "verbraucher"
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(
+            r["flow_id"], {"name": "Alt", "kennung": "alt", "typ": "generisch"})
+    hass.states.async_set("switch.steckdose_test", "off")
+    r = await _last(hass, entry, "Heizlüfter", "heizluefter", "verbraucher", VERBRAUCHER)
+    assert r["type"] == FlowResultType.CREATE_ENTRY, r
+    await hass.async_block_till_done()
+    sub = next(iter(entry.subentries.values()))
+    assert sub.data["typ"] == "verbraucher" and sub.data["schalter"] == "switch.steckdose_test"
+    assert hass.states.get("select.brain_heizluefter_modus").state == "Aus"
+    assert hass.states.get("sensor.brain_heizluefter_leistung_gelernt") is not None
+
+
 async def test_wallbox_alte_ids(hass):
     entry = await _haupt(hass)
     r = await _last(hass, entry, "Wallbox", "wallbox", "wallbox", WALLBOX)
@@ -75,9 +116,7 @@ async def test_id_schutz(hass):
     # AppDaemon-Zustand ohne Registry-Eintrag
     hass.states.async_set("sensor.brain_poolpumpe", "gesperrt")
     entry = await _haupt(hass)
-    r = await _last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", GENERISCH)
-    assert r["type"] == FlowResultType.CREATE_ENTRY, r
-    await hass.async_block_till_done()
+    await _alt_last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", GENERISCH)
     reg = er.async_get(hass)
     assert reg.async_get("sensor.brain_poolpumpe") is None
     assert reg.async_get("sensor.brain_poolpumpe_2") is None
@@ -105,8 +144,8 @@ async def test_menue_anlage_und_loeschen(hass):
     Schutz für Voraussetzungen). Keine HA-eigenen Subentry-Knöpfe."""
     entry = await _haupt(hass)
     assert entry.supported_subentry_types == {}
-    await _last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", GENERISCH)
-    await _last(hass, entry, "Poolheizung", "poolheizung", "generisch",
+    await _alt_last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", GENERISCH)
+    await _alt_last(hass, entry, "Poolheizung", "poolheizung", "generisch",
                 {**GENERISCH, "voraussetzung": "poolpumpe"})
     ids = {sub.data["kennung"]: sid for sid, sub in entry.subentries.items()}
     # Pumpe allein löschen geht nicht: Heizung braucht sie

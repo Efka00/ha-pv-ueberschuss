@@ -222,7 +222,7 @@ class HauptRegler(unittest.TestCase):
         self.assertEqual(werte, {
             "engage_delay": 120, "disengage_delay": 90, "engage_confirm": 60,
             "ride_through_abwurf": 60, "ev_headroom": 11000, "ev_laedt_ab": 300,
-            "einspeise_minsoc_frei": 300, "greedy_verdraengung": True})
+            "einspeise_minsoc_frei": 300})
 
     def test_startwert_aus_dem_alten_helfer(self):
         for r in T.HAUPT_REGLER:
@@ -231,8 +231,8 @@ class HauptRegler(unittest.TestCase):
 
     def test_entity_ids(self):
         self.assertEqual(T.HAUPT_IDS["engage_delay"], "number.brain_engage_delay")
-        self.assertEqual(T.HAUPT_IDS["greedy_verdraengung"],
-                         "switch.brain_greedy_verdraengung")
+        # Seit 1.1.0 weg (gezielte Verdrängung)
+        self.assertNotIn("greedy_verdraengung", T.HAUPT_IDS)
 
     def test_planwerte_wie_ladeplan(self):
         # Eine Quelle für Standards: Regler und ladeplan.Einstellungen gleich

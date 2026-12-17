@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 1.0.2:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 1.1.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -46,6 +46,12 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > kurzes „Eingänge fehlen“ mehr nach dem Neuladen. „PV-Erzeugung Dach“ ist
 > nur noch das Dach (DC-Eingang); bisher zählten Carport und Spielhaus im
 > Ist doppelt. Die PV-Korrektur lernt einmal neu aus dem Recorder.
+> 1.1.0: Das Auto verdrängt nur noch so viele Lasten, wie es braucht (der
+> Schalter „Greedy-Verdrängung“ entfällt). Neuer Lasttyp „Verbraucher
+> (Schalter)“ für alles, was nur an/aus kennt. Eine zweite Wallbox an
+> derselben Leitung ist vorbereitet: Überschuss und Leitung (16 A je Phase)
+> werden nach Ladebedarf geteilt (das leerere Auto bekommt mehr), die
+> Entladesperre des Hausakkus gilt für beide.
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau
@@ -96,9 +102,9 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 
 ## Vorgemerkt (Endausbau)
 
-- **Mehrere Wallboxen**: einstellbar, welche Vorrang hat oder ob beide
-  laden. Das EV-Budget muss dann nach Priorität geteilt werden – heute
-  bekäme jede Wallbox den vollen Überschuss.
+- **Mehrere Wallboxen**: seit 1.1.0 vorbereitet (gemeinsame Leitung,
+  geteiltes Budget, eine Entladesperre). Offen: im Betrieb testen, sobald
+  die zweite go-e hängt; ggf. Lastmanagement der go-e-App statt/zusätzlich.
 - **Kalender**: automatische Entscheidung, wer welche Last bekommt
   (z. B. Schichtplan → welches Auto lädt).
 - **Speicher-Nachtladung** (heute Template-Sensoren und Automationen):

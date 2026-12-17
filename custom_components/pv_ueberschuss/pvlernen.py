@@ -1,6 +1,6 @@
 """Lernende Korrektur der PV-Prognose – rein, ohne Home Assistant.
 
-Version 0.3.0
+Version 0.3.1
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung, Prinzipien aus Akkudoktor-EOS
@@ -17,6 +17,11 @@ Changelog:
                        Korrekturfaktor und Prognosefehler leer sind (Verfahren
                        "roh", noch kein Tag geprüft) – "unbekannt" allein sah
                        aus wie ein Fehler.
+    0.3.1  2026-12-17  tage_mit_ist zählt nur Tage mit Ertrag (Ist ab
+                       MIN_KWH). Vorher zählte die Nachtstunde 00:00 mit
+                       0 kWh: Ab 01:00 stand schon der neue Tag in "PV-
+                       Lerntage" (17.12.: 3 statt 2). Nur Anzeige – die
+                       Faktoren zählen ihre Tage ohnehin über die Paare.
 
 WARUM (gefunden 10.12.2026)
     Solcast lag im Dezember morgens beim 3- bis 6-Fachen des Ist und zieht
@@ -134,7 +139,9 @@ class Archiv:
 
     @property
     def tage_mit_ist(self) -> int:
-        return len({z[:10] for z in self.ist})
+        """Tage, an denen schon PV-Ertrag gemessen ist. Nachtstunden (0 kWh)
+        zählen nicht – sonst stünde ab 01:00 der neue Tag schon drin."""
+        return len({z[:10] for z, kwh in self.ist.items() if kwh >= MIN_KWH})
 
     def als_dict(self) -> dict[str, Any]:
         return {"prognosen": self.prognosen, "ist": self.ist}

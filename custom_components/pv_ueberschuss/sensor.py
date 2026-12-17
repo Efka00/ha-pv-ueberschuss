@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.13.0
+Version 0.14.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -48,6 +48,10 @@ Changelog:
                        Hausakku voll um: hält "voll seit" fest statt jede
                        Minute neu. Attribut "stand" in Worten an "voll um",
                        PV-Korrektur nächste Stunde und PV-Prognosefehler.
+    0.14.0 2026-12-17  Zwei Wallboxen sichtbar: EV-Budget mit Attributen
+                       geteilt_mit, ladebedarf_kwh, leitung; Grund und
+                       Status-Attribut "grund" nennen die geteilte Leitung
+                       ("Leitung geteilt: 10 von 16 A ...").
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -177,6 +181,12 @@ class _LastSensor(LastEntity, SensorEntity):
         e = self.brain.ergebnis
         return None if e is None else e.lasten.get(self.last.kennung)
 
+    def _grund(self, le: LastErgebnis) -> str:
+        """Grund aus der Logik, bei einer Wallbox mit geteilter Leitung
+        ergänzt (das weiß nur der Aktor, seit 0.14.0)."""
+        hinweis = getattr(self.brain.aktoren.get(self.last.kennung), "leitung_hinweis", None)
+        return le.grund if not hinweis else "%s | %s" % (le.grund, hinweis)
+
 
 class StatusSensor(_LastSensor):
     """sensor.brain_<kennung> – frei/gesperrt."""
@@ -204,7 +214,7 @@ class StatusSensor(_LastSensor):
             return None
         # Kompatibilität: Attribute wie pv_allocator.py v2.0
         return {
-            "grund": le.grund,
+            "grund": self._grund(le),
             "prioritaet": le.prioritaet,
             "modus": le.modus,
             "ist_leistung_w": le.ist_w,
@@ -225,7 +235,7 @@ class GrundSensor(_LastSensor):
     @property
     def native_value(self) -> str | None:
         le = self._ergebnis()
-        return None if le is None else le.grund[:MAX_ZUSTAND]
+        return None if le is None else self._grund(le)[:MAX_ZUSTAND]
 
 
 # ---- Je Wallbox ---------------------------------------------------------------
@@ -268,6 +278,12 @@ class EvBudgetSensor(_EvSensor):
             "vorschau_phasen": ev.phasen,
             "vorschau_ampere": ev.ampere,
             "spaetschicht_offset_w": round(ev.offset, 1),
+            # Zwei Wallboxen (seit 0.14.0): mit wem geteilt, eigener
+            # Ladebedarf bis MaxSOC, Stand der gemeinsamen Leitung
+            "geteilt_mit": list(ev.geteilt_mit),
+            "ladebedarf_kwh": None if ev.bedarf is None else round(ev.bedarf, 1),
+            "leitung": getattr(self.brain.aktoren.get(self.last.kennung),
+                               "leitung_hinweis", None),
             "hinweis": EV_HINWEIS,
             "stand": self.brain.stand,
         }

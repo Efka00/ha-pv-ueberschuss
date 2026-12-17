@@ -237,3 +237,95 @@ class Einstecken(unittest.TestCase):
 
     def test_ohne_ziel_keine_erinnerung(self):
         self.assertFalse(W.einstecken_noetig(False, 35, None, "Automatik", True))
+
+
+def box(k, phasen, wunsch, ist=0):
+    return W.LeitungsBox(k, phasen, wunsch, ist)
+
+
+DREI = (1, 2, 3)
+
+
+class GemeinsameLeitung(unittest.TestCase):
+    """Zwei go-e an einer 16-A-Leitung, zweite mit gedrehten Phasen (L2).
+    Martin 17.12.2026: nachts "8 A für beide"."""
+
+    def test_eine_box_bekommt_alles(self):
+        self.assertEqual(W.leitung_verteilen(16, [box("a", DREI, 16)]), {"a": 16})
+
+    def test_nachts_beide_dreiphasig_8_8(self):
+        self.assertEqual(W.leitung_verteilen(16, [box("a", DREI, 16), box("b", DREI, 16)]),
+                         {"a": 8, "b": 8})
+
+    def test_ungerades_ampere_an_den_vorrang(self):
+        self.assertEqual(W.leitung_verteilen(15, [box("a", DREI, 16), box("b", DREI, 16)]),
+                         {"a": 8, "b": 7})
+
+    def test_weniger_wunsch_gibt_frei(self):
+        # Box 2 will nur 6 A (PV einphasig): Box 1 bekommt 10 A
+        self.assertEqual(W.leitung_verteilen(16, [box("a", DREI, 16), box("b", (2,), 6)]),
+                         {"a": 10, "b": 6})
+
+    def test_gedrehte_phasen_einphasig_kommen_sich_nicht_in_die_quere(self):
+        # Beide einphasig: Box 1 auf L1, Box 2 auf L2 -> je 16 A
+        self.assertEqual(W.leitung_verteilen(16, [box("a", (1,), 16), box("b", (2,), 16)]),
+                         {"a": 16, "b": 16})
+        # Ohne Drehung (beide L1): teilen
+        self.assertEqual(W.leitung_verteilen(16, [box("a", (1,), 16), box("b", (1,), 16)]),
+                         {"a": 8, "b": 8})
+
+    def test_box_die_nicht_laedt_zaehlt_nicht(self):
+        self.assertEqual(W.leitung_verteilen(16, [box("a", DREI, 16), box("b", (), 0)]),
+                         {"a": 16, "b": 0})
+
+    def test_nie_ueberlasten_solange_die_andere_noch_runterregelt(self):
+        # Box 1 steht noch auf 16 A, Box 2 will starten: ihr Anteil wäre 8,
+        # die Leitung gibt neben Box 1 aber erst 0 her
+        boxen = [box("a", DREI, 16, ist=16), box("b", DREI, 16)]
+        self.assertEqual(W.leitung_grenze(16, boxen, "b"), 0)
+        self.assertEqual(W.leitung_grenze(16, boxen, "a"), 8)
+        # Box 1 ist auf 8 herunter: jetzt darf Box 2 auf 8
+        boxen = [box("a", DREI, 16, ist=8), box("b", DREI, 16)]
+        self.assertEqual(W.leitung_grenze(16, boxen, "b"), 8)
+
+    def test_wer_mehr_braucht_bekommt_mehr(self):
+        # Nachts beide dreiphasig: 4 A über den 6 A, Bedarf 30 : 5 kWh
+        a = W.LeitungsBox("a", DREI, 16, 0, gewicht=5.0)
+        b = W.LeitungsBox("b", DREI, 16, 0, gewicht=30.0)
+        self.assertEqual(W.leitung_verteilen(16, [a, b]), {"a": 6, "b": 10})
+        # 2 : 1 -> 4 A Rest im Verhältnis (gerundet nach Höchstzahl)
+        a = W.LeitungsBox("a", DREI, 16, 0, gewicht=20.0)
+        b = W.LeitungsBox("b", DREI, 16, 0, gewicht=10.0)
+        self.assertEqual(W.leitung_verteilen(16, [a, b]), {"a": 9, "b": 7})
+
+    def test_gleicher_bedarf_wie_reihum(self):
+        a = W.LeitungsBox("a", DREI, 16, 0, gewicht=12.0)
+        b = W.LeitungsBox("b", DREI, 16, 0, gewicht=12.0)
+        self.assertEqual(W.leitung_verteilen(15, [a, b]), {"a": 8, "b": 7})
+
+    def test_volles_auto_bekommt_rest_wenn_das_andere_nicht_mehr_will(self):
+        a = W.LeitungsBox("a", DREI, 8, 0, gewicht=30.0)
+        b = W.LeitungsBox("b", DREI, 16, 0, gewicht=0.0)
+        self.assertEqual(W.leitung_verteilen(16, [a, b]), {"a": 8, "b": 8})
+
+    def test_belegte_phasen(self):
+        self.assertEqual(W.belegte_phasen(3, 2), DREI)
+        self.assertEqual(W.belegte_phasen(1, 2), (2,))
+        self.assertEqual(W.belegte_phasen(1, None), (1,))
+        self.assertEqual(W.belegte_phasen(None, 2), ())
+
+
+class EntladesperreAllerWallboxen(unittest.TestCase):
+
+    def test_eine_sperrt_alle_gesperrt(self):
+        self.assertEqual(W.akku_soll_gesamt("normal", ["laden"]), "laden")
+        self.assertEqual(W.akku_soll_gesamt("laden", ["normal"]), "laden")
+        self.assertEqual(W.akku_soll_gesamt("normal", ["normal"]), "normal")
+
+    def test_eigene_deaktiviert(self):
+        self.assertIsNone(W.akku_soll_gesamt(None, ["normal"]))
+        self.assertEqual(W.akku_soll_gesamt(None, ["laden"]), "laden")
+
+    def test_eine_wallbox_wie_bisher(self):
+        for soll in ("laden", "normal", None):
+            self.assertEqual(W.akku_soll_gesamt(soll, []), soll)

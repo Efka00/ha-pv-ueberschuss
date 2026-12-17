@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 1.0.2
+Version 1.1.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -94,6 +94,16 @@ Changelog:
                        auch am PV-Ist (tagesbilanz.py) und baut sich beim
                        Umstellen und beim ersten Start einmal neu aus dem
                        Recorder auf.
+    1.1.0  2026-12-17  Gezielte Verdrängung statt Greedy (logik.py 0.5.0,
+                       Schalter entfällt). Lasttyp "Verbraucher (Schalter)",
+                       "Generisch" nicht mehr im Menü (lasttypen.py 0.11.0).
+                       Zweite Wallbox vorbereitet: Budget und gemeinsame
+                       Leitung (16 A je Phase) nach Ladebedarf geteilt – das
+                       leerere Auto bekommt mehr –, Entladesperre über alle
+                       (wallbox.py 0.6.0, aktor.py 0.10.0, brain.py 0.12.0).
+                       Grund/Attribute zeigen Teilen und Verdrängung
+                       (sensor.py 0.14.0). Kalibriertage ohne reine
+                       Nachtstunden (pvlernen.py).
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.10.1
+Version 0.11.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -62,6 +62,16 @@ Changelog:
     0.10.0 2026-12-16  IDs der Sensoren PV-Prognose heute, Verbleibende Energie,
                        Prognose-Treffer gestern/Schnitt.
     0.10.1 2026-12-16  IDs der Sensoren PV-Prognose Tag 3 bis 7.
+    0.11.0 2026-12-17  Neuer Typ "verbraucher" (Verbraucher mit Schalter):
+                       dieselben Felder wie der Entfeuchter, aber neutrale
+                       Startwerte – für jedes Gerät, das nur ein- und aus-
+                       geschaltet wird. Der Typ "generisch" (Phase 1, Regler
+                       als HA-Helfer) steht nicht mehr im Menü
+                       (LastTyp.im_menue); bestehende Lasten laufen weiter.
+                       Globaler Regler "Greedy-Verdrängung" entfällt (logik
+                       verdrängt gezielt). Wallbox: Feld "phase_einphasig"
+                       (an welcher Phase sie einphasig lädt, für die
+                       gemeinsame Leitung zweier Wallboxen).
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -385,9 +395,8 @@ HAUPT_REGLER: tuple[Regler, ...] = (
            maximum=3000, schritt=50, einheit="W",
            alt_entity="input_number.brain_einspeise_minsoc_frei", konfig=True,
            icon="mdi:transmission-tower-export"),
-    Regler("greedy_verdraengung", REGLER_SCHALTER, "greedy_verdraengung", True,
-           alt_entity="input_boolean.brain_greedy_verdraengung", konfig=True,
-           icon="mdi:arrow-collapse-down"),
+    # "greedy_verdraengung" (Schalter) gibt es seit 1.1.0 nicht mehr: Das
+    # Auto verdrängt gezielt, nur so viel, wie es braucht (logik.py 0.5.0).
 )
 
 # Boost der Pool-Wärmepumpe: heizt unabhängig von Modus und Freigabe bis
@@ -433,11 +442,21 @@ class LastTyp:
     # So lange nach dem Einschalten wird nicht gelernt (Anlaufspitze,
     # Kompressor der Klima zieht erst nach einigen Minuten).
     anlauf_s: float = 60
+    # False = nicht mehr unter "Last hinzufügen" wählbar. Bestehende Lasten
+    # dieses Typs laufen weiter und lassen sich bearbeiten (seit 0.11.0:
+    # "generisch", dessen Regler HA-Helfer sind – die gibt es nicht mehr).
+    im_menue: bool = True
 
 
 # ---- Zusätzliche Felder der Wallbox ---------------------------------------
 
 WALLBOX: tuple[Feld, ...] = (
+    # Phase, an der die Wallbox EINPHASIG lädt (go-e: L1 des Anschlusses).
+    # Hängen zwei Wallboxen an einer Leitung, wird die zweite mit gedrehten
+    # Phasen angeschlossen (L2-L3-L1) – dann lädt sie einphasig auf L2 und
+    # kommt der ersten nicht in die Quere. Gemeinsame Leitung: siehe
+    # const.CONF_LEITUNG, wallbox.leitung_verteilen (seit 1.1.0).
+    Feld("phase_einphasig", ART_ZAHL, standard=1, minimum=1, maximum=3, schritt=1),
     # Auto gesteckt? Sonst "Auto abgesteckt", gesperrt.
     Feld("steckt", ART_ENTITY, ("binary_sensor",)),
     # Gierig: reserviert ev_headroom, verdrängt niederpriore Lasten.
@@ -548,7 +567,7 @@ HAUSAKKU_SENSOREN = ("ziel_soc", "ziel_herleitung", "ladestart", "soc_prognose",
 LASTTYPEN: dict[str, LastTyp] = {
     t.schluessel: t
     for t in (
-        LastTyp("generisch", HELFER_REGLER + GEMEINSAM),
+        LastTyp("generisch", HELFER_REGLER + GEMEINSAM, im_menue=False),
         # Phase 2: schalten selbst, eigene Regler. Standardwerte = Helfer-
         # stand vom 04.12.2026.
         LastTyp(
@@ -581,6 +600,18 @@ LASTTYPEN: dict[str, LastTyp] = {
             SCHALTER + GEMEINSAM,
             {"nominal_w": 300, "einschalten_ab": 350, "abwerfen_ab": 200,
              "minsoc": 80},
+            aktor="schalter", eigene_regler=LERN_REGLER, geraet_feld="schalter",
+            lernt=True, anlauf_s=60,
+        ),
+        # Verbraucher mit Schalter (seit 0.11.0): technisch dasselbe wie der
+        # Entfeuchter – ein switch, optional ein Leistungssensor, Mindest-
+        # laufzeit/-pause, gelernte Einschaltschwelle. Nur ohne dessen
+        # Vorbelegung (300 W, MinSOC 80 %): Es gelten die allgemeinen
+        # Standards (500 W, Abwerfen ab 300 W, MinSOC 50 %, Modus "Aus" –
+        # ein neues Gerät schaltet erst, wenn man es auf Automatik stellt).
+        LastTyp(
+            "verbraucher",
+            SCHALTER + GEMEINSAM,
             aktor="schalter", eigene_regler=LERN_REGLER, geraet_feld="schalter",
             lernt=True, anlauf_s=60,
         ),
@@ -624,7 +655,7 @@ def alle_regler(typ: LastTyp) -> tuple[Regler, ...]:
 GRUPPEN: dict[str, tuple[bool, tuple[str, ...]]] = {
     # name: (zugeklappt, Felder)
     "geraet": (False, (
-        "schalter", "klima", "nur_kuehlen", "frc", "psm", "amp", "acs",
+        "schalter", "klima", "nur_kuehlen", "frc", "psm", "phase_einphasig", "amp", "acs",
         "auto_status", "steckt", "soc_auto", "zaehler", "freigabe", "leistung",
         "nominal_w")),
     "zuteilung": (False, (

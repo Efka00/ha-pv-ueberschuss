@@ -7,9 +7,11 @@ Lokal:  pip install pytest-homeassistant-custom-component && pytest
 from __future__ import annotations
 
 from datetime import timedelta
+from types import MappingProxyType
 
 import pytest
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
@@ -45,7 +47,7 @@ ZUSTAENDE = {
     REGLER_STANDARD["engage_delay"]: "0", REGLER_STANDARD["disengage_delay"]: "0",
     REGLER_STANDARD["ev_headroom"]: "11000", REGLER_STANDARD["ev_laedt_ab"]: "300",
     REGLER_STANDARD["ride_through_abwurf"]: "60", REGLER_STANDARD["engage_confirm"]: "0",
-    REGLER_STANDARD["einspeise_minsoc_frei"]: "300", REGLER_STANDARD["greedy_verdraengung"]: "on",
+    REGLER_STANDARD["einspeise_minsoc_frei"]: "300",
     "input_select.ev1_ladeeinstellung": "PV", "input_number.ev1_minsoc_byd": "70",
     "input_number.ev1_minsoc_ev": "20", "input_number.ev1_maxsoc_ev": "90",
     "input_number.ev1_poweron": "1200", "input_number.ev1_poweroff": "550",
@@ -495,3 +497,113 @@ async def test_vollladen_endet_nach_24_stunden(hass, uhr, freezer):
     await aktor._takt(None)
     await hass.async_block_till_done()
     assert hass.states.get(VOLL).state == "off"
+
+
+# -- Zweite Wallbox an derselben Leitung (1.1.0, noch hypothetisch) -----------
+
+FRC2, PSM2, AMP2, ACS2 = ("select.goe2_frc", "select.goe2_psm", "number.goe2_amp",
+                          "switch.goe2_acs")
+STATUS2, STECKT2, SOC2, NRG2 = ("sensor.goe2_car", "binary_sensor.goe2_car",
+                                "sensor.ev2_soc", "sensor.goe2_nrg")
+GOE2 = {**GOE, "kennung": "wallbox2", "frc": FRC2, "psm": PSM2, "amp": AMP2, "acs": ACS2,
+        "auto_status": STATUS2, "steckt": STECKT2, "soc_auto": SOC2, "leistung": NRG2,
+        "phase_einphasig": 2}
+ZUSTAENDE2 = {FRC2: "Don't charge", PSM2: "Force three phases", AMP2: "16", ACS2: "on",
+              STATUS2: "Complete", STECKT2: "on", SOC2: "72", NRG2: "0"}
+
+
+async def _zwei(hass, uhr, monkeypatch):
+    for eid, wert in ZUSTAENDE2.items():
+        monkeypatch.setitem(ZUSTAENDE, eid, wert)
+    entry = await _einrichten(hass, GOE)
+    hass.config_entries.async_add_subentry(entry, ConfigSubentry(
+        data=MappingProxyType(GOE2), subentry_type="last", title="Wallbox 2",
+        unique_id="wallbox2"))
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_zweite_wallbox_uebernimmt_nichts_vom_ersten_auto(hass, uhr, monkeypatch):
+    monkeypatch.setitem(ZUSTAENDE, "input_select.ev1_lademerker", "MinSOC")
+    entry = await _zwei(hass, uhr, monkeypatch)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "MinSOC"
+    assert hass.states.get("sensor.brain_wallbox2_lademerker").state == "AutoAus"
+    assert [a.last.kennung for a in entry.runtime_data.wallboxen] == ["wallbox", "wallbox2"]
+
+
+async def test_zwei_autos_nachts_teilen_die_leitung(hass, uhr, monkeypatch):
+    """Beide müssen aus dem Netz laden: 8 A / 8 A, nie mehr als 16 A je Phase."""
+    monkeypatch.setitem(ZUSTAENDE, QUELLEN["ueberschuss"], "0")   # Nacht
+    entry = await _zwei(hass, uhr, monkeypatch)
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "Charge"
+    assert hass.states.get(FRC2).state == "Don't charge"
+    assert hass.states.get(AMP).state == "16"                  # allein: volle Leitung
+    hass.states.async_set(STATUS, "Charging")
+    hass.states.async_set(SOC2, "15")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC2).state == "Charge"
+    assert hass.states.get(AMP).state == "8"                   # erst herunter …
+    assert hass.states.get(AMP2).state == "8"                  # … dann die zweite
+    hass.states.async_set(STATUS2, "Charging")
+    for aktor in entry.runtime_data.wallboxen:                 # Takt hält 8/8
+        await aktor._takt(None)
+    await hass.async_block_till_done()
+    assert (hass.states.get(AMP).state, hass.states.get(AMP2).state) == ("8", "8")
+    # Auto 2 fertig: Auto 1 bekommt die ganze Leitung zurück
+    hass.states.async_set(STATUS2, "Complete")
+    entry.runtime_data.aktoren["wallbox2"]._start_seit = None
+    await entry.runtime_data.aktoren["wallbox"]._takt(None)
+    await hass.async_block_till_done()
+    assert hass.states.get(AMP).state == "16"
+
+
+async def test_entladesperre_bleibt_solange_eine_wallbox_sie_braucht(hass, uhr, monkeypatch):
+    entry = await _zwei(hass, uhr, monkeypatch)
+    hass.states.async_set(SOC, "15")                           # Auto 1: Netzladen
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(SPERRE).state == "15000"
+    # Auto 2 lädt nicht und will "normal" – darf die Sperre nicht lösen
+    await _zyklus(hass, uhr)
+    await entry.runtime_data.aktoren["wallbox2"]._akku_pruefen()
+    await hass.async_block_till_done()
+    assert hass.states.get(SPERRE).state == "15000"
+
+
+async def test_pv_einphasig_auf_l2_neben_netzladen(hass, uhr, monkeypatch):
+    """Auto 1 lädt dreiphasig aus dem Netz, Auto 2 startet PV einphasig auf
+    L2 (gedrehte Phasen): Auto 2 bekommt 6 A, Auto 1 die restlichen 10 A."""
+    entry = await _zwei(hass, uhr, monkeypatch)
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(PSM2).state == "Force single phase"
+    assert (hass.states.get(AMP).state, hass.states.get(AMP2).state) == ("10", "6")
+
+
+async def test_leeres_auto_bekommt_mehr_von_der_leitung(hass, uhr, monkeypatch):
+    """Martin 17.12.: Wer mehr braucht, bekommt mehr. Beide laden nachts aus
+    dem Netz, Auto 1 braucht bis MaxSOC 90 % viel, Auto 2 bis 30 % wenig."""
+    monkeypatch.setitem(ZUSTAENDE, QUELLEN["ueberschuss"], "0")
+    entry = await _zwei(hass, uhr, monkeypatch)
+    brain = entry.runtime_data
+    brain.regler_setzen(brain.last_von("wallbox2"), "maxsoc_ev", 30)
+    hass.states.async_set(SOC, "15")
+    hass.states.async_set(SOC2, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    hass.states.async_set(STATUS, "Charging")
+    hass.states.async_set(STATUS2, "Charging")
+    for aktor in brain.wallboxen:
+        await aktor._takt(None)
+    await hass.async_block_till_done()
+    assert (hass.states.get(AMP).state, hass.states.get(AMP2).state) == ("10", "6")
+    # Sichtbar: Grund und Attribute nennen Leitung und Bedarf (64 : 13 kWh)
+    grund = hass.states.get("sensor.brain_wallbox_grund").state
+    assert "Leitung geteilt mit wallbox2: 10 von 16 A (Bedarf 64 kWh zu 13 kWh)" in grund
+    budget = hass.states.get("sensor.brain_wallbox2_ev_budget").attributes
+    assert budget["leitung"].startswith("Leitung geteilt mit wallbox: 6 von 16 A")
+    assert budget["ladebedarf_kwh"] == 12.8

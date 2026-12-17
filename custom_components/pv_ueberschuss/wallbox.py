@@ -1,6 +1,6 @@
 """Ladesteuerung der Wallbox (go-e) – rein, ohne Home Assistant.
 
-Version 0.5.0
+Version 0.6.0
 
 Changelog:
     0.1.0  2026-12-05  Port von automation.ev1_charging (Zustandsautomat
@@ -27,6 +27,32 @@ Changelog:
     0.5.0  2026-12-14  Netz-Limit: ampere_netzlimit() – höchster Ladestrom,
                        bei dem der Netzbezug unter dem Limit bleibt
                        (Hauptsicherung 3×35 A, zwei Autos + Kochfeld).
+    0.6.0  2026-12-17  Vorbereitet für eine zweite Wallbox an derselben
+                       Leitung (Martin: zweite go-e am selben 2,5-mm²-Kabel,
+                       16-A-Sicherung, Phasen gedreht): leitung_verteilen /
+                       leitung_grenze teilen 16 A je Phase fair auf, und
+                       akku_soll_gesamt sperrt den Hausakku, sobald EINE
+                       Wallbox es verlangt. Die Ampere über 6 A teilen sich
+                       nach Ladebedarf (LeitungsBox.gewicht).
+
+GEMEINSAME LEITUNG (seit 0.6.0)
+    Zwei Wallboxen an einer 16-A-Leitung dürfen zusammen je Phase nicht mehr
+    als 16 A ziehen. Dreiphasig belegt eine Box L1–L3, einphasig nur ihre
+    Phase (Feld phase_einphasig; die zweite Box hängt mit gedrehten Phasen
+    an L2). Verteilt wird fair (Martin 17.12.: nachts "8 A für beide"):
+    jede ladende Box zuerst 6 A (sonst kann sie nicht laden), dann reihum
+    je 1 A, bis ihr Wunsch erfüllt oder eine ihrer Phasen voll ist. Die Box
+    mit Vorrang steht in der Reihe vorn – ein ungerades Ampere bekommt sie.
+    Seit 1.1.0 nach Ladebedarf gewichtet (Martin 17.12.: "der weniger hat,
+    bekommt entsprechend mehr"): Die Ampere über 6 A gehen im Verhältnis
+    des Bedarfs bis MaxSOC (Höchstzahlverfahren). Gleicher Bedarf:
+    Beispiele bei 16 A: beide dreiphasig 16 A gewünscht -> 8/8; Box 1
+    dreiphasig, Box 2 einphasig auf L2 -> 8/8, Box 1 nutzt L1/L3 dann nur
+    zur Hälfte; will Box 2 nur 6 A, bekommt Box 1 10 A.
+    NIE ÜBERLASTEN: Eine Box geht nur so weit hoch, wie die Leitung neben dem
+    hergibt, was die anderen GERADE eingestellt haben (leitung_grenze).
+    Wer herunter muss, regelt sofort (aktor: leitung_freimachen); wer
+    hinauf darf, folgt im nächsten Takt.
 
 MODI (entschieden 05.12.2026)
     Automatik    PV-Laden und Netz-Pflichtladen (früher Ladeeinstellung "PV")
@@ -309,6 +335,82 @@ def ampere_netzlimit(limit_w: float | None, bezug_w: float | None,
         return None
     erlaubt = limit_w - (bezug_w - (wallbox_w or 0.0))
     return int(erlaubt // (VOLT * phasen))
+
+
+def akku_soll_gesamt(eigen: str | None, andere: list[str | None]) -> str | None:
+    """Entladesperre über alle Wallboxen: gesperrt ("laden"), sobald EINE
+    es verlangt – sonst gilt die eigene Regel. Ohne das würde Box 1 beim
+    Netzladen sperren und Box 2 (lädt nicht) in jedem Zyklus wieder
+    freigeben."""
+    if "laden" in (eigen, *andere):
+        return "laden"
+    return eigen
+
+
+@dataclass(frozen=True)
+class LeitungsBox:
+    """Eine Wallbox an der gemeinsamen Leitung."""
+
+    kennung: str
+    phasen: tuple[int, ...]   # belegte Phasen: (1, 2, 3) oder z. B. (2,)
+    wunsch: int               # gewünschter Strom in A, 0 = lädt nicht
+    ist: int                  # gerade eingestellter Strom, 0 = lädt nicht
+    gewicht: float = 1.0      # Ladebedarf (logik.bedarf_gewichte); gleich = fair
+
+
+def belegte_phasen(phasen: int | None, phase_einphasig: int | None) -> tuple[int, ...]:
+    """Welche Phasen eine Box belegt (psm 1/3, Feld phase_einphasig)."""
+    if phasen == 3:
+        return (1, 2, 3)
+    if phasen == 1:
+        p = int(phase_einphasig or 1)
+        return (p,) if p in (1, 2, 3) else (1,)
+    return ()
+
+
+def leitung_verteilen(limit: int, boxen: list[LeitungsBox]) -> dict[str, int]:
+    """Fairer Anteil je Box in A (siehe GEMEINSAME LEITUNG). ``boxen`` in
+    der Reihenfolge des Vorrangs. 0 = lädt nicht oder passt nicht mehr
+    (unter 6 A geht nicht; bei 16 A und zwei Boxen kommt das nicht vor)."""
+    rest = {p: limit for p in (1, 2, 3)}
+    anteil = {b.kennung: 0 for b in boxen}
+    aktiv = []
+    for b in boxen:
+        if b.wunsch <= 0 or not b.phasen:
+            continue
+        # Unter 6 A lädt eine go-e nicht: erst jeder Box ihre 6 A
+        if all(rest[p] >= AMPERE_MIN for p in b.phasen):
+            for p in b.phasen:
+                rest[p] -= AMPERE_MIN
+            anteil[b.kennung] = AMPERE_MIN
+            aktiv.append(b)
+    # Den Rest ampereweise: jeweils an die Box, die im Verhältnis zu ihrem
+    # Gewicht (Ladebedarf) am wenigsten über 6 A hat (Höchstzahlverfahren).
+    # Gleiche Gewichte = reihum, bei Gleichstand der Vorrang.
+    while True:
+        kandidaten = [b for b in aktiv if anteil[b.kennung] < b.wunsch
+                      and all(rest[p] >= 1 for p in b.phasen)]
+        if not kandidaten:
+            return anteil
+        b = max(kandidaten, key=lambda b: max(b.gewicht, 1e-6)
+                / (anteil[b.kennung] - AMPERE_MIN + 1))
+        for p in b.phasen:
+            rest[p] -= 1
+        anteil[b.kennung] += 1
+
+
+def leitung_grenze(limit: int, boxen: list[LeitungsBox], kennung: str) -> int:
+    """Höchster Strom, den ``kennung`` JETZT einstellen darf: ihr fairer
+    Anteil, aber nicht mehr, als die Leitung neben dem hergibt, was die
+    anderen gerade eingestellt haben (die regeln vielleicht erst herunter).
+    Kann unter 6 A liegen – dann muss erst eine andere Box herunter."""
+    box = next(b for b in boxen if b.kennung == kennung)
+    anteil = leitung_verteilen(limit, boxen)[kennung]
+    if not box.phasen:
+        return anteil
+    frei = min(limit - sum(o.ist for o in boxen if o.kennung != kennung and p in o.phasen)
+               for p in box.phasen)
+    return max(0, min(anteil, frei))
 
 
 def begrenzt(ampere: int | None) -> int:

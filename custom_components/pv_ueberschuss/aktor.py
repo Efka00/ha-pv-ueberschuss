@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.9.0
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -44,6 +44,15 @@ Changelog:
                        (hausakku.py). Die Wallbox entscheidet weiter nach
                        wallbox.akku_soll, geschrieben wird über den Hausakku.
                        Ohne Hausakku-Gerät gelten die alten Wallbox-Felder.
+    0.10.0 2026-12-17  Wallbox: vorbereitet für eine zweite Box an derselben
+                       Leitung. Ampere werden auf den fairen Anteil der
+                       Leitung begrenzt (brain.leitung_grenze), vor einem
+                       Start regeln die anderen Boxen sofort herunter
+                       (leitung_freimachen). Entladesperre über alle
+                       Wallboxen (wallbox.akku_soll_gesamt). Ladebedarf bis
+                       MaxSOC (bedarf_bis_max) gewichtet das Teilen;
+                       leitung_hinweis zeigt es in Grund und Attributen. Mit
+                       einer Wallbox ändert sich nichts.
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -690,6 +699,15 @@ class WallboxAktor(Aktor):
         Je 1 s Abstand, wie in der Automation (go-e über MQTT verschluckt
         sonst Befehle). Ein Lock verhindert, dass sich zwei Läufe mischen.
 
+    ZWEITE WALLBOX (seit 0.10.0)
+        Hängen zwei Wallboxen an einer Leitung, meldet jede dem Brain, was
+        sie gerade will und eingestellt hat (leitung_box), dazu ihren
+        Ladebedarf bis MaxSOC (bedarf_bis_max): Wer mehr braucht, bekommt
+        mehr von den Ampere über 6 A. Ihr Ladestrom
+        wird auf den fairen Anteil begrenzt (_mit_leitung); bevor sie
+        startet, regeln die anderen sofort herunter. Die Entladesperre
+        richtet sich nach ALLEN Wallboxen (eine sperrt -> gesperrt).
+
     AKKU-SCHUTZ (seit 0.5.1)
         Nach jedem Zyklus wird die Sperre mit wallbox.akku_soll abgeglichen
         – auch wenn kein Zweig passt (Manuell, Laden per App) und bei
@@ -731,6 +749,14 @@ class WallboxAktor(Aktor):
         self._frc_soll: str | None = None
         # Netz-Limit greift gerade (nur fürs Log: Beginn und Ende melden)
         self._limit_aktiv = False
+        # Gemeinsame Leitung (seit 0.10.0): gewünschter Strom und Beginn des
+        # letzten Starts (bis das Auto "Charging" meldet, belegt die Box die
+        # Leitung schon – sonst regelte die andere in der Zeit wieder hoch).
+        self._wunsch = 0
+        self._start_seit: datetime | None = None
+        self._leitung_aktiv = False
+        # Anzeige (sensor.py): "Leitung geteilt: 10 von 16 A (...)", sonst None
+        self.leitung_hinweis: str | None = None
 
     # -- Zustand ----------------------------------------------------------------
 
@@ -825,6 +851,13 @@ class WallboxAktor(Aktor):
         return self._daten.get("soc_fehler")
 
     @property
+    def bedarf_bis_max(self) -> float | None:
+        """kWh bis MaxSOC (Vollladen: 100 %) – Gewicht, wenn zwei Autos
+        sich Überschuss oder Leitung teilen (seit 0.10.0)."""
+        ziel = wb.VOLL_MINSOC if self._regler("vollladen") else self.grenzen()[1]
+        return sc.ladebedarf(self.soc_effektiv, ziel, self._faktor())
+
+    @property
     def ladebedarf(self) -> float | None:
         """kWh am Zähler bis zum wirksamen Netz-Boden (sensor.ev1_ladebedarf)."""
         return sc.ladebedarf(self.soc_effektiv, self.minsoc_ev_wirksam, self._faktor())
@@ -875,20 +908,92 @@ class WallboxAktor(Aktor):
         z = self.hass.states.get(eid) if eid else None
         return umwandeln(z.state if z else None)
 
+    # -- Gemeinsame Leitung und Entladesperre (seit 0.10.0) -------------------------
+
+    START_FENSTER = timedelta(minutes=2)
+
+    def akku_soll_eigen(self) -> str | None:
+        """Was DIESE Wallbox für die Entladesperre verlangt (wallbox.akku_soll)."""
+        return wb.akku_soll(self._daten.get("merker", wb.AUTOAUS),
+                            self._wert("auto_status", text) == wb.STATUS_LAEDT,
+                            self.brain.modus(self.last) or wb.AUTOMATIK)
+
+    def _phasen_ist(self) -> int | None:
+        psm = self._wert("psm", text)
+        return 1 if psm == wb.EINPHASIG else (3 if psm == wb.DREIPHASIG else None)
+
+    def _belegt_leitung(self) -> bool:
+        """Lädt das Auto, oder läuft gerade ein Start (bis 2 min)?"""
+        if self._wert("auto_status", text) == wb.STATUS_LAEDT:
+            return True
+        return (self._start_seit is not None
+                and dt_util.utcnow() - self._start_seit < self.START_FENSTER)
+
+    def leitung_box(self, phasen: int | None = None, wunsch: int | None = None,
+                    gewicht: float = 1.0) -> wb.LeitungsBox:
+        """Diese Wallbox an der gemeinsamen Leitung (wallbox.LeitungsBox).
+        ``phasen``/``wunsch`` gesetzt = so, wie sie gleich laden will."""
+        belegt = self._belegt_leitung() or wunsch is not None
+        ph = phasen if phasen is not None else self._phasen_ist()
+        return wb.LeitungsBox(
+            self.last.kennung,
+            wb.belegte_phasen(ph, self.last.daten.get("phase_einphasig")),
+            (self._wunsch if wunsch is None else wunsch) if belegt else 0,
+            int(self._wert("amp") or 0) if self._belegt_leitung() else 0, gewicht)
+
+    def _hinweis(self, ampere: int) -> str:
+        """Text für Grund/Attribut: wie viel der Leitung, mit wem, warum."""
+        andere = [a for a in self.brain.wallboxen if a is not self]
+        bedarf = " zu ".join("?" if b is None else "%.0f kWh" % b
+                             for b in [self.bedarf_bis_max, *(a.bedarf_bis_max for a in andere)])
+        return "Leitung geteilt mit %s: %d von %d A (Bedarf %s)" % (
+            ", ".join(a.last.kennung for a in andere), ampere,
+            self.brain._leitung_limit(), bedarf)
+
+    async def leitung_herunter(self, ampere: int) -> None:
+        """Eine andere Wallbox braucht ihren Anteil: sofort herunter."""
+        self.leitung_hinweis = self._hinweis(ampere)
+        _LOGGER.info("%s: Leitung geteilt, Ladestrom -> %d A", self.last.kennung, ampere)
+        await self._dienst("number", "set_value", self.last.daten["amp"], value=ampere)
+
+    def _mit_leitung(self, ziel: int, phasen: int | None, wunsch: int | None = None) -> int:
+        """Ladestrom auf den Anteil an der gemeinsamen Leitung begrenzen
+        (brain.leitung_grenze). Mit einer Wallbox: ``ziel`` unverändert.
+        Nie unter 6 A – reicht die Leitung gerade nicht, regelt die andere
+        Box im selben Moment herunter (leitung_freimachen)."""
+        self._wunsch = ziel if wunsch is None else wunsch
+        grenze = self.brain.leitung_grenze(self, phasen, self._wunsch)
+        if grenze is None or grenze >= ziel:
+            self.leitung_hinweis = None
+            if self._leitung_aktiv:
+                self._leitung_aktiv = False
+                _LOGGER.info("%s: Leitung wieder frei", self.last.kennung)
+            return ziel
+        ergebnis = max(wb.AMPERE_MIN, grenze)
+        self.leitung_hinweis = self._hinweis(ergebnis)
+        if not self._leitung_aktiv:
+            self._leitung_aktiv = True
+            _LOGGER.info("%s: Leitung geteilt, Ladestrom %d -> %d A", self.last.kennung,
+                         ziel, ergebnis)
+        return ergebnis
+
     # -- Start/Stopp ------------------------------------------------------------
 
     @callback
     def async_start(self) -> None:
-        from .const import ALT_EV_FREIGABE, ALT_EV_LADEMERKER, ALT_EV_PV_FREI
+        from .const import ALT_EV_FREIGABE, ALT_EV_LADEMERKER, ALT_EV_PV_FREI, ERSTE_WALLBOX
         d = self._daten
+        # Die ev1_*-Helfer gehören zum ersten Auto; eine zweite Wallbox
+        # beginnt leer (sonst übernähme sie z. B. dessen "MinSOC")
+        erste = self.last.kennung == ERSTE_WALLBOX
         if not d.get("initialisiert"):
             d["initialisiert"] = True
-            alt = self.hass.states.get(ALT_EV_LADEMERKER)
+            alt = self.hass.states.get(ALT_EV_LADEMERKER) if erste else None
             d["merker"] = alt.state if alt and alt.state in wb.MERKER else wb.AUTOAUS
-            alt = self.hass.states.get(ALT_EV_PV_FREI)
+            alt = self.hass.states.get(ALT_EV_PV_FREI) if erste else None
             d["pv_frei"] = bool(alt and alt.state == STATE_ON)
             self.brain.speichern()
-        alt = self.hass.states.get(ALT_EV_FREIGABE)
+        alt = self.hass.states.get(ALT_EV_FREIGABE) if erste else None
         self._freigabe = bool(alt and alt.state == STATE_ON) or bool(d.get("pv_frei"))
         frc = self.last.daten.get("frc")
         z = self.hass.states.get(frc) if frc else None
@@ -1023,9 +1128,8 @@ class WallboxAktor(Aktor):
         d = self.last.daten
         if not d.get("akku_sperre") and not self._hausakku_sperrt():
             return
-        soll = wb.akku_soll(self._daten.get("merker", wb.AUTOAUS),
-                            self._wert("auto_status", text) == wb.STATUS_LAEDT,
-                            self.brain.modus(self.last) or wb.AUTOMATIK)
+        # Über alle Wallboxen: sperrt eine, bleibt gesperrt (seit 0.10.0)
+        soll = wb.akku_soll_gesamt(self.akku_soll_eigen(), self.brain.akku_soll_andere(self))
         if soll is None:
             return
         if self._hausakku_sperrt():
@@ -1043,6 +1147,24 @@ class WallboxAktor(Aktor):
 
     async def _ausfuehren(self, befehle: list[tuple[str, object]]) -> None:
         d = self.last.daten
+        # Gemeinsame Leitung (seit 0.10.0): Startet dieser Plan das Laden,
+        # erst die anderen Wallboxen auf ihren Anteil herunter, dann den
+        # eigenen Strom VOR "Laden" auf den Anteil setzen (die go-e startet
+        # sonst mit dem zuletzt eingestellten Strom). Nur mit mehreren Boxen.
+        startet = ("frc", wb.LADEN) in befehle
+        phasen = self._phasen_ist()
+        for was, wert in befehle:
+            if was == "psm":
+                phasen = 1 if wert == wb.EINPHASIG else 3
+        ampere = next((int(w) for was, w in befehle if was == "amp"),  # type: ignore[call-overload]
+                      wb.AMPERE_MAX)
+        geteilt = startet and len(self.brain.wallboxen) > 1
+        if startet:
+            self._start_seit = dt_util.utcnow()
+        if geteilt:
+            await self.brain.leitung_freimachen(self, phasen, ampere)
+            await self._dienst("number", "set_value", d["amp"],
+                               value=self._mit_leitung(ampere, phasen))
         for i, (was, wert) in enumerate(befehle):
             if i:
                 await asyncio.sleep(self.PAUSE_S)
@@ -1051,6 +1173,8 @@ class WallboxAktor(Aktor):
                     self._frc_soll = str(wert)   # vor dem Befehl: Echo ist "eigen"
                 await self._dienst("select", "select_option", d[was], option=wert)
             elif was == "amp":
+                if geteilt:
+                    wert = self._mit_leitung(int(wert), phasen)  # type: ignore[call-overload]
                 await self._dienst("number", "set_value", d["amp"], value=wert)
             elif was == "acs":
                 await self._dienst("switch", "turn_on" if wert else "turn_off", d["acs"])
@@ -1059,8 +1183,11 @@ class WallboxAktor(Aktor):
                 self.brain.regler_setzen(self.last, "vollladen", bool(wert))
             elif was == "akku" and self._hausakku_sperrt():
                 assert self.brain.hausakku is not None
+                # Eine andere Wallbox lädt aus dem Netz: gesperrt lassen
+                wert = wb.akku_soll_gesamt(str(wert), self.brain.akku_soll_andere(self))
                 await self.brain.hausakku.async_sperre(str(wert), nur_abweichung=False)
             elif was == "akku" and d.get("akku_sperre"):
+                wert = wb.akku_soll_gesamt(str(wert), self.brain.akku_soll_andere(self))
                 watt = d.get("akku_sperre_laden" if wert == "laden" else "akku_sperre_normal")
                 await self._dienst("number", "set_value", d["akku_sperre"],
                                    value=float(watt if watt is not None else 50))
@@ -1128,20 +1255,24 @@ class WallboxAktor(Aktor):
                                    phasen)
 
     def _ampere_mit_limit(self, ziel: int, phasen: int | None) -> int:
-        """Ladestrom auf das Netz-Limit begrenzen, nie unter 6 A (eine Pause
-        kommt erst mit der zweiten Wallbox – mit einem Auto ist das Limit
-        praktisch nicht erreichbar: 11 kW + Kochfeld + Haus ≈ 20 kW)."""
+        """Ladestrom auf das Netz-Limit und die gemeinsame Leitung begrenzen,
+        nie unter 6 A. Das Netz-Limit ist mit zwei Autos an EINER 11-kW-
+        Leitung praktisch nicht erreichbar (11 kW + Kochfeld + Haus); es
+        rechnet trotzdem richtig: Was die andere Box zieht, steckt im Bezug.
+        Die Leitung (16 A je Phase für beide) teilt der Brain fair auf."""
+        wunsch = ziel
         grenze = self._netzlimit_ampere(phasen)
         if grenze is None or grenze >= ziel:
             if self._limit_aktiv:
                 self._limit_aktiv = False
                 _LOGGER.info("%s: Netz-Limit wieder frei", self.last.kennung)
-            return ziel
-        if not self._limit_aktiv:
-            self._limit_aktiv = True
-            _LOGGER.warning("%s: Netz-Limit erreicht, Ladestrom %d -> %d A",
-                            self.last.kennung, ziel, max(wb.AMPERE_MIN, grenze))
-        return max(wb.AMPERE_MIN, grenze)
+        else:
+            if not self._limit_aktiv:
+                self._limit_aktiv = True
+                _LOGGER.warning("%s: Netz-Limit erreicht, Ladestrom %d -> %d A",
+                                self.last.kennung, ziel, max(wb.AMPERE_MIN, grenze))
+            ziel = max(wb.AMPERE_MIN, grenze)
+        return self._mit_leitung(ziel, phasen, wunsch)
 
     async def _takt(self, _jetzt: Any) -> None:
         if not self.brain.aktiv:
@@ -1163,6 +1294,10 @@ class WallboxAktor(Aktor):
                     async with self._lock:
                         await self._dienst("number", "set_value", self.last.daten["amp"],
                                            value=ziel)
+            elif e.laedt:
+                # Laden von Hand (Manuell): belegt die Leitung mit dem, was
+                # eingestellt ist – die andere Box richtet sich danach.
+                self._wunsch = int(self._wert("amp") or 0)
             return
         ev = (self.brain.ergebnis.ev.get(self.last.kennung)
               if self.brain.ergebnis else None)
@@ -1188,7 +1323,7 @@ class WallboxAktor(Aktor):
                                        option=wb.DREIPHASIG if ziel == 3 else wb.EINPHASIG)
                     await asyncio.sleep(self.PAUSE_S)
                     await self._dienst("number", "set_value", self.last.daten["amp"],
-                                       value=wb.begrenzt(ev.ampere))
+                                       value=self._mit_leitung(wb.begrenzt(ev.ampere), ziel))
                     return True
             else:
                 self._phase_seit[ziel] = None

@@ -8,10 +8,11 @@ mit Grund, damit keiner verloren geht.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import unittest
 
 from _laden import modul
-from _szenario import S_MULTI, Haus
+from _szenario import KONFIG, S_MULTI, WERTE, Haus
 
 L = modul("logik")
 
@@ -100,17 +101,47 @@ class Brain(unittest.TestCase):
         self.assertTrue(e.lasten["klima_wohnzimmer"].frei)
         self.assertFalse(e.lasten["poolpumpe"].frei)
 
-    def test_greedy_verdraengung(self):
-        """Lädt das Auto wirklich, fliegen niederpriore Lasten – unabhängig
-        vom Netzbezug. Abschaltbar."""
+    def test_verdraengung_nur_soweit_noetig(self):
+        """Seit logik 0.5.0 (Martin 17.12.2026): Ein ladendes Auto wirft
+        laufende Lasten dahinter nur ab, wenn der Überschuss über seinem
+        Headroom sie nicht trägt. 14 kW PV: Auto 11 kW + Klima 3 kW bleiben.
+        Vorher (Greedy-Schalter) flog die Klima immer."""
         lasten = dict(nur=["wallbox", "klima_wohnzimmer"],
-                      wallbox=dict(frei_ist=True, leistung=5000),
-                      klima_wohnzimmer=dict(frei_ist=True, leistung=700))
+                      wallbox=dict(frei_ist=True, leistung=11000),
+                      klima_wohnzimmer=dict(frei_ist=True, leistung=3000))
+        e = Haus(**lasten).zyklus(ueberschuss=0, bezug=0)
+        self.assertTrue(e.lasten["klima_wohnzimmer"].frei)
+        # 8 kW PV: Das Auto will mehr (Headroom 11 kW) -> Klima fliegt
+        lasten["wallbox"] = dict(frei_ist=True, leistung=5000)
         e = Haus(**lasten).zyklus(ueberschuss=0, bezug=0)
         self.assertFalse(e.lasten["klima_wohnzimmer"].frei)
-        self.assertIn("Verdraengt", e.lasten["klima_wohnzimmer"].grund)
-        e = Haus(**lasten).zyklus(ueberschuss=0, bezug=0, greedy=False)
+        # Grund nennt das Auto und was ihm fehlte, bevor die Klima flog:
+        # 5000 + 3000 (Topf) - 11000 (Headroom) - 3000 (Klima) = -6000
+        self.assertIn("Verdraengt: Auto wallbox (Prio", e.lasten["klima_wohnzimmer"].grund)
+        self.assertIn("fehlen 6000 W", e.lasten["klima_wohnzimmer"].grund)
+
+    def test_verdraengung_niedrigste_zuerst(self):
+        """Nur so viele wie nötig, die niedrigste Priorität zuerst
+        (Entfeuchter Prio 8 vor Klima Wohnzimmer Prio 6)."""
+        lasten = dict(nur=["wallbox", "klima_wohnzimmer", "luftentfeuchter"],
+                      wallbox=dict(frei_ist=True, leistung=10500),
+                      klima_wohnzimmer=dict(frei_ist=True, leistung=700),
+                      luftentfeuchter=dict(frei_ist=True, leistung=300))
+        # Topf 11 700 W: Headroom 11 000 + 700 + 300 = 12 000 -> 300 W fehlen
+        e = Haus(**lasten).zyklus(ueberschuss=200, bezug=0)
+        self.assertFalse(e.lasten["luftentfeuchter"].frei)
         self.assertTrue(e.lasten["klima_wohnzimmer"].frei)
+        # Ohne die 200 W fehlen 500 W: beide fliegen
+        e = Haus(**lasten).zyklus(ueberschuss=0, bezug=0)
+        self.assertFalse(e.lasten["luftentfeuchter"].frei)
+        self.assertFalse(e.lasten["klima_wohnzimmer"].frei)
+
+    def test_verdraengung_nicht_vor_dem_auto(self):
+        """Lasten mit höherer Priorität als das Auto bleiben unberührt."""
+        h = Haus(nur=["poolpumpe", "wallbox"],
+                 poolpumpe=dict(frei_ist=True, leistung=200),
+                 wallbox=dict(frei_ist=True, leistung=3000))
+        self.assertTrue(h.zyklus(ueberschuss=0, bezug=0).lasten["poolpumpe"].frei)
 
     def test_greedy_nur_wenn_auto_wirklich_laedt(self):
         h = Haus(nur=["wallbox", "klima_wohnzimmer"],
@@ -272,6 +303,113 @@ class Wallbox(unittest.TestCase):
         self.assertEqual(W.ziel_ampere(budget, 1), 13)
         budget = 4500                       # Vorschau schon 3-phasig, Wallbox noch 1-phasig
         self.assertEqual(W.ziel_ampere(budget, 1), 16)   # nicht 6 A der Ziel-Phase
+
+
+def zwei_autos(a: dict, b: dict, nur: list[str] | None = None) -> Haus:
+    """Haus mit einer zweiten Wallbox ("wallbox2", Prio 3, eigener Sensor)."""
+    h = Haus(nur=["wallbox"] + (nur or []), wallbox=a)
+    h.konfig.append(replace(KONFIG["wallbox"], kennung="wallbox2",
+                            leistungssensor="sensor.wallbox2_leistung"))
+    h.werte["wallbox2"] = replace(WERTE["wallbox"], prio=3, **b)
+    return h
+
+
+class ZweiWallboxen(unittest.TestCase):
+    """EV-Topf seit logik 0.5.0: Headroom für alle Autos zusammen, Budget
+    geteilt (Martin 17.12.2026: "dass beide was abbekommen")."""
+
+    def test_zweites_auto_darf_mitladen(self):
+        # Auto 1 lädt mit 5 kW, 1 kW gehen noch ins Netz: 6 kW für Autos.
+        # Früher: Auto 1 reserviert 11 kW, Auto 2 käme erst ab 12,2 kW dran.
+        h = zwei_autos(dict(frei_ist=True, leistung=5000), dict(leistung=0))
+        e = h.laufen(0, 70, ueberschuss=1000, bezug=0)
+        self.assertTrue(e.lasten["wallbox2"].frei, e.lasten["wallbox2"].grund)
+        # Jetzt teilen beide: (1000 + 5000 + 0) / 2
+        self.assertEqual(e.ev["wallbox"].budget, 3000)
+        self.assertEqual(e.ev["wallbox2"].budget, 3000)
+
+    def test_zu_wenig_fuer_zwei_bleibt_zu(self):
+        # 2 kW für Autos: nach 1380 W Mindestanteil für Auto 1 bleiben 620 W
+        h = zwei_autos(dict(frei_ist=True, leistung=1500), dict(leistung=0))
+        e = h.laufen(0, 70, ueberschuss=500, bezug=0)
+        self.assertFalse(e.lasten["wallbox2"].frei)
+        self.assertEqual(e.ev["wallbox"].budget, 2000)      # wie mit einer Box
+
+    def test_reicht_nicht_fuer_beide_vorrang_bekommt_alles(self):
+        h = zwei_autos(dict(frei_ist=True, leistung=1400), dict(frei_ist=True, leistung=1400))
+        # 2800 W reichen für zweimal 1380 W: je die Hälfte
+        e = h.zyklus(ueberschuss=0, bezug=0)
+        self.assertEqual(e.ev["wallbox"].budget, 1400)
+        self.assertEqual(e.ev["wallbox2"].budget, 1400)
+        # 2500 W nicht mehr: Vorrang bekommt alles
+        e = h.zyklus(ueberschuss=0, bezug=300)
+        self.assertEqual(e.ev["wallbox"].budget, 2500)
+        self.assertEqual(e.ev["wallbox2"].budget, 0)
+
+    def test_wer_mehr_braucht_bekommt_mehr(self):
+        """Martin 17.12.: Auto A bei 20 %, Auto B braucht nur noch 10 % –
+        A bekommt entsprechend mehr. 8 kW: je 1380 W, Rest 5240 W 6:1."""
+        h = zwei_autos(dict(frei_ist=True, leistung=4000, bedarf=30.0),
+                       dict(frei_ist=True, leistung=4000, bedarf=5.0))
+        e = h.zyklus(ueberschuss=0, bezug=0)
+        self.assertAlmostEqual(e.ev["wallbox"].budget, 1380 + 5240 * 6 / 7, delta=1)
+        self.assertAlmostEqual(e.ev["wallbox2"].budget, 1380 + 5240 / 7, delta=1)
+
+    def test_grund_und_ergebnis_zeigen_das_teilen(self):
+        h = zwei_autos(dict(frei_ist=True, leistung=4000, bedarf=30.0),
+                       dict(frei_ist=True, leistung=4000, bedarf=5.0))
+        e = h.zyklus(ueberschuss=0, bezug=0)
+        self.assertEqual(e.ev["wallbox"].geteilt_mit, ("wallbox2",))
+        self.assertEqual(e.ev["wallbox"].bedarf, 30.0)
+        self.assertIn("teilt PV mit wallbox2: 5871 W (Bedarf 30 kWh zu 5 kWh)",
+                      e.lasten["wallbox"].grund)
+        self.assertIn("teilt PV mit wallbox: 2129 W (Bedarf 5 kWh zu 30 kWh)",
+                      e.lasten["wallbox2"].grund)
+
+    def test_eine_wallbox_grund_unveraendert(self):
+        e = Haus(nur=["wallbox"], wallbox=dict(frei_ist=True, leistung=4000)).zyklus(
+            ueberschuss=0, bezug=0)
+        self.assertNotIn("teilt", e.lasten["wallbox"].grund)
+        self.assertEqual(e.ev["wallbox"].geteilt_mit, ())
+
+    def test_volles_auto_nur_mindestanteil(self):
+        h = zwei_autos(dict(frei_ist=True, leistung=4000, bedarf=20.0),
+                       dict(frei_ist=True, leistung=4000, bedarf=0.0))
+        e = h.zyklus(ueberschuss=0, bezug=0)
+        self.assertEqual(e.ev["wallbox2"].budget, 1380)
+        self.assertEqual(e.ev["wallbox"].budget, 8000 - 1380)
+
+    def test_bedarf_unbekannt_teilt_gleich(self):
+        h = zwei_autos(dict(frei_ist=True, leistung=4000, bedarf=None),
+                       dict(frei_ist=True, leistung=4000, bedarf=None))
+        e = h.zyklus(ueberschuss=0, bezug=0)
+        self.assertEqual((e.ev["wallbox"].budget, e.ev["wallbox2"].budget), (4000, 4000))
+
+    def test_bedarf_gewichte(self):
+        g = L.bedarf_gewichte
+        self.assertEqual(g([None, None]), [1.0, 1.0])
+        self.assertEqual(g([0.0, 0.0]), [1.0, 1.0])
+        self.assertEqual(g([10.0, None]), [10.0, 10.0])       # unbekannt = Schnitt
+        self.assertEqual(g([30.0, -2.0]), [30.0, 0.0])
+
+    def test_netzladen_teilt_nicht_mit(self):
+        """Auto 2 lädt aus dem Netz (MinSOC): Seine Leistung ist kein
+        Überschuss, Auto 1 rechnet wie allein."""
+        h = zwei_autos(dict(frei_ist=True, leistung=3000),
+                       dict(frei_ist=True, leistung=11000, lademerker="MinSOC"))
+        e = h.zyklus(ueberschuss=1000, bezug=0)
+        self.assertEqual(e.ev["wallbox"].budget, 4000)
+
+    def test_klima_hinter_zwei_autos(self):
+        """Der Headroom gilt für beide Autos zusammen: 14 kW PV, Autos
+        zusammen 11 kW, Klima 3 kW bleibt."""
+        h = zwei_autos(dict(frei_ist=True, leistung=6000),
+                       dict(frei_ist=True, leistung=5000),
+                       nur=["klima_wohnzimmer"])
+        h.setze("klima_wohnzimmer", frei_ist=True, leistung=3000)
+        e = h.zyklus(ueberschuss=0, bezug=0)
+        self.assertTrue(e.lasten["klima_wohnzimmer"].frei, e.lasten["klima_wohnzimmer"].grund)
+        self.assertTrue(e.lasten["wallbox2"].frei)
 
 
 class Speicher(unittest.TestCase):

@@ -12,7 +12,7 @@ from custom_components.pv_ueberschuss import brain as brain_modul
 from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD
 from altquellen import QUELLEN
 
-from test_flow import HAUPT, WALLBOX, _haupt, _last
+from test_flow import HAUPT, WALLBOX, _alt_last, _haupt, _last
 
 POOL = {"freigabe": "input_boolean.freigabe_poolpumpe",
         "modus": "input_select.poolpumpe_dropdown", "modus_an": "Automatik",
@@ -30,7 +30,7 @@ ZUSTAENDE = {
     REGLER_STANDARD["engage_delay"]: "0", REGLER_STANDARD["disengage_delay"]: "0",
     REGLER_STANDARD["ev_headroom"]: "11000", REGLER_STANDARD["ev_laedt_ab"]: "300",
     REGLER_STANDARD["ride_through_abwurf"]: "60", REGLER_STANDARD["engage_confirm"]: "0",
-    REGLER_STANDARD["einspeise_minsoc_frei"]: "300", REGLER_STANDARD["greedy_verdraengung"]: "on",
+    REGLER_STANDARD["einspeise_minsoc_frei"]: "300",
     # Poolpumpe
     "input_boolean.freigabe_poolpumpe": "off", "input_number.poolpumpe_prioritat": "1",
     "input_select.poolpumpe_dropdown": "Automatik", "input_number.at_poolpumpe_poweron": "200",
@@ -72,7 +72,7 @@ async def _aufbauen(hass):
     hass.services.async_register("input_boolean", "turn_on", schalten)
     hass.services.async_register("input_boolean", "turn_off", schalten)
     entry = await _haupt(hass)
-    await _last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", POOL)
+    await _alt_last(hass, entry, "Poolpumpe", "poolpumpe", "generisch", POOL)
     await _last(hass, entry, "Wallbox", "wallbox", "wallbox", WALLBOX_MIT_LEISTUNG)
     await hass.async_block_till_done()
     return entry

@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.15.1
+Version 0.16.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -35,6 +35,11 @@ Changelog:
     0.15.1 2026-12-16  PV-Erzeugung Dach: Beispiel ist der DC-Eingang, mit
                        Warnung vor einer Summe, die die Nebenanlagen schon
                        enthält.
+    0.16.0 2026-12-17  Lasttyp "Verbraucher (Schalter)"; "Generisch" heißt
+                       jetzt "Generisch (alt, Helfer)" – steht nicht mehr im
+                       Menü, nur bestehende Lasten zeigen den Namen noch.
+                       Felder "Wallbox-Leitung" und "Phase beim einphasigen
+                       Laden"; Greedy-Verdrängung entfällt.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -87,6 +92,9 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
  "netz_limit": ("Netz-Limit", "Grid limit",
    "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
    "Maximum grid import in W before the wallboxes are throttled."),
+ "wallbox_leitung": ("Wallbox-Leitung", "Wallbox supply line",
+   "Höchster Strom je Phase für ALLE Wallboxen zusammen, in A (Sicherung der gemeinsamen Leitung, 16 A = 11 kW). Laden zwei Autos, teilt die Integration den Strom so auf, dass die Leitung nie überlastet wird. Mit einer Wallbox ohne Wirkung.",
+   "Maximum current per phase for all wallboxes together."),
  "akku_kapazitaet": ("Hausakku nutzbar", "Home battery usable",
    "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
    "Usable capacity in kWh."),
@@ -184,6 +192,9 @@ L = {
  "pumpe": ("Pool-Pumpe", "Pool pump",
    "Trockenlauf-Schutz: Die Wärmepumpe läuft nur, wenn diese Pumpe läuft. Steht sie 2 Minuten, geht die Wärmepumpe aus.",
    "Dry-run protection."),
+ "phase_einphasig": ("Phase beim einphasigen Laden", "Phase for single-phase charging",
+   "An welcher Phase die Wallbox einphasig lädt: 1 = L1. Eine zweite Wallbox an derselben Leitung mit gedrehten Phasen anschließen (L2-L3-L1) und hier 2 eintragen – dann teilen sich die beiden die Leitung besser.",
+   "Phase used for single-phase charging (1 = L1)."),
  "phasen_hysterese": ("Wartezeit Phasenwechsel", "Phase switch delay",
    "So viele Sekunden muss das Budget für 1- bzw. 3-phasig reichen, bevor umgeschaltet wird.",
    "Seconds the budget must hold before switching phases."),
@@ -271,7 +282,8 @@ ABSCHNITTE = {
  "extras": ("Turbo und Boost", "Turbo and boost", "Zusätzliche Funktionen der Pool-Wärmepumpe.", "Extra functions of the pool heat pump."),
 }
 
-TYPEN = {"generisch": ("Generisch", "Generic"), "pool_pumpe": ("Pool-Pumpe", "Pool pump"),
+TYPEN = {"verbraucher": ("Verbraucher (Schalter)", "Consumer (switch)"),
+ "generisch": ("Generisch (alt, Helfer)", "Generic (legacy, helpers)"), "pool_pumpe": ("Pool-Pumpe", "Pool pump"),
  "pool_waermepumpe": ("Pool-Wärmepumpe", "Pool heat pump"), "klima": ("Klimaanlage", "Air conditioner"),
  "entfeuchter": ("Luftentfeuchter", "Dehumidifier"), "wallbox": ("Wallbox", "Wallbox"),
  "hausakku": ("Hausakku", "Home battery")}
@@ -310,7 +322,6 @@ ZAHL_REGLER = {
  "vollladung_tage": ("Vollladung alle", "Full charge every"),
 }
 SCHALTER_REGLER = {
- "greedy_verdraengung": ("Greedy-Verdrängung", "Greedy displacement"),
  "vollladen": ("Vollladen", "Charge to full"),
  "nacht_voll": ("Octopus-Nacht", "Octopus night"),
  "speicher_support": ("Spätschicht-Support", "Late shift support"),

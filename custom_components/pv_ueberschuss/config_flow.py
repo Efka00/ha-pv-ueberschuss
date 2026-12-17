@@ -1,6 +1,6 @@
 """Config Flow: Hauptentry und Menü (Anlage, Lasten) wie bei der Bewässerung.
 
-Version 0.10.0
+Version 0.11.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Hauptentry mit Reconfigure, Subentry-Flow
@@ -33,6 +33,11 @@ Changelog:
                        PV-Nebenanlagen (mehrere Sensoren) zum PV-Ist.
     0.10.0 2026-12-16  PV-Prognose heute/morgen als Listen (alle Anlagen, jede
                        mit Stundenwerten); die Felder "zusätzlich" entfallen.
+    0.11.0 2026-12-17  Anlage: Feld "Wallbox-Leitung" (A je Phase, gemeinsam
+                       für alle Wallboxen). "Last hinzufügen" bietet nur
+                       Typen mit im_menue an:
+                       neu "Verbraucher (Schalter)" (vorausgewählt), der
+                       alte Helfer-Typ "generisch" entfällt im Menü.
 
 AUFTEILUNG (Muster aus Rollladen/Bewässerung)
     Struktur und selten Wechselndes im Menü: welche Quelle, welche Last mit
@@ -78,7 +83,9 @@ from .const import (
     DOMAIN,
     AKKU_KAPAZITAET_STANDARD,
     CONF_AKKU_KAPAZITAET,
+    CONF_LEITUNG,
     CONF_NETZ_LIMIT,
+    LEITUNG_STANDARD,
     NETZ_LIMIT_STANDARD,
     CONF_WETTER,
     CONF_PV_IST,
@@ -157,6 +164,10 @@ def _haupt_schema(werte: dict[str, Any]) -> vol.Schema:
     felder[vol.Required(CONF_NETZ_LIMIT, default=werte.get(
         CONF_NETZ_LIMIT, NETZ_LIMIT_STANDARD))] = selector.NumberSelector(
         selector.NumberSelectorConfig(min=0, max=100000, step=100, unit_of_measurement="W",
+                                      mode=selector.NumberSelectorMode.BOX))
+    felder[vol.Required(CONF_LEITUNG, default=werte.get(
+        CONF_LEITUNG, LEITUNG_STANDARD))] = selector.NumberSelector(
+        selector.NumberSelectorConfig(min=12, max=63, step=1, unit_of_measurement="A",
                                       mode=selector.NumberSelectorMode.BOX))
     # Die globalen Regler sind seit 0.15.0 eigene Entities am Brain
     # (lasttypen.HAUPT_REGLER) – kein Formularfeld mehr.
@@ -395,9 +406,10 @@ class PVOptionsFlow(OptionsFlow):
             vol.Required(CONF_NAME): selector.TextSelector(),
             # Leer = aus dem Namen. Bestimmt die entity_ids.
             vol.Optional(CONF_KENNUNG): selector.TextSelector(),
-            vol.Required(CONF_TYP, default="generisch"): selector.SelectSelector(
+            vol.Required(CONF_TYP, default="verbraucher"): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=[k for k, t in LASTTYPEN.items() if t.zuteilung],
+                    options=[k for k, t in LASTTYPEN.items()
+                             if t.zuteilung and t.im_menue],
                     translation_key="lasttyp",
                     mode=selector.SelectSelectorMode.DROPDOWN)),
         })

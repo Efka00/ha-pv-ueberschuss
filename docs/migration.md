@@ -583,8 +583,8 @@ nach dem Start `weather.get_forecasts` ab – wie bisher die Automation
 
 **Globale Regler:** Engage-Delay, Disengage-Delay, Engage-Bestätigung,
 Ride-through Abwurf, EV-Headroom, EV lädt ab, Einspeisung MinSOC frei
-(`number.brain_*`) und Greedy-Verdrängung (`switch.brain_greedy_verdraengung`)
-sind Entities am Gerät „PV-Brain“ (Kategorie Konfiguration). Startwert
+(`number.brain_*`) und Greedy-Verdrängung (`switch.brain_greedy_verdraengung`,
+seit 1.1.0 entfallen) sind Entities am Gerät „PV-Brain“ (Kategorie Konfiguration). Startwert
 einmal aus den Helfern; danach hängt nichts mehr an ihnen. Kein
 Formularfeld mehr.
 
@@ -755,3 +755,81 @@ Tagesstunden vom 16.12. wachsen heraus.
    Update; das Update baut das Archiv dann ohnehin neu).
 2. Update, Neustart. Im Log steht „Tagesbilanz: Startwerte aus …“ mit den
    neu gelernten Faktoren.
+
+## 1.1.0: Gezielte Verdrängung, Verbraucher, zweite Wallbox
+
+### Greedy-Verdrängung entfällt
+
+Bisher warf ein ladendes Auto mit eingeschalteter Greedy-Verdrängung ALLE
+laufenden Lasten mit niedrigerer Priorität ab – auch bei 14 kW PV, wenn das
+Auto 11 kW nahm und 3 kW ins Netz gingen. Jetzt gilt der EV-Headroom als
+Reservierung der Autos, und was der Überschuss darüber hinaus hergibt,
+bekommen die Lasten dahinter: Reicht er nicht, gehen sie aus, die niedrigste
+Priorität zuerst und nur so viele wie nötig. Lasten mit höherer Priorität als
+das Auto bleiben unberührt. Grund im Sensor: „Verdraengt: Auto (Prio …)
+braucht den Ueberschuss“.
+
+* `switch.brain_greedy_verdraengung` wird beim Start aus der Registry
+  entfernt. Dashboards/Automationen, die ihn nennen, anpassen.
+* `number.brain_ev_headroom` bleibt (Standard 11 000 W) und gilt für alle
+  Autos zusammen. Kleiner gestellt (z. B. 6000 W) bekommen andere Lasten –
+  oder ein zweites Auto – früher etwas ab.
+
+### Neuer Lasttyp „Verbraucher (Schalter)“
+
+Für alles, was nur an/aus kennt (Steckdose, Heizlüfter, …): ein Schalter,
+lernt seine Leistung wie der Entfeuchter, Modus Aus/Automatik/An. „Last
+hinzufügen“ bietet ihn als Vorbelegung an; „Generisch“ (mit Helfern) steht
+nicht mehr im Menü – bestehende generische Lasten laufen unverändert weiter.
+
+### Zweite Wallbox (vorbereitet)
+
+Eine zweite go-e wird wie die erste über „Last hinzufügen → Wallbox“ angelegt.
+Dann gilt:
+
+* **Überschuss geteilt:** Laden beide mit PV und reicht er für beide (je
+  ≥ 1380 W einphasig), bekommt jedes Auto seinen Mindestanteil und den Rest
+  nach Ladebedarf bis MaxSOC: Wer leerer ist, bekommt mehr. Beispiel 8 kW,
+  Auto A braucht 30 kWh, Auto B 5 kWh: A ≈ 5,9 kW, B ≈ 2,1 kW. Reicht es
+  nicht für beide, bekommt die Wallbox mit Vorrang alles. Netzladen (MinSOC)
+  teilt nicht.
+* **Leitung:** Neues Feld „Wallbox-Leitung“ unter Anlage (A je Phase für
+  alle Wallboxen zusammen, Standard 16 A). Jedes Auto bekommt 6 A, die
+  übrigen Ampere gehen ebenfalls nach Ladebedarf (gleicher Bedarf: 8 A / 8 A;
+  viel gegen wenig: z. B. 10 A / 6 A). Eine startende Box drückt die andere
+  vorher herunter, die Leitung wird nie überlastet. Mit einer Wallbox ohne
+  Wirkung.
+* **Phase beim einphasigen Laden:** Neues Feld je Wallbox (Standard 1). Die
+  zweite Box mit gedrehten Phasen anschließen (L2-L3-L1) und 2 eintragen –
+  dann laden beide einphasig mit vollem Strom, und PV-Laden der einen nimmt
+  dem Netzladen der anderen nur auf L2 etwas weg.
+* **Entladesperre:** Der Hausakku bleibt gesperrt, solange eine der
+  Wallboxen sie verlangt (vorher hätte die zweite sie wieder gelöst).
+* Die Startwerte aus den alten `ev1_*`-Helfern nimmt nur die erste Wallbox
+  (Kennung `wallbox`).
+* **Sichtbar:** Der Grund einer Wallbox sagt, mit wem sie teilt – „teilt PV
+  mit wallbox2: 5871 W (Bedarf 30 kWh zu 5 kWh)“ bzw. „Leitung geteilt mit
+  wallbox2: 10 von 16 A (…)“. Das EV-Budget trägt dazu die Attribute
+  `geteilt_mit`, `ladebedarf_kwh` und `leitung`. Mit einer Wallbox bleibt
+  alles wie bisher.
+* **Verdrängung im Grund:** „Verdraengt: Auto wallbox (Prio 2) braucht den
+  Ueberschuss (fehlen 6000 W)“ – welches Auto, und wie viel ihm fehlte, als
+  die Last ausging.
+
+### Behoben
+
+* **Kalibriertage:** Zählten auch einen Tag, an dem nur Nachtstunden ohne
+  Ertrag im Archiv standen (nach Mitternacht sprang die Zahl um eins).
+* **Balken „Tageswerte: Prognose vs. Ist“** (Dashboard, kein Code): Die Karte
+  zeigte für die Prognose den Tages-**Höchstwert**. Der enthält um 00:00 noch
+  für wenige Sekunden den Wert vom Vortag – am 17.12. stand so 9 kWh statt
+  ≈ 3,2 kWh. Richtig ist `stat_types: [mean, change]` (Prognose als
+  zeitgewichtetes Tagesmittel, PV echt als Tageszuwachs); in Martins
+  Dashboard am 17.12. umgestellt.
+
+### Umstieg
+
+1. Update, Neustart. Nichts einzustellen.
+2. Prüfen: `switch.brain_greedy_verdraengung` ist weg; Zahnrad → Anlage zeigt
+   „Wallbox-Leitung 16 A“.
+3. Dashboard: Zeile „Greedy-Verdrängung“ (Ansicht Brain) entfernen.

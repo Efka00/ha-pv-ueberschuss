@@ -21,6 +21,7 @@
           "pv_ist_zusatz": "PV production other systems",
           "netz_bezug": "Grid import at the meter",
           "netz_limit": "Grid limit",
+          "wallbox_leitung": "Wallbox supply line",
           "akku_kapazitaet": "Home battery usable",
           "prognose_heute": "PV forecast today",
           "prognose_morgen": "PV forecast tomorrow"
@@ -38,6 +39,7 @@
           "pv_ist_zusatz": "Further PV systems with their own inverter, added to the roof.",
           "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
           "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
+          "wallbox_leitung": "Maximum current per phase for all wallboxes together.",
           "akku_kapazitaet": "Usable capacity in kWh.",
           "prognose_heute": "Per system the \"today\" daily sensor in kWh with hourly values (wh_period or detailedHourly). Same systems as the PV actual.",
           "prognose_morgen": "Same for tomorrow."
@@ -87,6 +89,7 @@
           "pv_ist_zusatz": "PV production other systems",
           "netz_bezug": "Grid import at the meter",
           "netz_limit": "Grid limit",
+          "wallbox_leitung": "Wallbox supply line",
           "akku_kapazitaet": "Home battery usable",
           "prognose_heute": "PV forecast today",
           "prognose_morgen": "PV forecast tomorrow"
@@ -104,6 +107,7 @@
           "pv_ist_zusatz": "Further PV systems with their own inverter, added to the roof.",
           "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
           "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
+          "wallbox_leitung": "Maximum current per phase for all wallboxes together.",
           "akku_kapazitaet": "Usable capacity in kWh.",
           "prognose_heute": "Per system the \"today\" daily sensor in kWh with hourly values (wh_period or detailedHourly). Same systems as the PV actual.",
           "prognose_morgen": "Same for tomorrow."
@@ -138,6 +142,7 @@
               "nur_kuehlen": "Cool only",
               "frc": "go-e: force state",
               "psm": "go-e: phase mode",
+              "phase_einphasig": "Phase for single-phase charging",
               "amp": "go-e: charging current",
               "acs": "go-e: access control",
               "auto_status": "go-e: car state",
@@ -154,6 +159,7 @@
               "nur_kuehlen": "Always cools, ignores the shared operating mode.",
               "frc": "go-e select 'Charge' / 'Don't charge'.",
               "psm": "go-e single/three phase select.",
+              "phase_einphasig": "Phase used for single-phase charging (1 = L1).",
               "amp": "go-e current (6–16 A).",
               "acs": "On = charging locked.",
               "auto_status": "Shows 'Charging' while charging.",
@@ -352,6 +358,7 @@
               "nur_kuehlen": "Cool only",
               "frc": "go-e: force state",
               "psm": "go-e: phase mode",
+              "phase_einphasig": "Phase for single-phase charging",
               "amp": "go-e: charging current",
               "acs": "go-e: access control",
               "auto_status": "go-e: car state",
@@ -368,6 +375,7 @@
               "nur_kuehlen": "Always cools, ignores the shared operating mode.",
               "frc": "go-e select 'Charge' / 'Don't charge'.",
               "psm": "go-e single/three phase select.",
+              "phase_einphasig": "Phase used for single-phase charging (1 = L1).",
               "amp": "go-e current (6–16 A).",
               "acs": "On = charging locked.",
               "auto_status": "Shows 'Charging' while charging.",
@@ -554,7 +562,8 @@
   "selector": {
     "lasttyp": {
       "options": {
-        "generisch": "Generic",
+        "verbraucher": "Consumer (switch)",
+        "generisch": "Generic (legacy, helpers)",
         "pool_pumpe": "Pool pump",
         "pool_waermepumpe": "Pool heat pump",
         "klima": "Air conditioner",
@@ -772,9 +781,6 @@
       },
       "minsoc_dynamisch": {
         "name": "Dynamic min SOC"
-      },
-      "greedy_verdraengung": {
-        "name": "Greedy displacement"
       },
       "vollladen": {
         "name": "Charge to full"
