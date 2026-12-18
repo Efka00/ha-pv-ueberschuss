@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 1.1.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 1.1.1:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -52,6 +52,9 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > derselben Leitung ist vorbereitet: Überschuss und Leitung (16 A je Phase)
 > werden nach Ladebedarf geteilt (das leerere Auto bekommt mehr), die
 > Entladesperre des Hausakkus gilt für beide.
+> 1.1.1: PV-Prognose Tag 3 bis 7 sind jetzt korrigiert wie heute und morgen
+> (mit dem gelernten Faktor für morgen); der rohe Wert steht im Attribut `roh`,
+> das Attribut `stand` sagt, ob schon korrigiert wird.
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau

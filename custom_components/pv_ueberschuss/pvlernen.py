@@ -1,6 +1,6 @@
 """Lernende Korrektur der PV-Prognose – rein, ohne Home Assistant.
 
-Version 0.3.1
+Version 0.4.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung, Prinzipien aus Akkudoktor-EOS
@@ -22,6 +22,9 @@ Changelog:
                        0 kWh: Ab 01:00 stand schon der neue Tag in "PV-
                        Lerntage" (17.12.: 3 statt 2). Nur Anzeige – die
                        Faktoren zählen ihre Tage ohnehin über die Paare.
+    0.4.0  2026-12-18  faktor_spaeter/stand_spaeter (1.1.1): Tag 3 bis 7
+                       bekommen den Faktor der weitesten Vorlaufstufe
+                       (16–48 h, "morgen"), siehe SPÄTERE TAGE.
 
 WARUM (gefunden 10.12.2026)
     Solcast lag im Dezember morgens beim 3- bis 6-Fachen des Ist und zieht
@@ -62,6 +65,18 @@ SCHATTENBETRIEB (Auswahl des Verfahrens)
                  Tage und MIN_PAARE_PRUEF Stunden, mittlerer Fehler um
                  MIN_VERBESSERUNG kleiner, an MIN_SIEGQUOTE der Tage besser.
     Jeder Tag zählt gleich, egal wie viele Stunden er hat.
+
+SPÄTERE TAGE (Tag 3 bis 7, seit 0.4.0, entschieden 18.12.2026)
+    Für mehr als 48 h Vorlauf lernt das Archiv nichts – es merkt nur heute
+    und morgen. Bis 1.1.0 blieben Tag 3 bis 7 deshalb roh. Seit die
+    Korrektur greift (17.12.: Open-Meteo im Winter gut doppelt zu hoch,
+    Faktor um 0,44), stand dann "morgen 3 kWh" neben "übermorgen 11 kWh" –
+    ein Sonnentag, der keiner war. Der Fehler von Open-Meteo ist vor allem
+    systematisch (tiefe Sonne, Dunst, Schnee auf den Modulen), kaum eine
+    Frage des Vorlaufs. Der Faktor der weitesten Stufe (16–48 h) ist daher
+    die beste Schätzung, die wir haben. Kein Nowcast (der reicht nie über
+    die nächsten zwei Stunden). Ist die Stufe noch nicht gelernt, bleibt
+    der Tag roh – und das Attribut "stand" sagt es.
 """
 
 from __future__ import annotations
@@ -196,6 +211,23 @@ def stand_fehler(pruefung: "Pruefung") -> str:
                 "Korrektur schon galt")
     tage = "1 Tag" if pruefung.tage == 1 else f"{pruefung.tage} Tage"
     return f"mittlerer Fehler über {tage} ({pruefung.verfahren})"
+
+
+def faktor_spaeter(pruefung: "Pruefung", fak: Mapping[int, float]) -> float | None:
+    """Faktor für Tag 3 bis 7: der der weitesten Vorlaufstufe (siehe
+    SPÄTERE TAGE). None = roh lassen (nichts gelernt oder Verfahren roh)."""
+    if pruefung.verfahren == ROH:
+        return None
+    return fak.get(len(VORLAUF_STUFEN) - 1)
+
+
+def stand_spaeter(faktor: float | None) -> str:
+    """Warum Tag 3 bis 7 so aussehen (Attribut "stand")."""
+    von, bis = VORLAUF_STUFEN[-1]
+    if faktor is None:
+        return (f"roh: der Faktor für morgen (Vorlauf {von}–{bis} h) ist noch "
+                f"nicht gelernt (mindestens {MIN_TAGE} Tage und {MIN_PAARE} Stunden)")
+    return f"korrigiert mit dem Faktor für morgen (Vorlauf {von}–{bis} h): Prognose × {_zahl_text(faktor)}"
 
 
 def nowcast(archiv: Archiv, jetzt: datetime) -> float | None:

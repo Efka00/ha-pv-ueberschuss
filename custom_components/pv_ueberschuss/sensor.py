@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.14.0
+Version 0.15.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -52,6 +52,8 @@ Changelog:
                        geteilt_mit, ladebedarf_kwh, leitung; Grund und
                        Status-Attribut "grund" nennen die geteilte Leitung
                        ("Leitung geteilt: 10 von 16 A ...").
+    0.15.0 2026-12-18  PV-Prognose Tag 3 bis 7 korrigiert (Faktor für morgen,
+                       pvlernen SPÄTERE TAGE); Attribute "roh" und "stand".
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -540,7 +542,7 @@ BILANZ_SENSOREN: tuple[tuple[str, Any, str | None, Any, Any, str], ...] = (
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:weather-sunny"),
     ("pv_prognose_morgen", lambda b: _kwh(b.bilanz.prognose_morgen),
      UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:weather-partly-cloudy"),
-    # Tag 3 bis 7, roh (seit 0.13.0): Tag n = Versatz n-1 ab heute
+    # Tag 3 bis 7 (seit 0.13.0, korrigiert seit 0.15.0): Tag n = Versatz n-1 ab heute
     *((f"pv_prognose_tag_{n}", lambda b, o=n - 1: _kwh(b.bilanz.prognose_spaeter(o)),
        UnitOfEnergy.KILO_WATT_HOUR, None, None, "mdi:calendar-weather") for n in range(3, 8)),
     # Hausakku jetzt + PV-Rest heute (ersetzt den Template-Helfer)
@@ -617,6 +619,10 @@ BILANZ_STATISTIK = frozenset({
 BILANZ_ATTRIBUTE: dict[str, Any] = {
     "pv_prognose_heute": lambda b: _roh(b, 0),
     "pv_prognose_morgen": lambda b: _roh(b, 1),
+    # Tag 3 bis 7: roh daneben und in Worten, ob schon korrigiert (0.15.0)
+    **{f"pv_prognose_tag_{n}": (lambda b, o=n - 1: {
+        "roh": _kwh(b.bilanz.prognose_spaeter_roh(o)), "stand": b.bilanz.stand_spaeter})
+       for n in range(3, 8)},
     "akku_voll_um": lambda b: {"stand": b.bilanz.voll_stand},
     "pv_vertrauen": lambda b: {"stand": b.bilanz.stand_korrektur},
     "pv_fehler": lambda b: {"stand": b.bilanz.stand_fehler},

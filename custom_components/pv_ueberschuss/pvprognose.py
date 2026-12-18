@@ -1,6 +1,6 @@
 """PV-Prognose lesen – rein, ohne Home Assistant.
 
-Version 0.2.0
+Version 0.2.1
 
 Changelog:
     0.1.0  2026-12-16  Erste Fassung (1.0.0). Ersetzt ladeplan.stunden_aus_solcast,
@@ -12,6 +12,8 @@ Changelog:
                        "heute" einer Anlage den Sensor eines späteren Tags ab,
                        tagessumme addiert die Anlagen (für die Uhr-Karte statt
                        der Solcast-Tage).
+    0.2.1  2026-12-18  Nur Doku: Tag 3 bis 7 werden seit 1.1.1 in der
+                       Tagesbilanz korrigiert (pvlernen, SPÄTERE TAGE).
 
 WARUM
     Bis 0.15 kam die Tagesform nur aus Solcast (Dach, Ost/West). Der
@@ -45,8 +47,9 @@ SPÄTERE TAGE (Tag 3 bis 7, seit 0.2.0)
     drei Anlagen wären 15 Felder im Formular, und alle hängen am selben
     Gerät. Endet ein Sensor nicht auf ``_energy_production_today`` (Solcast,
     eigener Helfer), gibt es für diese Tage keine Prognose.
-    Nur roh: Die Lernschicht korrigiert je Vorlaufzeit bis morgen; für
-    Tag 3+ hat sie nichts gelernt.
+    Hier nur roh. Korrigiert wird in der Tagesbilanz (seit 1.1.1) mit dem
+    Faktor für morgen – für Tag 3+ lernt das Archiv selbst nichts (siehe
+    pvlernen.py, SPÄTERE TAGE).
 """
 
 from __future__ import annotations

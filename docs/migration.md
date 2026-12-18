@@ -833,3 +833,18 @@ Dann gilt:
 2. Prüfen: `switch.brain_greedy_verdraengung` ist weg; Zahnrad → Anlage zeigt
    „Wallbox-Leitung 16 A“.
 3. Dashboard: Zeile „Greedy-Verdrängung“ (Ansicht Brain) entfernen.
+
+## 1.1.1: Tag 3 bis 7 korrigiert
+
+* **PV-Prognose Tag 3 bis 7** (`sensor.brain_pv_prognose_tag_3` … `_tag_7`)
+  werden mit dem gelernten Faktor für morgen (Vorlauf 16–48 h) korrigiert.
+  Anlass: Seit dem 17.12. korrigiert das Brain heute und morgen (Open-Meteo
+  lag im Dezember gut doppelt zu hoch, Faktor um 0,44). Tag 3 bis 7 blieben
+  roh – „morgen 3 kWh“ stand neben „übermorgen 11 kWh“.
+* Neue Attribute: `roh` (Open-Meteo, Summe aller Anlagen) und `stand`
+  („korrigiert mit dem Faktor für morgen … × 0,44“ oder „roh: der Faktor
+  für morgen … ist noch nicht gelernt“).
+* Bis der Faktor für morgen gelernt ist (drei Tage mit Day-Ahead-Prognose
+  und Ist, bei Open-Meteo ab 16.12. also etwa ab 19.12.), bleiben die Werte roh.
+* Nichts umzustellen. Die Werte sind nur Anzeige (Uhr-Karte); keine
+  Entscheidung hängt daran.

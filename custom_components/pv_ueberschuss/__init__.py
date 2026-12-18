@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 1.1.0
+Version 1.1.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -104,6 +104,8 @@ Changelog:
                        Grund/Attribute zeigen Teilen und Verdrängung
                        (sensor.py 0.14.0). Kalibriertage ohne reine
                        Nachtstunden (pvlernen.py).
+    1.1.1  2026-12-18  PV-Prognose Tag 3 bis 7 korrigiert mit dem Faktor für
+                       morgen (pvlernen.py, tagesbilanz.py, sensor.py).
 """
 
 from __future__ import annotations

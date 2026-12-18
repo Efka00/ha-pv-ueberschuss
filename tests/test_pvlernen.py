@@ -196,5 +196,30 @@ class StandInWorten(unittest.TestCase):
         self.assertEqual(L.stand_fehler(p), "mittlerer Fehler über 4 Tage (nowcast)")
 
 
+class SpaetereTage(unittest.TestCase):
+    """Tag 3 bis 7 mit dem Faktor für morgen (1.1.1, entschieden 18.12.2026)."""
+
+    def test_faktor_der_weitesten_stufe(self):
+        p = L.Pruefung(L.KALIBRIERT, 0, None)
+        self.assertEqual(L.faktor_spaeter(p, {3: 0.5, 4: 0.45, 5: 0.44}), 0.44)
+
+    def test_ohne_gelernte_stufe_roh(self):
+        # 17.12.: Stufen bis 8–15 h gelernt, 16–48 h noch nicht
+        p = L.Pruefung(L.KALIBRIERT, 0, None)
+        self.assertIsNone(L.faktor_spaeter(p, {3: 0.5, 4: 0.45}))
+        self.assertIsNone(L.faktor_spaeter(L.Pruefung(L.ROH, 0, None), {5: 0.44}))
+
+    def test_nowcast_aendert_nichts(self):
+        p = L.Pruefung(L.NOWCAST, 4, 0.1)
+        self.assertEqual(L.faktor_spaeter(p, {5: 0.6}), 0.6)
+
+    def test_stand_in_worten(self):
+        self.assertEqual(L.stand_spaeter(0.44),
+                         "korrigiert mit dem Faktor für morgen (Vorlauf 16–48 h): Prognose × 0,44")
+        text = L.stand_spaeter(None)
+        self.assertTrue(text.startswith("roh: der Faktor für morgen (Vorlauf 16–48 h)"))
+        self.assertIn("3 Tage und 20 Stunden", text)
+
+
 if __name__ == "__main__":
     unittest.main()

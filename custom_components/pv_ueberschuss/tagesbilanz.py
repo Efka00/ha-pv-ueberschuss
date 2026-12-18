@@ -1,6 +1,6 @@
 """Tagesbilanz in Home Assistant: messen, lernen, kalibrieren.
 
-Version 0.10.0
+Version 0.11.0
 
 Changelog:
     0.1.0  2026-12-10  Erste Fassung. Rechnet in prognose.py (rein,
@@ -53,6 +53,10 @@ Changelog:
                        Carport und Spielhaus im Ist doppelt; nach dem
                        Umstellen des Feldes baut das Archiv sich mit dem
                        richtigen Sensor neu aus dem Recorder auf.
+    0.11.0 2026-12-18  Tag 3 bis 7 korrigiert (1.1.1): prognose_spaeter
+                       rechnet mit dem Faktor für morgen (pvlernen.
+                       faktor_spaeter), prognose_spaeter_roh bleibt fürs
+                       Attribut "roh", stand_spaeter in Worten.
 
 TAKT (jede Minute)
     * Grundverbrauch (W) und PV-Ist (W) werden zur Energie der laufenden
@@ -410,11 +414,11 @@ class Tagesbilanz:
         """Korrigierte Tagessumme für morgen (ohne Nowcast, zu weit weg)."""
         return self._summe_korrigiert(1, dt_util.now())
 
-    def prognose_spaeter(self, tag_offset: int) -> float | None:
+    def prognose_spaeter_roh(self, tag_offset: int) -> float | None:
         """Rohe Tagessumme für einen späteren Tag (2 = übermorgen = "Tag 3"
         bis 6 = "Tag 7"). Die Sensoren kommen aus den Anlagen von "heute"
         (pvprognose.tages_id). Passt eine Anlage nicht oder fehlt ihr Wert:
-        None. Nicht korrigiert – siehe pvprognose, SPÄTERE TAGE."""
+        None."""
         anlagen = []
         for heute_id in self.prognose_ids(0):
             eid = pp.tages_id(heute_id, tag_offset)
@@ -423,6 +427,23 @@ class Tagesbilanz:
                 return None
             anlagen.append((z.state, z.attributes))
         return pp.tagessumme(anlagen)
+
+    @property
+    def faktor_spaeter(self) -> float | None:
+        """Faktor für Tag 3 bis 7 (None = roh), siehe pvlernen SPÄTERE TAGE."""
+        return pl.faktor_spaeter(self.pruefung, self.faktoren)
+
+    def prognose_spaeter(self, tag_offset: int) -> float | None:
+        """Tagessumme für Tag 3 bis 7, korrigiert mit dem Faktor für morgen
+        (seit 0.11.0). Bis der gelernt ist: roh."""
+        roh = self.prognose_spaeter_roh(tag_offset)
+        f = self.faktor_spaeter
+        return roh if roh is None or f is None else roh * f
+
+    @property
+    def stand_spaeter(self) -> str:
+        """Tag 3 bis 7 roh oder korrigiert, in Worten (Attribut "stand")."""
+        return pl.stand_spaeter(self.faktor_spaeter)
 
     @property
     def verbleibend(self) -> float | None:

@@ -399,8 +399,24 @@ async def test_prognose_tag_3_bis_7_summe_aller_anlagen(hass, uhr, berlin):
         z = hass.states.get(f"sensor.brain_pv_prognose_tag_{n}")
         assert float(z.state) == pytest.approx(n - 1 + 1.0)
         assert z.attributes["state_class"] == "measurement"
+    # Noch nichts gelernt: roh, und "stand" sagt es (1.1.1)
+    z = hass.states.get("sensor.brain_pv_prognose_tag_3")
+    assert z.attributes["roh"] == pytest.approx(3.0)
+    assert z.attributes["stand"].startswith("roh: der Faktor für morgen")
+    # Faktor für morgen gelernt: Tag 3 bis 7 damit korrigiert, roh bleibt Attribut
+    bilanz = entry.runtime_data.bilanz
+    bilanz.faktoren = {4: 0.5, 5: 0.4}
+    bilanz.pruefung = pl.Pruefung(pl.KALIBRIERT, 0, None)
+    await test_wallbox_ha._zyklus(hass, uhr)
+    for n in range(3, 8):
+        z = hass.states.get(f"sensor.brain_pv_prognose_tag_{n}")
+        assert float(z.state) == pytest.approx((n - 1 + 1.0) * 0.4)
+        assert z.attributes["roh"] == pytest.approx(n - 1 + 1.0)
+        assert z.attributes["stand"] == ("korrigiert mit dem Faktor für morgen "
+                                         "(Vorlauf 16–48 h): Prognose × 0,40")
     hass.states.async_set("sensor.pv_spielhaus_energy_production_d4", "unavailable")
-    assert entry.runtime_data.bilanz.prognose_spaeter(4) is None
+    assert bilanz.prognose_spaeter(4) is None
+    assert bilanz.prognose_spaeter_roh(4) is None
 
 
 async def test_prognose_sensoren_mit_statistik(hass, uhr, berlin):
