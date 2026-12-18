@@ -881,3 +881,51 @@ Die go-e-MQTT-Integration (syssi/homeassistant-goecharger-mqtt) liefert ab
    keine Warnung „bietet keine Option“. `select.brain_wallbox_modus` bleibt
    auf Automatik.
 
+## 1.2.0: Kosten in der Integration
+
+Ersetzt drei Systeme in HA:
+
+| Altsystem | ersetzt durch |
+|---|---|
+| `automation.ev_ladekosten` + `input_number.ev_session_*` + `input_text.ev_ladekosten_letzte_session` | `sensor.brain_wallbox_ladekosten` (laufend), `sensor.brain_wallbox_letzte_ladung` (Attribut `text` = alte Kurzform), Meldung am Ende der Ladung |
+| `automation.stromkosten_tarifumschaltung_nacht_tag`, `select.netzbezug_*`, Utility-Meter `netzbezug_*`, `kostenzaehler_*`, Templates `stromkosten_*`, `netzbezug_haus_*` | `sensor.brain_netzkosten_<gruppe>_<tag\|monat\|jahr>` (Attribute `kwh_nacht`, `kwh_tag`, `kwh`), `sensor.brain_kostenrate_<gruppe>` (Attribut `netz_eur_h`) |
+| `custom_templates/realpreis.jinja`, `sensor.realpreis_kostenrate_*`, `sensor.realpreis_kosten_*`, `automation.realpreis_akku_einkaufspreis_nachfuhren`, `input_number.realpreis_*` | `sensor.brain_realkosten_<gruppe>_<zeitraum>`, `sensor.brain_realkosten_<gruppe>` (seit Beginn), `sensor.brain_kostenrate_<gruppe>`, `sensor.brain_akku_einkaufspreis`, `number.brain_einspeiseverguetung` |
+
+Gruppen: `auto`, `klima`, `pool`, `entfeuchter`, `verbraucher` (nur wenn es
+solche Lasten gibt), `haus` (Rest), `gesamt`.
+
+### Was anders rechnet (bewusst, 18.12.2026)
+
+* **Ladekosten** nach dem echten Strommix statt nach Lademerker mit festen
+  8/17/27 ct: PV zur Einspeisevergütung, Akku zum Einkaufspreis, Netz zum
+  aktuellen Tarifpreis.
+* **PV-Preis** = Einspeisevergütung (8 ct) statt 0 ct im Realpreis – auch im
+  Akku-Einkaufspreis.
+* **Pool, Entfeuchter, Verbraucher** sind eigene Gruppen (Netzkosten ab 0);
+  bisher steckten sie im Haus.
+* Fehlt eine Messung oder der Preis länger als 60 s, wird nicht gebucht
+  (Attribut `stand` an `sensor.brain_kostenrate_gesamt`).
+
+### Startwerte (einmal, sobald HA gestartet ist)
+
+* Netzkosten und kWh nacht/tag je Zeitraum aus `sensor.stromkosten_*` und
+  `sensor.netzbezug_*` (gesamt, auto, klima, haus).
+* Realkosten je Zeitraum aus der Langzeitstatistik von
+  `sensor.realpreis_kosten_*` (Änderung seit Tages-, Monats-, Jahresbeginn),
+  seit Beginn aus deren Stand – Statistik-Karten über
+  `sensor.brain_realkosten_<gruppe>` laufen nahtlos weiter.
+* Akku-Einkaufspreis, Einspeisevergütung und letzte Ladung aus den Helfern.
+
+### Umstieg
+
+1. Update 1.2.0, Neustart.
+2. Zahnrad → Anlage: „Strompreis“ ist mit dem Octopus-Sensor vorbelegt;
+   Wirkungsgrad und Gesundheit des Hausakkus mit `sensor.byd_eta` /
+   `sensor.byd_state_of_health`. Einmal speichern ist nicht nötig.
+3. Prüfen: `sensor.brain_netzkosten_gesamt_tag` ≈ `sensor.stromkosten_gesamt_taeglich`,
+   `sensor.brain_realkosten_auto` ≈ `sensor.realpreis_kosten_auto`,
+   `sensor.brain_akku_einkaufspreis` ≈ Helfer; Log: „Kosten: Startwerte übernommen“.
+4. Dashboards (Stromkosten, Jahresstatistik, Auto) auf die neuen Sensoren.
+5. Altsysteme **deaktivieren** (nicht löschen): die drei Automationen; die
+   Templates und Utility-Meter können bleiben, bis die Statistik umgestellt ist.
+

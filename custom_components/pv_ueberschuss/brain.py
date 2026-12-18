@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.12.0
+Version 0.13.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -63,6 +63,9 @@ Changelog:
                        ändert sich nichts. Regler greedy_verdraengung entfällt.
                        Geteilt wird nach Ladebedarf bis MaxSOC (LastWerte.
                        bedarf, LeitungsBox.gewicht): wer mehr braucht, mehr.
+    0.13.0 2026-12-18  Kosten (kostenrechnung.py): in jedem Zyklus gebucht,
+                       nachdem PV-Leistung und Hausverbrauch stehen; Speicher
+                       unter global_werte["kosten"].
 
 ZWEI WALLBOXEN (seit 0.12.0)
     Jede Wallbox hat ihren Aktor; was sie gemeinsam haben, liegt hier, weil
@@ -184,6 +187,7 @@ from .const import (
 )
 from .eingaben import Haltewert, Lesung, schalter, text, zahl
 from .hausakku import Hausakku
+from .kostenrechnung import Kostenrechnung
 from .lastlernen import PROBE_ABSTAND_S, Lerner, schwelle
 from . import wallbox as wb
 from .lasttypen import (
@@ -321,6 +325,8 @@ class Brain:
         self.lernstand: dict[str, tuple[float | None, float]] = {}
         self._lern_offen = False
         self._lern_gespeichert = 0.0
+        # Stromkosten (seit 1.2.0, kosten.py)
+        self.kosten = Kostenrechnung(hass, self)
 
     def _aktor_waehlen(self, last: Last) -> Aktor:
         """Aktor laut Lasttyp – mit Übergang für umgestellte Typen.
@@ -383,6 +389,7 @@ class Brain:
         # Tagesmax vom letzten Lauf (wetter.py, ÜBER NEUSTARTS)
         if self.wetter is not None:
             self.wetter.wiederherstellen(self.global_werte.get("wetter"))
+        self.kosten.wiederherstellen(self.global_werte)
         if self.hat_klima and "klima_betriebsart" not in self.global_werte:
             alt = self.hass.states.get(ALT_KLIMA_BETRIEBSART)
             self.global_werte["klima_betriebsart"] = (
@@ -631,6 +638,7 @@ class Brain:
             self.hausakku.async_start()
         if self.wetter is not None:
             self.wetter.async_start()
+        self.kosten.async_start()
         self._zyklus()
 
     @callback
@@ -653,6 +661,7 @@ class Brain:
             self.hausakku.async_stop()
         if self.wetter is not None:
             self.wetter.async_stop()
+        self.kosten.async_stop()
 
     @callback
     def _takt(self, _jetzt: Any) -> None:
@@ -872,6 +881,7 @@ class Brain:
         self.ergebnis = ergebnis
         self.pv_leistung, self.hausverbrauch = self._pv_und_haus(g, jetzt)
         self.grundverbrauch = self._grundverbrauch(werte)
+        self.kosten.takt(jetzt, g, werte)
         # Gelernte Proben gebündelt speichern (höchstens alle 10 min)
         if self._lern_offen and jetzt - self._lern_gespeichert >= 600:
             self._lern_offen = False

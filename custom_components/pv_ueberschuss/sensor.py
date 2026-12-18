@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.15.0
+Version 0.16.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -54,6 +54,11 @@ Changelog:
                        ("Leitung geteilt: 10 von 16 A ...").
     0.15.0 2026-12-18  PV-Prognose Tag 3 bis 7 korrigiert (Faktor für morgen,
                        pvlernen SPÄTERE TAGE); Attribute "roh" und "stand".
+    0.16.0 2026-12-18  Kosten (kosten.py): je Gruppe Netzkosten und Realkosten
+                       für Tag/Monat/Jahr (state_class total mit last_reset),
+                       Realkosten seit Beginn, Kostenrate; Akku-Einkaufspreis
+                       am Brain; je Wallbox Ladekosten der laufenden und der
+                       letzten Ladung.
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -90,13 +95,15 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import PVConfigEntry
 from .brain import Brain, Last
 from .entity import BrainEntity, LastEntity, nur_freie
 from .ladeplan import ANZEIGE
 from .pvlernen import VERFAHREN
-from .lasttypen import HAUPT_IDS
+from . import kosten as k
+from .lasttypen import HAUPT_IDS, KOSTEN_ZEITRAEUME, kosten_ids
 from .logik import EvErgebnis, LastErgebnis
 
 # HA begrenzt Zustände auf 255 Zeichen
@@ -110,7 +117,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     brain = entry.runtime_data
     async_add_entities(nur_freie(hass, [RestBudgetSensor(brain)] + [
-        BilanzSensor(brain, *b) for b in BILANZ_SENSOREN]))
+        BilanzSensor(brain, *b) for b in BILANZ_SENSOREN] + _kosten_sensoren(brain)))
     for last in brain.lasten:
         entities: list = [StatusSensor(brain, last), GrundSensor(brain, last)]
         if last.typ.ev_budget:
@@ -128,7 +135,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PVConfigEntry,
                          NachtzielSensor(brain, last), MinsocWirksamSensor(brain, last),
                          MinsocEvWirksamSensor(brain, last),
                          SocEffektivSensor(brain, last), SchaetzfehlerSensor(brain, last),
-                         LadebedarfSensor(brain, last)]
+                         LadebedarfSensor(brain, last),
+                         LadekostenSensor(brain, last), LetzteLadungSensor(brain, last)]
         async_add_entities(nur_freie(hass, entities),
                            config_subentry_id=last.subentry_id)
     if brain.hausakku_last is not None:
@@ -741,4 +749,209 @@ class HausakkuSensor(LastEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         return self._wert(self.brain)
+
+
+# ---- Kosten (seit 0.16.0, kosten.py / kostenrechnung.py) ------------------------
+
+# Gerundet auf Cent bzw. 10 Wh: Die Werte ändern sich in jedem Zyklus;
+# feiner gerundet schriebe der Recorder alle 30 s jeden Kosten-Sensor neu.
+KOSTEN_ICON = {"auto": "mdi:car-electric", "klima": "mdi:air-conditioner", "pool": "mdi:pool",
+               "entfeuchter": "mdi:air-humidifier", "verbraucher": "mdi:power-plug",
+               "haus": "mdi:home-lightning-bolt", "gesamt": "mdi:transmission-tower-import"}
+EURO = "€"
+
+
+def _eur(wert: float | None) -> float | None:
+    return None if wert is None else round(wert, 2)
+
+
+def _kosten_sensoren(brain: Brain) -> list[SensorEntity]:
+    aus: list[SensorEntity] = []
+    for gruppe in brain.kosten.gruppen:
+        ids = kosten_ids(gruppe)
+        for z in KOSTEN_ZEITRAEUME:
+            for art in ("netzkosten", "realkosten"):
+                schluessel = f"{art}_{gruppe}_{z}"
+                aus.append(KostenSensor(brain, schluessel, ids[schluessel], gruppe, z,
+                                        art == "netzkosten"))
+        aus.append(RealkostenSummeSensor(brain, gruppe, ids[f"realkosten_{gruppe}"]))
+        aus.append(KostenrateSensor(brain, gruppe, ids[f"kostenrate_{gruppe}"]))
+    aus.append(AkkuEinkaufspreisSensor(brain))
+    return aus
+
+
+class _KostenBasis(BrainEntity, SensorEntity):
+    def __init__(self, brain: Brain, schluessel: str, entity_id: str, gruppe: str) -> None:
+        super().__init__(brain, schluessel, entity_id)
+        self._gruppe = gruppe
+        self._attr_icon = KOSTEN_ICON.get(gruppe)
+
+    @property
+    def available(self) -> bool:
+        return self.brain.kosten.bereit
+
+
+class KostenSensor(_KostenBasis):
+    """Netz- oder Realkosten einer Gruppe im laufenden Tag/Monat/Jahr.
+
+    state_class total + last_reset: Die Langzeitstatistik sieht den Beginn
+    jedes Zeitraums und summiert richtig (wie ein Utility-Meter)."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_native_unit_of_measurement = EURO
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, brain: Brain, schluessel: str, entity_id: str, gruppe: str,
+                 zeitraum: str, netz: bool) -> None:
+        super().__init__(brain, schluessel, entity_id, gruppe)
+        self._zeitraum = zeitraum
+        self._netz = netz
+
+    @property
+    def native_value(self) -> float | None:
+        return _eur(self.brain.kosten.buch.wert(
+            self._zeitraum, self._gruppe, "netz_eur" if self._netz else "real_eur"))
+
+    @property
+    def last_reset(self) -> Any:
+        p = self.brain.kosten.buch.periode_von(self._zeitraum)
+        return dt_util.start_of_local_day(k.periode_beginn(p)) if p else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        w = self.brain.kosten.buch.werte(self._zeitraum, self._gruppe)
+        nacht, tag = w.get("kwh_nacht", 0.0), w.get("kwh_tag", 0.0)
+        akku_netz = w.get("kwh_netz_akku", 0.0)
+        if self._netz:
+            aus = {"kwh_nacht": round(nacht, 2), "kwh_tag": round(tag, 2),
+                   "kwh": round(nacht + tag, 2)}
+            if self._gruppe in (k.HAUS, k.GESAMT):
+                aus["kwh_davon_in_den_akku"] = round(akku_netz, 2)
+            return aus
+        return {"kwh_netz": round(nacht + tag - akku_netz, 2),
+                "kwh_akku": round(w.get("kwh_akku", 0.0), 2),
+                "kwh_pv": round(w.get("kwh_pv", 0.0), 2)}
+
+
+class RealkostenSummeSensor(_KostenBasis):
+    """Realkosten einer Gruppe seit Beginn (setzt sensor.realpreis_kosten_*
+    fort). state_class total ohne last_reset: nur die Änderung zählt."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_native_unit_of_measurement = EURO
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, brain: Brain, gruppe: str, entity_id: str) -> None:
+        super().__init__(brain, f"realkosten_{gruppe}", entity_id, gruppe)
+
+    @property
+    def native_value(self) -> float | None:
+        return round(self.brain.kosten.buch.summe(self._gruppe), 3)
+
+
+class KostenrateSensor(_KostenBasis):
+    """Was die Gruppe gerade kostet (Realpreis), €/h; Netzkosten als Attribut."""
+
+    _attr_native_unit_of_measurement = f"{EURO}/h"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, brain: Brain, gruppe: str, entity_id: str) -> None:
+        super().__init__(brain, f"kostenrate_{gruppe}", entity_id, gruppe)
+
+    @property
+    def native_value(self) -> float | None:
+        r = self.brain.kosten.raten.get(self._gruppe)
+        return None if r is None else round(r[0], 3)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        kr = self.brain.kosten
+        r = kr.raten.get(self._gruppe)
+        aus: dict[str, Any] = {"netz_eur_h": None if r is None else round(r[1], 3)}
+        if self._gruppe == k.GESAMT:
+            aus["tarif"] = kr.tarif
+            aus["stand"] = kr.stand or "rechnet"
+        return aus
+
+
+class AkkuEinkaufspreisSensor(BrainEntity, SensorEntity):
+    """Mittlerer Einkaufspreis des Hausakku-Inhalts (ersetzt den Helfer
+    input_number.realpreis_akku_einkaufspreis)."""
+
+    _attr_native_unit_of_measurement = "ct/kWh"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+    _attr_icon = "mdi:home-battery"
+
+    def __init__(self, brain: Brain) -> None:
+        super().__init__(brain, "akku_einkaufspreis", HAUPT_IDS["akku_einkaufspreis"])
+
+    @property
+    def native_value(self) -> float | None:
+        p = self.brain.kosten.akku_preis
+        return None if p is None else round(p * 100, 3)
+
+
+def _ladung_attribute(ladung: dict[str, Any] | None) -> dict[str, Any]:
+    if not ladung:
+        return {}
+    aus = {s: round(ladung.get(s, 0.0), 2)
+           for s in ("kwh_pv", "kwh_akku", "kwh_nacht", "kwh_tag")}
+    aus["kwh"] = round(k.ladung_kwh(ladung), 2)
+    aus["text"] = k.ladung_text(ladung)
+    for s in ("beginn", "ende"):
+        if ladung.get(s):
+            aus[s] = ladung[s]
+    return aus
+
+
+class LadekostenSensor(LastEntity, SensorEntity):
+    """Kosten der laufenden Ladung (Einstecken bis Ausstecken), Realpreis.
+    0 = kein Auto eingesteckt."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_native_unit_of_measurement = EURO
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:cash-clock"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "ladekosten")
+
+    @property
+    def available(self) -> bool:
+        return self.brain.kosten.bereit
+
+    @property
+    def native_value(self) -> float | None:
+        ladung = self.brain.kosten.ladung(self.last.kennung)
+        return 0.0 if ladung is None else _eur(ladung.get("eur", 0.0))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return _ladung_attribute(self.brain.kosten.ladung(self.last.kennung))
+
+
+class LetzteLadungSensor(LastEntity, SensorEntity):
+    """Kosten der letzten abgeschlossenen Ladung (ersetzt den Helfer
+    input_text.ev_ladekosten_letzte_session; Kurzform im Attribut "text")."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_native_unit_of_measurement = EURO
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:cash-check"
+
+    def __init__(self, brain: Brain, last: Last) -> None:
+        super().__init__(brain, last, "letzte_ladung")
+
+    @property
+    def native_value(self) -> float | None:
+        ladung = self.brain.kosten.letzte(self.last.kennung)
+        return None if ladung is None else _eur(ladung.get("eur", 0.0))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return _ladung_attribute(self.brain.kosten.letzte(self.last.kennung))
 

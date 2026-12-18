@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 1.1.2
+Version 1.2.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -110,6 +110,13 @@ Changelog:
                        Kennungen) gleichermaßen: Lesen normalisiert, Selects
                        mit der angebotenen Option (wallbox.py, aktor.py). Die
                        Reihenfolge der Updates ist egal.
+    1.2.0  2026-12-18  Stromkosten in der Integration (kosten.py,
+                       kostenrechnung.py): Netzkosten und Realkosten je Gruppe
+                       (Auto, Klima, Pool, Entfeuchter, Verbraucher, Haus,
+                       gesamt) für Tag/Monat/Jahr, Akku-Einkaufspreis,
+                       Ladekosten je Wallbox. Ersetzt Ladekosten-Automation,
+                       Tarif-Zähler und Realpreis-Templates; Startwerte
+                       einmal aus deren Stand.
 """
 
 from __future__ import annotations

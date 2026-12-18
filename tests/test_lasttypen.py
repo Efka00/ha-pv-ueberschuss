@@ -222,17 +222,29 @@ class HauptRegler(unittest.TestCase):
         self.assertEqual(werte, {
             "engage_delay": 120, "disengage_delay": 90, "engage_confirm": 60,
             "ride_through_abwurf": 60, "ev_headroom": 11000, "ev_laedt_ab": 300,
-            "einspeise_minsoc_frei": 300})
+            "einspeise_minsoc_frei": 300,
+            # Kosten (seit 1.2.0): Preis des PV-Stroms in ct/kWh
+            "einspeiseverguetung": 8.0})
 
     def test_startwert_aus_dem_alten_helfer(self):
         for r in T.HAUPT_REGLER:
             self.assertEqual(r.alt_feld, r.schluessel)          # Schlüssel im Hauptentry
-            self.assertTrue(r.alt_entity.split(".")[1].startswith("brain_"))
+            # Brain-Helfer der Phase 1; die Einspeisevergütung aus dem Realpreis
+            self.assertTrue(r.alt_entity.split(".")[1].startswith(("brain_", "realpreis_")))
 
     def test_entity_ids(self):
         self.assertEqual(T.HAUPT_IDS["engage_delay"], "number.brain_engage_delay")
         # Seit 1.1.0 weg (gezielte Verdrängung)
         self.assertNotIn("greedy_verdraengung", T.HAUPT_IDS)
+        self.assertEqual(T.HAUPT_IDS["einspeiseverguetung"], "number.brain_einspeiseverguetung")
+
+    def test_kosten_ids(self):
+        ids = T.kosten_ids("auto")
+        self.assertEqual(ids["netzkosten_auto_tag"], "sensor.brain_netzkosten_auto_tag")
+        self.assertEqual(ids["realkosten_auto_jahr"], "sensor.brain_realkosten_auto_jahr")
+        self.assertEqual(ids["realkosten_auto"], "sensor.brain_realkosten_auto")
+        self.assertEqual(ids["kostenrate_auto"], "sensor.brain_kostenrate_auto")
+        self.assertEqual(len(ids), 8)
 
     def test_planwerte_wie_ladeplan(self):
         # Eine Quelle für Standards: Regler und ladeplan.Einstellungen gleich

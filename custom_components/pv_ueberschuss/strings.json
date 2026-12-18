@@ -22,6 +22,9 @@
           "netz_bezug": "Netzbezug am Zähler",
           "netz_limit": "Netz-Limit",
           "wallbox_leitung": "Wallbox-Leitung",
+          "strompreis": "Strompreis",
+          "akku_wirkungsgrad": "Hausakku Wirkungsgrad",
+          "akku_gesundheit": "Hausakku Gesundheit",
           "akku_kapazitaet": "Hausakku nutzbar",
           "prognose_heute": "PV-Prognose heute",
           "prognose_morgen": "PV-Prognose morgen"
@@ -40,6 +43,9 @@
           "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
           "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
           "wallbox_leitung": "Höchster Strom je Phase für ALLE Wallboxen zusammen, in A (Sicherung der gemeinsamen Leitung, 16 A = 11 kW). Laden zwei Autos, teilt die Integration den Strom so auf, dass die Leitung nie überlastet wird. Mit einer Wallbox ohne Wirkung.",
+          "strompreis": "Aktueller Arbeitspreis in €/kWh (oder ct/kWh, laut Einheit), z. B. sensor.octopus_…_electricity_price. Hat der Sensor Zeitslots (Attribut timeslots, Octopus Go), gilt der günstigere Slot als Tarif „nacht“. Daraus rechnet die Integration Netzkosten und Realkosten. Leer = keine Kostenrechnung.",
+          "akku_wirkungsgrad": "Wirkungsgrad in % (z. B. sensor.byd_eta). Verluste beim Laden machen die gespeicherte kWh teurer (Akku-Einkaufspreis). Leer = 90 %.",
+          "akku_gesundheit": "State of Health in % (z. B. sensor.byd_state_of_health). Ergibt mit dem nutzbaren Inhalt, wie viel kWh gerade im Akku sind. Leer = 100 %.",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
           "prognose_heute": "Je Anlage der Tages-Sensor „heute“ in kWh, z. B. Open-Meteo Solar Forecast für Dach, Carport und Spielhaus (sensor.pv_dach_energy_production_today usw.). Dieselben Anlagen wie beim PV-Ist, sonst lernt die Korrektur einen falschen Faktor. Die Stundenwerte kommen aus dem Attribut wh_period (Open-Meteo, Forecast.Solar) oder detailedHourly (Solcast). Leer = keine Prognose.",
           "prognose_morgen": "Wie oben, die Tages-Sensoren „morgen“, in derselben Reihenfolge."
@@ -90,6 +96,9 @@
           "netz_bezug": "Netzbezug am Zähler",
           "netz_limit": "Netz-Limit",
           "wallbox_leitung": "Wallbox-Leitung",
+          "strompreis": "Strompreis",
+          "akku_wirkungsgrad": "Hausakku Wirkungsgrad",
+          "akku_gesundheit": "Hausakku Gesundheit",
           "akku_kapazitaet": "Hausakku nutzbar",
           "prognose_heute": "PV-Prognose heute",
           "prognose_morgen": "PV-Prognose morgen"
@@ -108,6 +117,9 @@
           "netz_bezug": "Was das Haus gerade aus dem Netz zieht, in W, gemessen am Zähler (z. B. sensor.ksem_active_power_from_grid). Dafür passt die Integration auf, dass die Hauptsicherung nicht überlastet wird. Leer = kein Netz-Limit.",
           "netz_limit": "Höchster Netzbezug in W, bevor die Integration die Wallboxen drosselt. Hauptsicherung 3×35 A ≈ 24 kW, mit Puffer 22000. Nur die Wallboxen werden gedrosselt (Ladestrom herunter, mindestens 6 A).",
           "wallbox_leitung": "Höchster Strom je Phase für ALLE Wallboxen zusammen, in A (Sicherung der gemeinsamen Leitung, 16 A = 11 kW). Laden zwei Autos, teilt die Integration den Strom so auf, dass die Leitung nie überlastet wird. Mit einer Wallbox ohne Wirkung.",
+          "strompreis": "Aktueller Arbeitspreis in €/kWh (oder ct/kWh, laut Einheit), z. B. sensor.octopus_…_electricity_price. Hat der Sensor Zeitslots (Attribut timeslots, Octopus Go), gilt der günstigere Slot als Tarif „nacht“. Daraus rechnet die Integration Netzkosten und Realkosten. Leer = keine Kostenrechnung.",
+          "akku_wirkungsgrad": "Wirkungsgrad in % (z. B. sensor.byd_eta). Verluste beim Laden machen die gespeicherte kWh teurer (Akku-Einkaufspreis). Leer = 90 %.",
+          "akku_gesundheit": "State of Health in % (z. B. sensor.byd_state_of_health). Ergibt mit dem nutzbaren Inhalt, wie viel kWh gerade im Akku sind. Leer = 100 %.",
           "akku_kapazitaet": "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
           "prognose_heute": "Je Anlage der Tages-Sensor „heute“ in kWh, z. B. Open-Meteo Solar Forecast für Dach, Carport und Spielhaus (sensor.pv_dach_energy_production_today usw.). Dieselben Anlagen wie beim PV-Ist, sonst lernt die Korrektur einen falschen Faktor. Die Stundenwerte kommen aus dem Attribut wh_period (Open-Meteo, Forecast.Solar) oder detailedHourly (Solcast). Leer = keine Prognose.",
           "prognose_morgen": "Wie oben, die Tages-Sensoren „morgen“, in derselben Reihenfolge."
@@ -779,6 +791,183 @@
       },
       "letzte_vollladung": {
         "name": "Letzte Vollladung"
+      },
+      "netzkosten_auto_tag": {
+        "name": "Netzkosten Auto heute"
+      },
+      "netzkosten_auto_monat": {
+        "name": "Netzkosten Auto Monat"
+      },
+      "netzkosten_auto_jahr": {
+        "name": "Netzkosten Auto Jahr"
+      },
+      "netzkosten_klima_tag": {
+        "name": "Netzkosten Klima heute"
+      },
+      "netzkosten_klima_monat": {
+        "name": "Netzkosten Klima Monat"
+      },
+      "netzkosten_klima_jahr": {
+        "name": "Netzkosten Klima Jahr"
+      },
+      "netzkosten_pool_tag": {
+        "name": "Netzkosten Pool heute"
+      },
+      "netzkosten_pool_monat": {
+        "name": "Netzkosten Pool Monat"
+      },
+      "netzkosten_pool_jahr": {
+        "name": "Netzkosten Pool Jahr"
+      },
+      "netzkosten_entfeuchter_tag": {
+        "name": "Netzkosten Entfeuchter heute"
+      },
+      "netzkosten_entfeuchter_monat": {
+        "name": "Netzkosten Entfeuchter Monat"
+      },
+      "netzkosten_entfeuchter_jahr": {
+        "name": "Netzkosten Entfeuchter Jahr"
+      },
+      "netzkosten_verbraucher_tag": {
+        "name": "Netzkosten Verbraucher heute"
+      },
+      "netzkosten_verbraucher_monat": {
+        "name": "Netzkosten Verbraucher Monat"
+      },
+      "netzkosten_verbraucher_jahr": {
+        "name": "Netzkosten Verbraucher Jahr"
+      },
+      "netzkosten_haus_tag": {
+        "name": "Netzkosten Haus heute"
+      },
+      "netzkosten_haus_monat": {
+        "name": "Netzkosten Haus Monat"
+      },
+      "netzkosten_haus_jahr": {
+        "name": "Netzkosten Haus Jahr"
+      },
+      "netzkosten_gesamt_tag": {
+        "name": "Netzkosten gesamt heute"
+      },
+      "netzkosten_gesamt_monat": {
+        "name": "Netzkosten gesamt Monat"
+      },
+      "netzkosten_gesamt_jahr": {
+        "name": "Netzkosten gesamt Jahr"
+      },
+      "realkosten_auto_tag": {
+        "name": "Realkosten Auto heute"
+      },
+      "realkosten_auto_monat": {
+        "name": "Realkosten Auto Monat"
+      },
+      "realkosten_auto_jahr": {
+        "name": "Realkosten Auto Jahr"
+      },
+      "realkosten_klima_tag": {
+        "name": "Realkosten Klima heute"
+      },
+      "realkosten_klima_monat": {
+        "name": "Realkosten Klima Monat"
+      },
+      "realkosten_klima_jahr": {
+        "name": "Realkosten Klima Jahr"
+      },
+      "realkosten_pool_tag": {
+        "name": "Realkosten Pool heute"
+      },
+      "realkosten_pool_monat": {
+        "name": "Realkosten Pool Monat"
+      },
+      "realkosten_pool_jahr": {
+        "name": "Realkosten Pool Jahr"
+      },
+      "realkosten_entfeuchter_tag": {
+        "name": "Realkosten Entfeuchter heute"
+      },
+      "realkosten_entfeuchter_monat": {
+        "name": "Realkosten Entfeuchter Monat"
+      },
+      "realkosten_entfeuchter_jahr": {
+        "name": "Realkosten Entfeuchter Jahr"
+      },
+      "realkosten_verbraucher_tag": {
+        "name": "Realkosten Verbraucher heute"
+      },
+      "realkosten_verbraucher_monat": {
+        "name": "Realkosten Verbraucher Monat"
+      },
+      "realkosten_verbraucher_jahr": {
+        "name": "Realkosten Verbraucher Jahr"
+      },
+      "realkosten_haus_tag": {
+        "name": "Realkosten Haus heute"
+      },
+      "realkosten_haus_monat": {
+        "name": "Realkosten Haus Monat"
+      },
+      "realkosten_haus_jahr": {
+        "name": "Realkosten Haus Jahr"
+      },
+      "realkosten_gesamt_tag": {
+        "name": "Realkosten gesamt heute"
+      },
+      "realkosten_gesamt_monat": {
+        "name": "Realkosten gesamt Monat"
+      },
+      "realkosten_gesamt_jahr": {
+        "name": "Realkosten gesamt Jahr"
+      },
+      "realkosten_auto": {
+        "name": "Realkosten Auto seit Beginn"
+      },
+      "realkosten_klima": {
+        "name": "Realkosten Klima seit Beginn"
+      },
+      "realkosten_pool": {
+        "name": "Realkosten Pool seit Beginn"
+      },
+      "realkosten_entfeuchter": {
+        "name": "Realkosten Entfeuchter seit Beginn"
+      },
+      "realkosten_verbraucher": {
+        "name": "Realkosten Verbraucher seit Beginn"
+      },
+      "realkosten_haus": {
+        "name": "Realkosten Haus seit Beginn"
+      },
+      "realkosten_gesamt": {
+        "name": "Realkosten gesamt seit Beginn"
+      },
+      "kostenrate_auto": {
+        "name": "Kostenrate Auto"
+      },
+      "kostenrate_klima": {
+        "name": "Kostenrate Klima"
+      },
+      "kostenrate_pool": {
+        "name": "Kostenrate Pool"
+      },
+      "kostenrate_entfeuchter": {
+        "name": "Kostenrate Entfeuchter"
+      },
+      "kostenrate_verbraucher": {
+        "name": "Kostenrate Verbraucher"
+      },
+      "kostenrate_haus": {
+        "name": "Kostenrate Haus"
+      },
+      "kostenrate_gesamt": {
+        "name": "Kostenrate gesamt"
+      },
+      "akku_einkaufspreis": {
+        "name": "Akku-Einkaufspreis"
+      },
+      "ladekosten": {
+        "name": "Ladekosten laufende Ladung"
+      },
+      "letzte_ladung": {
+        "name": "Ladekosten letzte Ladung"
       }
     },
     "switch": {
@@ -852,6 +1041,9 @@
       },
       "einspeise_minsoc_frei": {
         "name": "Einspeisung MinSOC frei ab"
+      },
+      "einspeiseverguetung": {
+        "name": "Einspeisevergütung"
       },
       "speicher_offset": {
         "name": "Speicherentladung fürs Auto"

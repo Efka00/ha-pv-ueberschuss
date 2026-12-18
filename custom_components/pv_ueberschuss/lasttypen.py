@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.11.1
+Version 0.12.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -74,6 +74,9 @@ Changelog:
                        gemeinsame Leitung zweier Wallboxen).
     0.11.1 2026-12-18  Nur Kommentar: Status der go-e in beiden Schreibweisen
                        (go-e-MQTT ab 1.0 "charging", bis 0.26 "Charging").
+    0.12.0 2026-12-18  Kosten: globaler Regler "Einspeisevergütung" (Preis des
+                       PV-Stroms), IDs der Kosten-Sensoren (kosten_ids) und
+                       der Ladekosten je Wallbox.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -396,6 +399,12 @@ HAUPT_REGLER: tuple[Regler, ...] = (
     Regler("einspeise_minsoc_frei", REGLER_ZAHL, "einspeise_minsoc_frei", 300,
            maximum=3000, schritt=50, einheit="W",
            alt_entity="input_number.brain_einspeise_minsoc_frei", konfig=True,
+           icon="mdi:transmission-tower-export"),
+    # Kosten (seit 1.2.0): Preis des PV-Stroms = was er beim Einspeisen
+    # gebracht hätte (kosten.py). Startwert aus dem Realpreis-Helfer.
+    Regler("einspeiseverguetung", REGLER_ZAHL, "einspeiseverguetung", 8.0, maximum=50,
+           schritt=0.01, einheit="ct/kWh",
+           alt_entity="input_number.realpreis_einspeiseverguetung", konfig=True,
            icon="mdi:transmission-tower-export"),
     # "greedy_verdraengung" (Schalter) gibt es seit 1.1.0 nicht mehr: Das
     # Auto verdrängt gezielt, nur so viel, wie es braucht (logik.py 0.5.0).
@@ -756,7 +765,25 @@ HAUPT_IDS: dict[str, str] = {
        for r in HAUPT_REGLER},
     "minsoc_dynamisch": "switch.brain_minsoc_dynamisch",
     "minsoc_dyn_frei": "binary_sensor.brain_minsoc_dynamisch_frei",
+    # Kosten (seit 1.2.0)
+    "akku_einkaufspreis": "sensor.brain_akku_einkaufspreis",
 }
+
+# Zeiträume der Kosten-Sensoren (wie kosten.ZEITRAEUME)
+KOSTEN_ZEITRAEUME = ("tag", "monat", "jahr")
+
+
+def kosten_ids(gruppe: str) -> dict[str, str]:
+    """IDs der Kosten-Sensoren einer Gruppe (kosten.ALLE_GRUPPEN), seit 1.2.0.
+
+    {schluessel: entity_id}; der Schlüssel ist zugleich translation_key.
+    Netzkosten und Realkosten je Zeitraum, Realkosten seit Beginn,
+    Kostenrate."""
+    ids = {f"{art}_{gruppe}_{z}": f"sensor.brain_{art}_{gruppe}_{z}"
+           for art in ("netzkosten", "realkosten") for z in KOSTEN_ZEITRAEUME}
+    ids[f"realkosten_{gruppe}"] = f"sensor.brain_realkosten_{gruppe}"
+    ids[f"kostenrate_{gruppe}"] = f"sensor.brain_kostenrate_{gruppe}"
+    return ids
 
 # ALTLAST (Phase 1): Das EV-Budget hieß im Altsystem sensor.brain_ev_budget,
 # nicht sensor.brain_wallbox_ev_budget. Damit Dashboard und Hands-Automationen
@@ -789,6 +816,9 @@ def entity_ids(kennung: str, typ: LastTyp) -> dict[str, str]:
         ids["spaetschicht"] = f"binary_sensor.brain_{kennung}_spaetschicht"
         ids["soc_geschaetzt"] = f"binary_sensor.brain_{kennung}_soc_geschaetzt"
         ids["einstecken"] = f"binary_sensor.brain_{kennung}_einstecken"
+        # Ladekosten (seit 1.2.0, kosten.py)
+        ids["ladekosten"] = f"sensor.brain_{kennung}_ladekosten"
+        ids["letzte_ladung"] = f"sensor.brain_{kennung}_letzte_ladung"
     if typ.aktor == "hausakku":
         for s in HAUSAKKU_SENSOREN:
             ids[s] = f"sensor.brain_{kennung}_{s}"

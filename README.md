@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 1.1.2:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 1.2.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -57,6 +57,9 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > das Attribut `stand` sagt, ob schon korrigiert wird.
 > 1.1.2: Die Wallbox läuft mit der go-e-MQTT-Integration bis 0.26 („Charge“)
 > und ab 1.0 („charge“) – die Reihenfolge der beiden Updates ist egal.
+> 1.2.0: Die Stromkosten rechnet die Integration selbst (siehe „Kosten“
+> unten) – Ladekosten je Ladung, Netzkosten nach Tarif und Realpreis aus
+> einem Strommix. Die drei Systeme in HA können danach aus.
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau
@@ -94,6 +97,31 @@ AppDaemon-App `pv_allocator.py` (v2.0).
   gemeinsame Rangliste 1..N (ersetzt `priority_normalizer`).
 - **Eigene Regler** (Typen mit `eigene_regler`, zuerst Entfeuchter):
   Modus, Einschalten ab, Abwerfen ab, MinSOC als Entities statt Helfer.
+
+## Kosten (seit 1.2.0)
+
+Eine Rechnung statt drei (`kosten.py`, rein; `kostenrechnung.py`, HA). In
+jedem Zyklus der Strommix: PV, Akku und Netz ins Haus, Netz und PV in den
+Akku. Den Netzbezug bekommen die Lasten nach Vorrang (Auto › Klima › Pool ›
+Entfeuchter › Verbraucher), der Rest kommt aus PV und Akku; das Haus ist der
+Rest. Gruppen ergeben sich aus den Lasttypen.
+
+- **Netzkosten** (wie die Stromrechnung): Netzbezug × Arbeitspreis, je
+  Gruppe und Tag/Monat/Jahr, kWh nach Tarif („nacht“ = günstigerer
+  Zeitslot, bei Octopus Go 0–5 Uhr) als Attribute. Haus enthält die
+  Netzladung des Hausakkus. `sensor.brain_netzkosten_<gruppe>_<tag|monat|jahr>`.
+- **Realkosten**: jede kWh mit ihrem Preis – Netz zum Tarif, Akku zum
+  **Akku-Einkaufspreis** (`sensor.brain_akku_einkaufspreis`, mittlerer
+  Preis des Inhalts inkl. Verluste), PV zur **Einspeisevergütung**
+  (`number.brain_einspeiseverguetung`, 8 ct). Je Zeitraum
+  `sensor.brain_realkosten_<gruppe>_<zeitraum>`, seit Beginn
+  `sensor.brain_realkosten_<gruppe>`, gerade `sensor.brain_kostenrate_<gruppe>` (€/h).
+- **Ladekosten** je Wallbox: laufende Ladung (Einstecken bis Ausstecken)
+  und letzte Ladung mit PV/Akku/Netz-nachts/Netz-tags, Meldung am Ende.
+- Quellen im Zahnrad → Anlage: Strompreis (Pflicht für die Kosten),
+  Wirkungsgrad und Gesundheit des Hausakkus (optional).
+- Startwerte einmal aus den alten Zählern; fehlt ein Wert, gibt es keine
+  Buchung statt einer erfundenen.
 
 ## Phasen
 

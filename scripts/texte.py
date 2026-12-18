@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.16.1
+Version 0.17.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -42,6 +42,10 @@ Changelog:
                        Integration nennen (bis 0.26 „Charge“, ab 1.0 „charge“).
                        Felder "Wallbox-Leitung" und "Phase beim einphasigen
                        Laden"; Greedy-Verdrängung entfällt.
+    0.17.0 2026-12-18  Kosten: Quellen Strompreis, Wirkungsgrad und Gesundheit
+                       des Hausakkus; Regler Einspeisevergütung; Sensoren
+                       Netz-/Realkosten je Gruppe und Zeitraum, Kostenrate,
+                       Akku-Einkaufspreis, Ladekosten und letzte Ladung.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -97,6 +101,15 @@ T = {  # schluessel: (de, en, de_beschreibung, en_beschreibung)
  "wallbox_leitung": ("Wallbox-Leitung", "Wallbox supply line",
    "Höchster Strom je Phase für ALLE Wallboxen zusammen, in A (Sicherung der gemeinsamen Leitung, 16 A = 11 kW). Laden zwei Autos, teilt die Integration den Strom so auf, dass die Leitung nie überlastet wird. Mit einer Wallbox ohne Wirkung.",
    "Maximum current per phase for all wallboxes together."),
+ "strompreis": ("Strompreis", "Electricity price",
+   "Aktueller Arbeitspreis in €/kWh (oder ct/kWh, laut Einheit), z. B. sensor.octopus_…_electricity_price. Hat der Sensor Zeitslots (Attribut timeslots, Octopus Go), gilt der günstigere Slot als Tarif „nacht“. Daraus rechnet die Integration Netzkosten und Realkosten. Leer = keine Kostenrechnung.",
+   "Current energy price in EUR/kWh (or ct/kWh). Empty = no cost calculation."),
+ "akku_wirkungsgrad": ("Hausakku Wirkungsgrad", "Home battery efficiency",
+   "Wirkungsgrad in % (z. B. sensor.byd_eta). Verluste beim Laden machen die gespeicherte kWh teurer (Akku-Einkaufspreis). Leer = 90 %.",
+   "Round-trip efficiency in %. Empty = 90 %."),
+ "akku_gesundheit": ("Hausakku Gesundheit", "Home battery state of health",
+   "State of Health in % (z. B. sensor.byd_state_of_health). Ergibt mit dem nutzbaren Inhalt, wie viel kWh gerade im Akku sind. Leer = 100 %.",
+   "State of health in %. Empty = 100 %."),
  "akku_kapazitaet": ("Hausakku nutzbar", "Home battery usable",
    "Nutzbarer Inhalt in kWh (BYD: 12,8). Für die Tagesbilanz: wie viel dem Akku bis voll fehlt.",
    "Usable capacity in kWh."),
@@ -302,6 +315,7 @@ ZAHL_REGLER = {
  "ev_headroom": ("EV-Headroom", "EV headroom"),
  "ev_laedt_ab": ("EV lädt ab", "EV charging from"),
  "einspeise_minsoc_frei": ("Einspeisung MinSOC frei ab", "Export min-SOC bypass from"),
+ "einspeiseverguetung": ("Einspeisevergütung", "Feed-in tariff"),
  "speicher_offset": ("Speicherentladung fürs Auto", "Battery discharge for the car"),
  "minsoc_ev": ("MinSOC Auto (Tag)", "Car min SOC (day)"),
  "maxsoc_ev": ("MaxSOC Auto", "Car max SOC"),
@@ -340,6 +354,25 @@ SCHICHT = (
  {"urlaub": "Holiday", "srb": "Late + on call", "srb_we": "On call (weekend)",
   "spaet": "Late shift", "frueh": "Early shift", "frei": "Day off"},
 )
+
+# Kosten-Sensoren je Gruppe und Zeitraum (lasttypen.kosten_ids)
+KOSTEN_GRUPPEN = {"auto": ("Auto", "car"), "klima": ("Klima", "air conditioning"),
+                  "pool": ("Pool", "pool"), "entfeuchter": ("Entfeuchter", "dehumidifier"),
+                  "verbraucher": ("Verbraucher", "consumers"), "haus": ("Haus", "house"),
+                  "gesamt": ("gesamt", "total")}
+KOSTEN_ZEIT = {"tag": ("heute", "today"), "monat": ("Monat", "month"), "jahr": ("Jahr", "year")}
+KOSTEN_NAMEN = tuple({
+    **{f"{art}_{g}_{z}": {"name": f"{a[i]} {gn[i]} {zn[i]}"}
+       for art, a in (("netzkosten", ("Netzkosten", "Grid cost")),
+                      ("realkosten", ("Realkosten", "Real cost")))
+       for g, gn in KOSTEN_GRUPPEN.items() for z, zn in KOSTEN_ZEIT.items()},
+    **{f"realkosten_{g}": {"name": f"{('Realkosten', 'Real cost')[i]} {gn[i]} "
+                                   f"{('seit Beginn', 'since start')[i]}"}
+       for g, gn in KOSTEN_GRUPPEN.items()},
+    **{f"kostenrate_{g}": {"name": f"{('Kostenrate', 'Cost rate')[i]} {gn[i]}"}
+       for g, gn in KOSTEN_GRUPPEN.items()},
+} for i in (0, 1))
+
 
 def bau(i):
     de = i == 0
@@ -473,7 +506,12 @@ def bau(i):
                  "nacht_kwh": {"name": "Netzladung letzte Nacht" if de else "Grid charge last night"},
                  "nacht_start_soc": {"name": "Start-SOC letzte Nacht" if de else "Start SOC last night"},
                  "nacht_ziel_soc": {"name": "Ziel-SOC letzte Nacht" if de else "Target SOC last night"},
-                 "letzte_vollladung": {"name": "Letzte Vollladung" if de else "Last full charge"}},
+                 "letzte_vollladung": {"name": "Letzte Vollladung" if de else "Last full charge"},
+                 # Kosten (seit 0.17.0)
+                 **KOSTEN_NAMEN[i],
+                 "akku_einkaufspreis": {"name": "Akku-Einkaufspreis" if de else "Battery purchase price"},
+                 "ladekosten": {"name": "Ladekosten laufende Ladung" if de else "Cost of current charge"},
+                 "letzte_ladung": {"name": "Ladekosten letzte Ladung" if de else "Cost of last charge"}},
       "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
                  "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
                  "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"},

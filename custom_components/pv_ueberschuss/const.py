@@ -1,6 +1,6 @@
 """Konstanten der Integration PV-Überschuss.
 
-Version 0.9.0
+Version 0.10.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Quellen und Regler des Hauptentry,
@@ -40,6 +40,9 @@ Changelog:
                        Neu CONF_LEITUNG: gemeinsame Leitung der Wallboxen in A
                        je Phase (Standard 16 A = 11 kW). ERSTE_WALLBOX: nur
                        sie übernimmt Startwerte aus den ev1_*-Helfern.
+    0.10.0 2026-12-18  Kosten (kosten.py): Quellen Strompreis, Wirkungsgrad und
+                       Gesundheit des Hausakkus; alte Zähler, aus denen die
+                       Kosten einmal ihre Startwerte übernehmen.
 """
 
 from __future__ import annotations
@@ -210,6 +213,20 @@ UEBERSCHUSS_FAKTOR = 0.9
 CONF_WETTER = "wetter"
 WETTER_QUELLEN: dict[str, str] = {CONF_WETTER: "weather.forecast_home"}
 
+# Kosten (seit 1.2.0, kosten.py). Strompreis in €/kWh (oder ct/kWh, laut
+# Einheit); Zeitslots im Attribut "timeslots" bestimmen den Tarif nacht/tag
+# (Octopus Germany: GO 00–05 Uhr). Wirkungsgrad (%) und Gesundheit (%) des
+# Hausakkus für den Akku-Einkaufspreis; fehlen sie: 90 % bzw. 100 %.
+# Leer Strompreis = keine Kostenrechnung.
+CONF_STROMPREIS = "strompreis"
+CONF_AKKU_ETA = "akku_wirkungsgrad"
+CONF_AKKU_SOH = "akku_gesundheit"
+KOSTEN_QUELLEN: dict[str, str] = {
+    CONF_STROMPREIS: "sensor.octopus_a_f2991b13_electricity_price",
+    CONF_AKKU_ETA: "sensor.byd_eta",
+    CONF_AKKU_SOH: "sensor.byd_state_of_health",
+}
+
 # Quellen, die im Formular OPTIONAL sind, obwohl sie in QUELLEN_STANDARD
 # stehen (Rückfall, siehe oben)
 QUELLEN_RUECKFALL = (CONF_UEBERSCHUSS, CONF_BEZUG, CONF_TAGESMAX)
@@ -219,7 +236,7 @@ QUELLEN_RUECKFALL = (CONF_UEBERSCHUSS, CONF_BEZUG, CONF_TAGESMAX)
 # Alle optionalen Entity-Quellen des Hauptentry (Formular, Speichern)
 # Seit 1.0.0 ohne die Prognose: das sind Listen (eigene Felder im Formular).
 OPTIONALE_QUELLEN: dict[str, str] = {**AKKU_QUELLEN, **WETTER_QUELLEN,
-                                     **BILANZ_QUELLEN, **NETZ_QUELLEN}
+                                     **BILANZ_QUELLEN, **NETZ_QUELLEN, **KOSTEN_QUELLEN}
 
 # ---- Hauptentry: globale Regler -------------------------------------------
 #
@@ -287,3 +304,18 @@ ALT_EV_FREIGABE = "input_boolean.freigabe_ev1"
 ALT_SOC_PUFFER = "input_number.ev1_soc_puffer"
 ALT_ZAEHLER_PUFFER = "input_number.ev1_zaehlerstand_puffer"
 ALT_SCHAETZFEHLER = "input_number.ev1_soc_schaetzfehler"
+
+# Kosten (seit 1.2.0): Startwerte aus den drei Altsystemen, einmal beim
+# ersten Start nach HA-Start (kostenrechnung.py, STARTWERTE). Alte Namen der
+# Zeiträume: taeglich/monatlich/jaehrlich.
+ALT_KOSTEN_ZEITRAUM = {"tag": "taeglich", "monat": "monatlich", "jahr": "jaehrlich"}
+# Netzkosten in € und Netzbezug nach Tarif: Gruppen der alten Zähler
+ALT_NETZKOSTEN = "sensor.stromkosten_{gruppe}_{zeitraum}"
+ALT_NETZBEZUG = "sensor.netzbezug_{gruppe}_{zeitraum}_{tarif}"
+ALT_NETZ_GRUPPEN = ("gesamt", "auto", "klima", "haus")
+# Realpreis: Zähler seit 27.11.2026 (state_class total); je Zeitraum die
+# Änderung laut Langzeitstatistik
+ALT_REALKOSTEN = "sensor.realpreis_kosten_{gruppe}"
+ALT_REAL_GRUPPEN = ("auto", "klima", "pool", "haus")
+ALT_AKKU_PREIS = "input_number.realpreis_akku_einkaufspreis"     # ct/kWh
+ALT_LETZTE_LADUNG = "input_text.ev_ladekosten_letzte_session"    # "0.01 € · 0.05 kWh"

@@ -22,6 +22,9 @@
           "netz_bezug": "Grid import at the meter",
           "netz_limit": "Grid limit",
           "wallbox_leitung": "Wallbox supply line",
+          "strompreis": "Electricity price",
+          "akku_wirkungsgrad": "Home battery efficiency",
+          "akku_gesundheit": "Home battery state of health",
           "akku_kapazitaet": "Home battery usable",
           "prognose_heute": "PV forecast today",
           "prognose_morgen": "PV forecast tomorrow"
@@ -40,6 +43,9 @@
           "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
           "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
           "wallbox_leitung": "Maximum current per phase for all wallboxes together.",
+          "strompreis": "Current energy price in EUR/kWh (or ct/kWh). Empty = no cost calculation.",
+          "akku_wirkungsgrad": "Round-trip efficiency in %. Empty = 90 %.",
+          "akku_gesundheit": "State of health in %. Empty = 100 %.",
           "akku_kapazitaet": "Usable capacity in kWh.",
           "prognose_heute": "Per system the \"today\" daily sensor in kWh with hourly values (wh_period or detailedHourly). Same systems as the PV actual.",
           "prognose_morgen": "Same for tomorrow."
@@ -90,6 +96,9 @@
           "netz_bezug": "Grid import at the meter",
           "netz_limit": "Grid limit",
           "wallbox_leitung": "Wallbox supply line",
+          "strompreis": "Electricity price",
+          "akku_wirkungsgrad": "Home battery efficiency",
+          "akku_gesundheit": "Home battery state of health",
           "akku_kapazitaet": "Home battery usable",
           "prognose_heute": "PV forecast today",
           "prognose_morgen": "PV forecast tomorrow"
@@ -108,6 +117,9 @@
           "netz_bezug": "Current grid import at the meter in W. Used to keep below the main fuse.",
           "netz_limit": "Maximum grid import in W before the wallboxes are throttled.",
           "wallbox_leitung": "Maximum current per phase for all wallboxes together.",
+          "strompreis": "Current energy price in EUR/kWh (or ct/kWh). Empty = no cost calculation.",
+          "akku_wirkungsgrad": "Round-trip efficiency in %. Empty = 90 %.",
+          "akku_gesundheit": "State of health in %. Empty = 100 %.",
           "akku_kapazitaet": "Usable capacity in kWh.",
           "prognose_heute": "Per system the \"today\" daily sensor in kWh with hourly values (wh_period or detailedHourly). Same systems as the PV actual.",
           "prognose_morgen": "Same for tomorrow."
@@ -767,6 +779,183 @@
       },
       "letzte_vollladung": {
         "name": "Last full charge"
+      },
+      "netzkosten_auto_tag": {
+        "name": "Grid cost car today"
+      },
+      "netzkosten_auto_monat": {
+        "name": "Grid cost car month"
+      },
+      "netzkosten_auto_jahr": {
+        "name": "Grid cost car year"
+      },
+      "netzkosten_klima_tag": {
+        "name": "Grid cost air conditioning today"
+      },
+      "netzkosten_klima_monat": {
+        "name": "Grid cost air conditioning month"
+      },
+      "netzkosten_klima_jahr": {
+        "name": "Grid cost air conditioning year"
+      },
+      "netzkosten_pool_tag": {
+        "name": "Grid cost pool today"
+      },
+      "netzkosten_pool_monat": {
+        "name": "Grid cost pool month"
+      },
+      "netzkosten_pool_jahr": {
+        "name": "Grid cost pool year"
+      },
+      "netzkosten_entfeuchter_tag": {
+        "name": "Grid cost dehumidifier today"
+      },
+      "netzkosten_entfeuchter_monat": {
+        "name": "Grid cost dehumidifier month"
+      },
+      "netzkosten_entfeuchter_jahr": {
+        "name": "Grid cost dehumidifier year"
+      },
+      "netzkosten_verbraucher_tag": {
+        "name": "Grid cost consumers today"
+      },
+      "netzkosten_verbraucher_monat": {
+        "name": "Grid cost consumers month"
+      },
+      "netzkosten_verbraucher_jahr": {
+        "name": "Grid cost consumers year"
+      },
+      "netzkosten_haus_tag": {
+        "name": "Grid cost house today"
+      },
+      "netzkosten_haus_monat": {
+        "name": "Grid cost house month"
+      },
+      "netzkosten_haus_jahr": {
+        "name": "Grid cost house year"
+      },
+      "netzkosten_gesamt_tag": {
+        "name": "Grid cost total today"
+      },
+      "netzkosten_gesamt_monat": {
+        "name": "Grid cost total month"
+      },
+      "netzkosten_gesamt_jahr": {
+        "name": "Grid cost total year"
+      },
+      "realkosten_auto_tag": {
+        "name": "Real cost car today"
+      },
+      "realkosten_auto_monat": {
+        "name": "Real cost car month"
+      },
+      "realkosten_auto_jahr": {
+        "name": "Real cost car year"
+      },
+      "realkosten_klima_tag": {
+        "name": "Real cost air conditioning today"
+      },
+      "realkosten_klima_monat": {
+        "name": "Real cost air conditioning month"
+      },
+      "realkosten_klima_jahr": {
+        "name": "Real cost air conditioning year"
+      },
+      "realkosten_pool_tag": {
+        "name": "Real cost pool today"
+      },
+      "realkosten_pool_monat": {
+        "name": "Real cost pool month"
+      },
+      "realkosten_pool_jahr": {
+        "name": "Real cost pool year"
+      },
+      "realkosten_entfeuchter_tag": {
+        "name": "Real cost dehumidifier today"
+      },
+      "realkosten_entfeuchter_monat": {
+        "name": "Real cost dehumidifier month"
+      },
+      "realkosten_entfeuchter_jahr": {
+        "name": "Real cost dehumidifier year"
+      },
+      "realkosten_verbraucher_tag": {
+        "name": "Real cost consumers today"
+      },
+      "realkosten_verbraucher_monat": {
+        "name": "Real cost consumers month"
+      },
+      "realkosten_verbraucher_jahr": {
+        "name": "Real cost consumers year"
+      },
+      "realkosten_haus_tag": {
+        "name": "Real cost house today"
+      },
+      "realkosten_haus_monat": {
+        "name": "Real cost house month"
+      },
+      "realkosten_haus_jahr": {
+        "name": "Real cost house year"
+      },
+      "realkosten_gesamt_tag": {
+        "name": "Real cost total today"
+      },
+      "realkosten_gesamt_monat": {
+        "name": "Real cost total month"
+      },
+      "realkosten_gesamt_jahr": {
+        "name": "Real cost total year"
+      },
+      "realkosten_auto": {
+        "name": "Real cost car since start"
+      },
+      "realkosten_klima": {
+        "name": "Real cost air conditioning since start"
+      },
+      "realkosten_pool": {
+        "name": "Real cost pool since start"
+      },
+      "realkosten_entfeuchter": {
+        "name": "Real cost dehumidifier since start"
+      },
+      "realkosten_verbraucher": {
+        "name": "Real cost consumers since start"
+      },
+      "realkosten_haus": {
+        "name": "Real cost house since start"
+      },
+      "realkosten_gesamt": {
+        "name": "Real cost total since start"
+      },
+      "kostenrate_auto": {
+        "name": "Cost rate car"
+      },
+      "kostenrate_klima": {
+        "name": "Cost rate air conditioning"
+      },
+      "kostenrate_pool": {
+        "name": "Cost rate pool"
+      },
+      "kostenrate_entfeuchter": {
+        "name": "Cost rate dehumidifier"
+      },
+      "kostenrate_verbraucher": {
+        "name": "Cost rate consumers"
+      },
+      "kostenrate_haus": {
+        "name": "Cost rate house"
+      },
+      "kostenrate_gesamt": {
+        "name": "Cost rate total"
+      },
+      "akku_einkaufspreis": {
+        "name": "Battery purchase price"
+      },
+      "ladekosten": {
+        "name": "Cost of current charge"
+      },
+      "letzte_ladung": {
+        "name": "Cost of last charge"
       }
     },
     "switch": {
@@ -840,6 +1029,9 @@
       },
       "einspeise_minsoc_frei": {
         "name": "Export min-SOC bypass from"
+      },
+      "einspeiseverguetung": {
+        "name": "Feed-in tariff"
       },
       "speicher_offset": {
         "name": "Battery discharge for the car"
