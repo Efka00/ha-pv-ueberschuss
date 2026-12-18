@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 1.1.1:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 1.1.2:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -55,6 +55,8 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > 1.1.1: PV-Prognose Tag 3 bis 7 sind jetzt korrigiert wie heute und morgen
 > (mit dem gelernten Faktor für morgen); der rohe Wert steht im Attribut `roh`,
 > das Attribut `stand` sagt, ob schon korrigiert wird.
+> 1.1.2: Die Wallbox läuft mit der go-e-MQTT-Integration bis 0.26 („Charge“)
+> und ab 1.0 („charge“) – die Reihenfolge der beiden Updates ist egal.
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau

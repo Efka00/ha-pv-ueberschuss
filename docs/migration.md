@@ -848,3 +848,36 @@ Dann gilt:
   und Ist, bei Open-Meteo ab 16.12. also etwa ab 19.12.), bleiben die Werte roh.
 * Nichts umzustellen. Die Werte sind nur Anzeige (Uhr-Karte); keine
   Entscheidung hängt daran.
+
+## 1.1.2: go-e-MQTT alt und neu
+
+Die go-e-MQTT-Integration (syssi/homeassistant-goecharger-mqtt) liefert ab
+1.0.0 kleingeschriebene Kennungen statt englischer Klartexte:
+
+| Entity | bis 0.26 | ab 1.0 |
+|---|---|---|
+| `select …_frc` | `Charge`, `Don't charge`, `Neutral` | `charge`, `dont_charge`, `neutral` |
+| `select …_psm` | `Force single phase`, `Force three phases`, `Auto` | `one_phase`, `three_phases`, `auto` |
+| `sensor …_car` | `Charging`, `Complete`, … | `charging`, `complete`, `idle`, `wait_for_car`, `error`, `unknown_error` |
+
+* **Lesen:** Status, frc und psm werden auf eine interne Kennung abgebildet
+  (`wallbox.goe_wert`) – beide Schreibweisen gelten gleich.
+* **Schreiben:** frc und psm bekommen die Option, die die Entity gerade
+  anbietet (Attribut `options`, `wallbox.goe_option`). Passt keine (Entity
+  fehlt, `unavailable`, unbekannte Liste), geht kein Befehl raus, und im Log
+  steht eine Warnung „go-e … bietet keine Option für '…' an“.
+* **Hand-Erkennung:** Springt frc nur die Schreibweise um (`Don't charge` →
+  `dont_charge`, z. B. beim go-e-Update im laufenden Betrieb), ist das kein
+  Handeingriff; ebenso ein Echo des eigenen Befehls in der anderen
+  Schreibweise.
+
+### Umstieg
+
+1. Brain-Update 1.1.2, Neustart. Die Reihenfolge zum go-e-Update ist egal.
+2. go-e-MQTT auf 3.1.0, Neustart.
+3. Prüfen: Entwicklerwerkzeuge → `select.go_echarger_208116_frc` zeigt
+   `options: [neutral, dont_charge, charge]`; nach dem nächsten Laden steht
+   im Log „wallbox: … (… -> PVstart)“ bzw. „MinSOC nicht erreicht“, aber
+   keine Warnung „bietet keine Option“. `select.brain_wallbox_modus` bleibt
+   auf Automatik.
+

@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 1.1.1
+Version 1.1.2
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -106,6 +106,10 @@ Changelog:
                        Nachtstunden (pvlernen.py).
     1.1.1  2026-12-18  PV-Prognose Tag 3 bis 7 korrigiert mit dem Faktor für
                        morgen (pvlernen.py, tagesbilanz.py, sensor.py).
+    1.1.2  2026-12-18  go-e MQTT alt (0.26) und neu (ab 1.0, kleingeschriebene
+                       Kennungen) gleichermaßen: Lesen normalisiert, Selects
+                       mit der angebotenen Option (wallbox.py, aktor.py). Die
+                       Reihenfolge der Updates ist egal.
 """
 
 from __future__ import annotations

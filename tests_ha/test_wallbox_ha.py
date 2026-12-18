@@ -61,6 +61,30 @@ ZUSTAENDE = {
 }
 
 
+# Optionslisten der go-e-Selects: go-e-MQTT bis 0.26 (Klartext) und ab 1.0
+# (Kennungen). Seit 2026-12-18 schreibt der Brain die Option, die die Entity
+# anbietet – der Ersatz der go-e braucht deshalb das Attribut "options".
+OPTIONEN = {
+    "alt": {"frc": ["Neutral", "Don't charge", "Charge"],
+            "psm": ["Auto", "Force single phase", "Force three phases"]},
+    "neu": {"frc": ["neutral", "dont_charge", "charge"],
+            "psm": ["auto", "one_phase", "three_phases"]},
+}
+
+
+def _goe_art(eid):
+    """frc/psm-Select oder Status-Sensor einer go-e (auch der zweiten)?"""
+    if eid.startswith("select.") and eid.endswith(("_frc", "_psm")):
+        return eid[-3:]
+    if eid.startswith("sensor.") and eid.endswith("_car"):
+        return "status"
+    return None
+# Werte der alten Schreibweise -> neue (für Zustände im Test)
+NEU = {"Charge": "charge", "Don't charge": "dont_charge", "Neutral": "neutral",
+       "Force single phase": "one_phase", "Force three phases": "three_phases",
+       "Charging": "charging", "Complete": "complete"}
+
+
 @pytest.fixture
 def uhr(monkeypatch):
     u = Uhr()
@@ -69,9 +93,14 @@ def uhr(monkeypatch):
     return u
 
 
-async def _einrichten(hass, daten):
+async def _einrichten(hass, daten, goe="alt"):
+    """``goe``: Schreibweise der go-e-Integration ("alt" bis 0.26, "neu" ab 1.0)."""
     for eid, wert in ZUSTAENDE.items():
-        hass.states.async_set(eid, wert)
+        art = _goe_art(eid)
+        if art and goe == "neu":
+            wert = NEU.get(wert, wert)
+        optionen = OPTIONEN[goe].get(art) if art else None
+        hass.states.async_set(eid, wert, {"options": optionen} if optionen else None)
     entry = MockConfigEntry(domain=DOMAIN, data=HAUPT, title="PV-Brain", subentries_data=[
         {"data": daten, "subentry_type": "last", "title": "Wallbox", "unique_id": "wallbox"}])
     entry.add_to_hass(hass)
@@ -87,7 +116,12 @@ async def _einrichten(hass, daten):
             wert = str(int(call.data["value"]))
         else:
             wert = "on" if call.service == "turn_on" else "off"
-        hass.states.async_set(eid, wert, context=call.context)
+        alt = hass.states.get(eid)
+        if call.service == "select_option" and alt is not None:
+            # Wie ein echtes Select: nur angebotene Optionen
+            assert wert in alt.attributes.get("options", []), (eid, wert)
+        hass.states.async_set(eid, wert, alt.attributes if alt else None,
+                              context=call.context)
 
     for domain, dienste in (("select", ("select_option",)), ("number", ("set_value",)),
                             ("switch", ("turn_on", "turn_off")),
@@ -95,6 +129,13 @@ async def _einrichten(hass, daten):
         for dienst in dienste:
             hass.services.async_register(domain, dienst, setzen)
     return entry
+
+
+def _goe_setzen(hass, eid, wert):
+    """Zustand einer go-e-Entity von außen (App, go-e selbst) – Attribute
+    (Optionsliste) bleiben wie bei einer echten Entity erhalten."""
+    alt = hass.states.get(eid)
+    hass.states.async_set(eid, wert, alt.attributes if alt else None)
 
 
 async def _zyklus(hass, uhr, wert=None):
@@ -288,7 +329,7 @@ async def test_laden_per_app_sperrt_akku_und_geht_auf_manuell(hass, uhr):
     _aktiv(entry)
     await _zyklus(hass, uhr)
     assert hass.states.get(SPERRE).state == "50"
-    hass.states.async_set(FRC, "Neutral")                         # App
+    _goe_setzen(hass, FRC, "Neutral")                             # App
     hass.states.async_set(STATUS, "Charging")
     await _zyklus(hass, uhr)
     assert hass.states.get("select.brain_wallbox_modus").state == "Manuell"
@@ -322,7 +363,7 @@ async def test_frc_wechsel_ohne_auto_ist_kein_handeingriff(hass, uhr):
     _aktiv(entry)
     hass.states.async_set(STECKT, "off")
     await _zyklus(hass, uhr)
-    hass.states.async_set(FRC, "Neutral")
+    _goe_setzen(hass, FRC, "Neutral")
     await _zyklus(hass, uhr)
     assert hass.states.get("select.brain_wallbox_modus").state == "Automatik"
 
@@ -607,3 +648,108 @@ async def test_leeres_auto_bekommt_mehr_von_der_leitung(hass, uhr, monkeypatch):
     budget = hass.states.get("sensor.brain_wallbox2_ev_budget").attributes
     assert budget["leitung"].startswith("Leitung geteilt mit wallbox: 6 von 16 A")
     assert budget["ladebedarf_kwh"] == 12.8
+
+# ---- go-e-MQTT alt (0.26) und neu (ab 1.0), seit 2026-12-18 ---------------------
+#
+# Ab go-e-MQTT 1.0 liefern Selects und Status kleingeschriebene Kennungen
+# ("charge", "one_phase", "charging"). Der Brain muss mit beiden laufen,
+# damit die Reihenfolge der Updates egal ist.
+
+async def test_neu_pv_laden_startet_mit_neuen_optionen(hass, uhr):
+    entry = await _einrichten(hass, GOE, goe="neu")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "PVstart"
+    assert hass.states.get(PSM).state == "one_phase"
+    assert hass.states.get(FRC).state == "charge"
+    assert hass.states.get(AMP).state == "6"
+
+
+async def test_neu_netz_pflichtladen_dreiphasig(hass, uhr):
+    entry = await _einrichten(hass, GOE, goe="neu")
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "MinSOC"
+    assert hass.states.get(PSM).state == "three_phases"
+    assert hass.states.get(FRC).state == "charge"
+    assert hass.states.get(SPERRE).state == "15000"
+
+
+async def test_neu_status_charging_und_complete_werden_erkannt(hass, uhr):
+    """Vollladen endet bei "complete" nach "charging" – neue Schreibweise."""
+    entry = await _einrichten(hass, GOE, goe="neu")
+    brain = entry.runtime_data
+    brain.regler_setzen(brain.last_von("wallbox"), "vollladen", True)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(VOLL).state == "on"
+    _goe_setzen(hass, STATUS, "charging")
+    await _zyklus(hass, uhr)
+    _goe_setzen(hass, STATUS, "complete")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(VOLL).state == "off"
+    assert hass.states.get(FRC).state == "dont_charge"
+    assert hass.states.get(SPERRE).state == "50"
+
+
+async def test_neu_akku_schutz_bei_charging(hass, uhr):
+    await _einrichten(hass, GOE, goe="neu")                       # Brain aktiv aus
+    _goe_setzen(hass, STATUS, "charging")
+    await _zyklus(hass, uhr)
+    assert hass.states.get(SPERRE).state == "15000"
+
+
+async def test_neu_handeingriff_per_app(hass, uhr):
+    entry = await _einrichten(hass, GOE, goe="neu")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    _goe_setzen(hass, FRC, "neutral")                             # App
+    _goe_setzen(hass, STATUS, "charging")
+    await _zyklus(hass, uhr)
+    assert hass.states.get("select.brain_wallbox_modus").state == "Manuell"
+    assert hass.states.get(FRC).state == "neutral"
+
+
+async def test_go_e_update_im_betrieb_ist_kein_handeingriff(hass, uhr):
+    """Die go-e-Integration wird aktualisiert, während der Brain läuft: frc
+    springt von "Don't charge" auf "dont_charge" (dasselbe in neuer
+    Schreibweise). Das ist kein Eingriff – Modus bleibt Automatik. Danach
+    schreibt der Brain die neuen Optionen."""
+    entry = await _einrichten(hass, GOE)                          # alt
+    hass.states.async_set(SOC, "15")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "Charge"                 # Pflichtladen, alt
+    # go-e-Update: neue Optionen, gleiche Bedeutung
+    for eid, art in ((FRC, "frc"), (PSM, "psm")):
+        hass.states.async_set(eid, NEU[hass.states.get(eid).state],
+                              {"options": OPTIONEN["neu"][art]})
+    _goe_setzen(hass, STATUS, "charging")
+    await _zyklus(hass, uhr)
+    assert hass.states.get("select.brain_wallbox_modus").state == "Automatik"
+    hass.states.async_set(SOC, "25")                              # MinSOC 20 erreicht
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "dont_charge"            # neue Option geschrieben
+    assert hass.states.get("sensor.brain_wallbox_lademerker").state == "AutoAus"
+
+
+async def test_echo_in_anderer_schreibweise_ist_eigen(hass, uhr):
+    """Befehl "charge", die go-e meldet (noch) "Charge" zurück: eigen."""
+    entry = await _einrichten(hass, GOE)
+    _aktiv(entry)
+    await _zyklus(hass, uhr)                                      # PV-Start, frc -> Charge
+    hass.states.async_set(FRC, "charge", {"options": OPTIONEN["neu"]["frc"]})
+    await _zyklus(hass, uhr)
+    assert hass.states.get("select.brain_wallbox_modus").state == "Automatik"
+
+
+async def test_ohne_passende_option_kein_befehl(hass, uhr, caplog):
+    """Select ohne bekannte Option (oder unavailable): Warnung, kein Befehl."""
+    entry = await _einrichten(hass, GOE)
+    hass.states.async_set(FRC, "unavailable")                     # keine Optionsliste
+    hass.states.async_set(PSM, "unavailable")
+    _aktiv(entry)
+    await _zyklus(hass, uhr)
+    assert hass.states.get(FRC).state == "unavailable"
+    assert "bietet keine Option für 'charge'" in caplog.text

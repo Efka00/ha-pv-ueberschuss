@@ -1,6 +1,6 @@
 """Ladesteuerung der Wallbox (go-e) – rein, ohne Home Assistant.
 
-Version 0.6.0
+Version 0.7.0
 
 Changelog:
     0.1.0  2026-12-05  Port von automation.ev1_charging (Zustandsautomat
@@ -34,6 +34,29 @@ Changelog:
                        akku_soll_gesamt sperrt den Hausakku, sobald EINE
                        Wallbox es verlangt. Die Ampere über 6 A teilen sich
                        nach Ladebedarf (LeitungsBox.gewicht).
+    0.7.0  2026-12-18  go-e MQTT 0.26 UND ab 1.0 (Update auf 3.1.0 geplant):
+                       Ab 1.0.0 liefern Selects und Status kleingeschriebene
+                       Kennungen ("charge", "one_phase", "charging") statt
+                       englischer Klartexte ("Charge", "Force single phase",
+                       "Charging"). Intern gelten jetzt die neuen Kennungen;
+                       ``goe_wert`` bildet beide Schreibweisen darauf ab,
+                       ``goe_option`` sucht beim Schreiben die Option, die
+                       die Entity gerade anbietet. So ist egal, ob erst der
+                       Brain oder erst die go-e-Integration aktualisiert wird.
+
+GO-E: ZWEI SCHREIBWEISEN (seit 0.7.0)
+    Die go-e-MQTT-Integration (syssi/homeassistant-goecharger-mqtt) hat mit
+    1.0.0 ihre Optionswerte umgestellt:
+        frc     "Charge" / "Don't charge" / "Neutral"  ->  charge / dont_charge / neutral
+        psm     "Force single phase" / "Force three phases" / "Auto"
+                                                       ->  one_phase / three_phases / auto
+        car     "Charging" / "Complete" / ...          ->  charging / complete / idle /
+                                                           wait_for_car / error / unknown_error
+    Gerechnet wird nur mit den neuen Kennungen (Konstanten unten). Gelesen
+    wird über ``goe_wert`` (alt UND neu -> Kennung), geschrieben über
+    ``goe_option`` (Kennung -> die Option aus der aktuellen Liste der Entity).
+    WARUM nicht einfach umstellen: Brain und go-e kommen als getrennte
+    Updates. Wer nur eins einspielt, darf die Wallbox nicht verlieren.
 
 GEMEINSAME LEITUNG (seit 0.6.0)
     Zwei Wallboxen an einer 16-A-Leitung dürfen zusammen je Phase nicht mehr
@@ -68,8 +91,8 @@ VOLLLADEN (Vorrang, nur in Automatik)
     selbst aufhört. Die eingestellten Werte bleiben unberührt.
     Vollladen endet (und schaltet sich aus), wenn das Auto voll ist oder
     ausgesteckt wird. "Voll" = Ladestand 100 % ODER die go-e meldet
-    "Complete", NACHDEM in diesem Vollladen schon geladen wurde. Nur
-    "Complete" reicht nicht: Das meldet die go-e auch bei einem gesteckten
+    "complete" (alt "Complete"), NACHDEM in diesem Vollladen schon geladen
+    wurde. Nur "complete" reicht nicht: Das meldet die go-e auch bei einem gesteckten
     Auto, das nie geladen hat (beobachtet 05.12.2026).
 
 AKKU-SCHUTZ (seit 0.3.0, entschieden 05.12.2026)
@@ -122,11 +145,52 @@ AUTOAUS, MINSOC, PVSTART, PVMITSPEICHER, PVSTOP = (
 MERKER = (PVSTART, PVMITSPEICHER, PVSTOP, AUTOAUS, MINSOC)
 PV_MERKER = (PVSTART, PVMITSPEICHER)
 
-# Optionswerte der go-e (MQTT-Integration, Stand 20.08.2026)
-LADEN, NICHT_LADEN = "Charge", "Don't charge"
-EINPHASIG, DREIPHASIG = "Force single phase", "Force three phases"
-STATUS_LAEDT = "Charging"
-STATUS_FERTIG = "Complete"
+# Optionswerte der go-e als interne Kennungen = Schreibweise der go-e-MQTT-
+# Integration ab 1.0.0 (siehe GO-E: ZWEI SCHREIBWEISEN). Bis 0.7.0 standen
+# hier die Klartexte von 0.26 ("Charge", "Force single phase", "Charging").
+LADEN, NICHT_LADEN, NEUTRAL = "charge", "dont_charge", "neutral"
+EINPHASIG, DREIPHASIG, PHASEN_AUTO = "one_phase", "three_phases", "auto"
+STATUS_LAEDT = "charging"
+STATUS_FERTIG = "complete"
+
+# Klartexte der go-e-MQTT-Integration bis 0.26 -> Kennung. Nur die Werte,
+# die sich nicht schon durch Kleinschreiben ergeben ("Idle" -> "idle").
+GOE_ALT: dict[str, str] = {
+    "Charge": LADEN,
+    "Don't charge": NICHT_LADEN,
+    "Neutral": NEUTRAL,
+    "Force single phase": EINPHASIG,
+    "Force three phases": DREIPHASIG,
+    "Auto": PHASEN_AUTO,
+    "Charging": STATUS_LAEDT,
+    "Complete": STATUS_FERTIG,
+}
+
+
+def goe_wert(wert: str | None) -> str | None:
+    """Ein go-e-Wert (alte oder neue Schreibweise) als interne Kennung.
+
+    Bekannte Klartexte über GOE_ALT, sonst kleingeschrieben mit "_" statt
+    Leerzeichen und ohne Apostroph ("Don't charge" -> "dont_charge"). Die
+    neuen Kennungen bleiben dabei, wie sie sind. None bleibt None."""
+    if wert is None:
+        return None
+    if wert in GOE_ALT:
+        return GOE_ALT[wert]
+    return wert.strip().lower().replace("'", "").replace(" ", "_")
+
+
+def goe_option(kennung: str, optionen: list[str] | tuple[str, ...] | None) -> str | None:
+    """Die Option, die die Entity für eine Kennung gerade anbietet.
+
+    ``optionen`` = Attribut ``options`` des Select-States. Bietet die
+    Entity "Charge" an (alte Integration), kommt "Charge" zurück, bietet sie
+    "charge" an, "charge". Nichts passt (oder keine Liste): None – dann
+    schickt der Aktor keinen Befehl (er weiß nicht, was die go-e versteht)."""
+    for option in optionen or ():
+        if isinstance(option, str) and goe_wert(option) == kennung:
+            return option
+    return None
 
 AMPERE_MIN, AMPERE_MAX = 6, 16
 VOLT = 230
@@ -148,7 +212,7 @@ class Eingang:
     pv_frei: bool                   # gehaltene PV-Freigabe (pv_vorhanden_ev1)
     brain_frei: bool                # Entscheidung des Brains
     gesteckt: bool | None           # binary_sensor ..._car
-    laedt: bool                     # sensor ..._car == Charging
+    laedt: bool                     # sensor ..._car == charging (alt "Charging")
     soc: float | None               # SOC des Autos (effektiv, mit Schätzung)
     minsoc_ev: float | None
     maxsoc_ev: float | None
@@ -272,7 +336,7 @@ def akku_soll(merker: str, laedt: bool, modus: str) -> str | None:
     consumption hoch), "normal" = frei, None = nicht anfassen (Deaktiviert).
 
     Gesperrt, solange das Netz-Pflichtladen läuft (auch kurz bevor das Auto
-    "Charging" meldet) oder das Auto lädt und es KEIN PV-Laden in Automatik
+    "charging" meldet) oder das Auto lädt und es KEIN PV-Laden in Automatik
     ist. In Manuell/Aus zählt ein alter PV-Merker nicht: Dann regelt die
     Integration die Ampere nicht mehr nach dem Überschuss.
     """

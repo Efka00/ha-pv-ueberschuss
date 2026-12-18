@@ -175,6 +175,60 @@ class Ampere(unittest.TestCase):
         self.assertEqual(W.ziel_ampere(500, 1), 6)
 
 
+class GoeSchreibweisen(unittest.TestCase):
+    """go-e-MQTT bis 0.26 (Klartext) und ab 1.0 (Kennung) – seit 2026-12-18."""
+
+    ALT_NEU = (
+        ("Charge", "charge", W.LADEN),
+        ("Don't charge", "dont_charge", W.NICHT_LADEN),
+        ("Neutral", "neutral", W.NEUTRAL),
+        ("Force single phase", "one_phase", W.EINPHASIG),
+        ("Force three phases", "three_phases", W.DREIPHASIG),
+        ("Auto", "auto", W.PHASEN_AUTO),
+        ("Charging", "charging", W.STATUS_LAEDT),
+        ("Complete", "complete", W.STATUS_FERTIG),
+        ("Idle", "idle", "idle"),
+        ("Wait for car", "wait_for_car", "wait_for_car"),
+        ("Error", "error", "error"),
+    )
+
+    def test_beide_schreibweisen_gleiche_kennung(self):
+        for alt, neu, kennung in self.ALT_NEU:
+            with self.subTest(alt=alt):
+                self.assertEqual(W.goe_wert(alt), kennung)
+                self.assertEqual(W.goe_wert(neu), kennung)
+
+    def test_kennungen_sind_die_neue_schreibweise(self):
+        self.assertEqual((W.LADEN, W.NICHT_LADEN, W.EINPHASIG, W.DREIPHASIG,
+                          W.STATUS_LAEDT, W.STATUS_FERTIG),
+                         ("charge", "dont_charge", "one_phase", "three_phases",
+                          "charging", "complete"))
+
+    def test_none_und_unbekannt(self):
+        self.assertIsNone(W.goe_wert(None))
+        self.assertEqual(W.goe_wert("unavailable"), "unavailable")
+        self.assertNotEqual(W.goe_wert("unavailable"), W.STATUS_LAEDT)
+
+    def test_option_aus_alter_liste(self):
+        alt = ["Neutral", "Don't charge", "Charge"]
+        self.assertEqual(W.goe_option(W.LADEN, alt), "Charge")
+        self.assertEqual(W.goe_option(W.NICHT_LADEN, alt), "Don't charge")
+        self.assertEqual(W.goe_option(W.EINPHASIG,
+                                      ["Auto", "Force single phase", "Force three phases"]),
+                         "Force single phase")
+
+    def test_option_aus_neuer_liste(self):
+        neu = ["neutral", "dont_charge", "charge"]
+        self.assertEqual(W.goe_option(W.LADEN, neu), "charge")
+        self.assertEqual(W.goe_option(W.DREIPHASIG, ["auto", "one_phase", "three_phases"]),
+                         "three_phases")
+
+    def test_keine_passende_option(self):
+        self.assertIsNone(W.goe_option(W.LADEN, None))
+        self.assertIsNone(W.goe_option(W.LADEN, []))
+        self.assertIsNone(W.goe_option(W.EINPHASIG, ["neutral", "dont_charge", "charge"]))
+
+
 if __name__ == "__main__":
     unittest.main()
 

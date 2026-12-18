@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.11.0
+Version 0.11.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -72,6 +72,8 @@ Changelog:
                        verdrängt gezielt). Wallbox: Feld "phase_einphasig"
                        (an welcher Phase sie einphasig lädt, für die
                        gemeinsame Leitung zweier Wallboxen).
+    0.11.1 2026-12-18  Nur Kommentar: Status der go-e in beiden Schreibweisen
+                       (go-e-MQTT ab 1.0 "charging", bis 0.26 "Charging").
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -486,7 +488,7 @@ GOE: tuple[Feld, ...] = (
     Feld("psm", ART_ENTITY, ("select",)),        # 1-/3-phasig
     Feld("amp", ART_ENTITY, ("number",)),        # Ladestrom
     Feld("acs", ART_ENTITY, ("switch",)),        # Zugangskontrolle
-    Feld("auto_status", ART_ENTITY, ("sensor",)),  # "Charging", "Complete", ...
+    Feld("auto_status", ART_ENTITY, ("sensor",)),  # "charging", "complete", ... (alt "Charging")
     Feld("soc_auto", ART_ENTITY, ("sensor",)),   # SOC des Autos
     # Lebensdauerzähler der Wallbox (eto, Wh). Gesetzt = die Integration
     # schätzt den SOC, wenn das Auto offline ist (soc.py). Leer = soc_auto

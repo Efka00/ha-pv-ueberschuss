@@ -1,6 +1,6 @@
 """Aktoren: setzen eine Entscheidung des Brains in Home Assistant um.
 
-Version 0.10.0
+Version 0.11.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: FreigabeAktor (Phase 1).
@@ -53,6 +53,14 @@ Changelog:
                        MaxSOC (bedarf_bis_max) gewichtet das Teilen;
                        leitung_hinweis zeigt es in Grund und Attributen. Mit
                        einer Wallbox ändert sich nichts.
+    0.11.0 2026-12-18  Wallbox: go-e MQTT alt (0.26, "Charge") UND neu (ab
+                       1.0, "charge"). Status, frc und psm werden über
+                       wallbox.goe_wert gelesen (_goe), Selects mit der
+                       Option geschrieben, die die Entity gerade anbietet
+                       (_goe_waehlen, wallbox.goe_option) – passt keine,
+                       Warnung und kein Befehl. Hand-Erkennung vergleicht
+                       normalisiert: Ein Echo des eigenen Befehls in der
+                       anderen Schreibweise ist kein Handeingriff.
 
 WARUM EINE EIGENE SCHICHT
     Der Brain entscheidet frei/gesperrt. WIE das umgesetzt wird – nur ein
@@ -750,7 +758,7 @@ class WallboxAktor(Aktor):
         # Netz-Limit greift gerade (nur fürs Log: Beginn und Ende melden)
         self._limit_aktiv = False
         # Gemeinsame Leitung (seit 0.10.0): gewünschter Strom und Beginn des
-        # letzten Starts (bis das Auto "Charging" meldet, belegt die Box die
+        # letzten Starts (bis das Auto "charging" meldet, belegt die Box die
         # Leitung schon – sonst regelte die andere in der Zeit wieder hoch).
         self._wunsch = 0
         self._start_seit: datetime | None = None
@@ -912,19 +920,27 @@ class WallboxAktor(Aktor):
 
     START_FENSTER = timedelta(minutes=2)
 
+    def _goe(self, feld: str) -> str | None:
+        """Wert einer go-e-Entity (Status, frc, psm) als interne Kennung –
+        gleich, ob die go-e-Integration alt ("Charging") oder neu
+        ("charging") schreibt (wallbox.goe_wert, seit 0.11.0)."""
+        return wb.goe_wert(self._wert(feld, text))
+
+    def _laedt(self) -> bool:
+        return self._goe("auto_status") == wb.STATUS_LAEDT
+
     def akku_soll_eigen(self) -> str | None:
         """Was DIESE Wallbox für die Entladesperre verlangt (wallbox.akku_soll)."""
-        return wb.akku_soll(self._daten.get("merker", wb.AUTOAUS),
-                            self._wert("auto_status", text) == wb.STATUS_LAEDT,
+        return wb.akku_soll(self._daten.get("merker", wb.AUTOAUS), self._laedt(),
                             self.brain.modus(self.last) or wb.AUTOMATIK)
 
     def _phasen_ist(self) -> int | None:
-        psm = self._wert("psm", text)
+        psm = self._goe("psm")
         return 1 if psm == wb.EINPHASIG else (3 if psm == wb.DREIPHASIG else None)
 
     def _belegt_leitung(self) -> bool:
         """Lädt das Auto, oder läuft gerade ein Start (bis 2 min)?"""
-        if self._wert("auto_status", text) == wb.STATUS_LAEDT:
+        if self._laedt():
             return True
         return (self._start_seit is not None
                 and dt_util.utcnow() - self._start_seit < self.START_FENSTER)
@@ -997,8 +1013,9 @@ class WallboxAktor(Aktor):
         self._freigabe = bool(alt and alt.state == STATE_ON) or bool(d.get("pv_frei"))
         frc = self.last.daten.get("frc")
         z = self.hass.states.get(frc) if frc else None
-        # Was beim Start an der go-e steht, gilt als gewollt
-        self._frc_soll = z.state if z is not None else None
+        # Was beim Start an der go-e steht, gilt als gewollt (als Kennung,
+        # damit alte und neue Schreibweise gleich zählen, seit 0.11.0)
+        self._frc_soll = wb.goe_wert(z.state) if z is not None else None
         if frc:
             self._abmelden.append(async_track_state_change_event(
                 self.hass, [frc], self._frc_geaendert))
@@ -1032,15 +1049,17 @@ class WallboxAktor(Aktor):
         if (alt is None or neu is None or alt.state in _UNGUELTIG
                 or neu.state in _UNGUELTIG or alt.state == neu.state):
             return
-        if neu.state == self._frc_soll:
-            return                      # eigener Befehl
+        if wb.goe_wert(neu.state) == self._frc_soll:
+            return                      # eigener Befehl (auch in der anderen Schreibweise)
+        if wb.goe_wert(alt.state) == wb.goe_wert(neu.state):
+            return                      # nur die Schreibweise gewechselt (go-e-Update)
         if self._wert("steckt", schalter) is not True:
             return
         modus = self.brain.modus(self.last)
         if modus in (wb.AUTOMATIK, wb.AUS):
             _LOGGER.warning("%s: Handeingriff an der go-e (frc %s -> %s), Modus -> Manuell",
                             self.last.kennung, alt.state, neu.state)
-            self._frc_soll = neu.state
+            self._frc_soll = wb.goe_wert(neu.state)
             self.brain.regler_setzen(self.last, "modus", wb.MANUELL)
 
     @callback
@@ -1054,10 +1073,10 @@ class WallboxAktor(Aktor):
     def _eingang(self) -> wb.Eingang:
         d = self._daten
         r = self.brain.regler.get(self.last.subentry_id, {})
-        status = self._wert("auto_status", text)
+        status = self._goe("auto_status")
         vollladen = bool(r.get("vollladen"))
         # Merken, ob in diesem Vollladen schon geladen wurde: erst dann
-        # heißt "Complete", dass das Auto voll ist.
+        # heißt "complete" (alt "Complete"), dass das Auto voll ist.
         if not vollladen:
             d.pop("voll_hat_geladen", None)
         elif status == wb.STATUS_LAEDT and not d.get("voll_hat_geladen"):
@@ -1069,7 +1088,7 @@ class WallboxAktor(Aktor):
             pv_frei=bool(d.get("pv_frei")),
             brain_frei=self._freigabe,
             gesteckt=self._wert("steckt", schalter),
-            laedt=self._wert("auto_status", text) == wb.STATUS_LAEDT,
+            laedt=status == wb.STATUS_LAEDT,
             soc=self.soc_effektiv,
             minsoc_ev=minsoc_ev,
             maxsoc_ev=maxsoc_ev,
@@ -1171,7 +1190,7 @@ class WallboxAktor(Aktor):
             if was in ("frc", "psm"):
                 if was == "frc":
                     self._frc_soll = str(wert)   # vor dem Befehl: Echo ist "eigen"
-                await self._dienst("select", "select_option", d[was], option=wert)
+                await self._goe_waehlen(was, str(wert))
             elif was == "amp":
                 if geteilt:
                     wert = self._mit_leitung(int(wert), phasen)  # type: ignore[call-overload]
@@ -1191,6 +1210,25 @@ class WallboxAktor(Aktor):
                 watt = d.get("akku_sperre_laden" if wert == "laden" else "akku_sperre_normal")
                 await self._dienst("number", "set_value", d["akku_sperre"],
                                    value=float(watt if watt is not None else 50))
+
+    async def _goe_waehlen(self, feld: str, kennung: str) -> None:
+        """Select der go-e (frc, psm) auf eine interne Kennung stellen.
+
+        Geschrieben wird die Option, die die Entity GERADE anbietet (Attribut
+        ``options``): "Charge" bei der alten go-e-Integration, "charge" bei
+        der neuen (wallbox.goe_option). Passt keine – Entity fehlt, ist
+        unavailable oder kennt den Wert nicht –, geht kein Befehl raus: Ein
+        falscher Optionstext würde nur eine Fehlermeldung von HA bringen,
+        und was die go-e dann täte, wäre offen."""
+        eid = self.last.daten.get(feld)
+        z = self.hass.states.get(eid) if eid else None
+        option = wb.goe_option(kennung, z.attributes.get("options") if z else None)
+        if option is None:
+            _LOGGER.warning("%s: go-e %s bietet keine Option für '%s' an (Optionen: %s) "
+                            "– Befehl nicht gesendet", self.last.kennung, eid, kennung,
+                            z.attributes.get("options") if z else "Entity fehlt")
+            return
+        await self._dienst("select", "select_option", eid, option=option)
 
     async def _dienst(self, domain: str, dienst: str, entity_id: str, **daten: Any) -> None:
         try:
@@ -1282,8 +1320,7 @@ class WallboxAktor(Aktor):
         if self._lock.locked():
             return
         e = self._eingang()
-        psm = self._wert("psm", text)
-        ist = 1 if psm == wb.EINPHASIG else (3 if psm == wb.DREIPHASIG else None)
+        ist = self._phasen_ist()
         if not (e.modus == wb.AUTOMATIK and e.laedt and e.merker in wb.PV_MERKER):
             self._phase_seit = {1: None, 3: None}
             # Netz-Pflichtladen/Vollladen laufen mit 16 A – auch hier das
@@ -1319,8 +1356,7 @@ class WallboxAktor(Aktor):
                 if jetzt - seit >= hysterese:
                     self._phase_seit = {1: None, 3: None}
                     _LOGGER.info("%s: %d- -> %d-phasig", self.last.kennung, von, ziel)
-                    await self._dienst("select", "select_option", self.last.daten["psm"],
-                                       option=wb.DREIPHASIG if ziel == 3 else wb.EINPHASIG)
+                    await self._goe_waehlen("psm", wb.DREIPHASIG if ziel == 3 else wb.EINPHASIG)
                     await asyncio.sleep(self.PAUSE_S)
                     await self._dienst("number", "set_value", self.last.daten["amp"],
                                        value=self._mit_leitung(wb.begrenzt(ev.ampere), ziel))

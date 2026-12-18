@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.16.0
+Version 0.16.1
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -38,6 +38,8 @@ Changelog:
     0.16.0 2026-12-17  Lasttyp "Verbraucher (Schalter)"; "Generisch" heißt
                        jetzt "Generisch (alt, Helfer)" – steht nicht mehr im
                        Menü, nur bestehende Lasten zeigen den Namen noch.
+    0.16.1 2026-12-18  go-e frc/Status: beide Schreibweisen der go-e-MQTT-
+                       Integration nennen (bis 0.26 „Charge“, ab 1.0 „charge“).
                        Felder "Wallbox-Leitung" und "Phase beim einphasigen
                        Laden"; Greedy-Verdrängung entfällt.
 
@@ -118,7 +120,8 @@ L = {
    "An: Diese Klima kühlt immer und folgt nicht der gemeinsamen Betriebsart (z. B. Schlafzimmer).",
    "Always cools, ignores the shared operating mode."),
  "frc": ("go-e: Laden erlauben/verhindern", "go-e: force state",
-   "Auswahl „Charge“ / „Don't charge“ der go-e (frc).", "go-e select 'Charge' / 'Don't charge'."),
+   "Auswahl „charge“ / „dont_charge“ der go-e (frc; bis go-e-MQTT 0.26 „Charge“ / „Don't charge“).",
+   "go-e select 'charge' / 'dont_charge' (frc; up to go-e MQTT 0.26 'Charge' / 'Don't charge')."),
  "psm": ("go-e: Phasen", "go-e: phase mode",
    "Auswahl 1- oder 3-phasig der go-e (psm).", "go-e single/three phase select."),
  "amp": ("go-e: Ladestrom", "go-e: charging current",
@@ -126,7 +129,8 @@ L = {
  "acs": ("go-e: Zugangskontrolle", "go-e: access control",
    "An = Laden gesperrt, bis die Integration freigibt.", "On = charging locked."),
  "auto_status": ("go-e: Ladestatus", "go-e: car state",
-   "Zeigt „Charging“, solange das Auto Strom zieht.", "Shows 'Charging' while charging."),
+   "Zeigt „charging“ (bis go-e-MQTT 0.26 „Charging“), solange das Auto Strom zieht.",
+   "Shows 'charging' (up to go-e MQTT 0.26 'Charging') while charging."),
  "steckt": ("Auto angesteckt", "Car plugged in",
    "Binärsensor der Wallbox. Aus = Last gesperrt („Auto abgesteckt“).", "Off = load blocked."),
  "soc_auto": ("Ladestand des Autos", "Car state of charge",
