@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 1.2.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 1.3.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -60,6 +60,8 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > 1.2.0: Die Stromkosten rechnet die Integration selbst (siehe „Kosten“
 > unten) – Ladekosten je Ladung, Netzkosten nach Tarif und Realpreis aus
 > einem Strommix. Die drei Systeme in HA können danach aus.
+> 1.3.0: Autarkie und Eigenverbrauch rechnet die Integration selbst (siehe
+> „Autarkie“ unten) – Akkustrom aus Netzladung zählt nicht mehr als autark.
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau
@@ -122,6 +124,27 @@ Rest. Gruppen ergeben sich aus den Lasttypen.
   Wirkungsgrad und Gesundheit des Hausakkus (optional).
 - Startwerte einmal aus den alten Zählern; fehlt ein Wert, gibt es keine
   Buchung statt einer erfundenen.
+
+## Autarkie (seit 1.3.0)
+
+Kostal zählt Strom aus dem Hausakku immer als autark – auch wenn der Akku
+nachts aus dem Netz geladen wurde (21.12.2026: Kostal 73 %, richtig rund
+30 %). Die Integration rechnet auf dem Strommix der Kosten:
+
+- **PV-Anteil im Akku** (`sensor.brain_akku_pv_anteil`): gemischt wie der
+  Akku-Einkaufspreis – PV-Ladung hebt ihn, Netzladung senkt ihn. Start bei
+  0 %; nach einem vollen Zyklus egal.
+- **Autarkie** = (PV direkt + Akku × PV-Anteil) ÷ Verbrauch,
+  `sensor.brain_autarkie_<tag|monat|jahr>`. Attribute: je Gruppe (Auto,
+  Haus, …), kWh, `wie_kostal` (PV + Akku ÷ Verbrauch) zum Vergleich, `seit`
+  solange der Zeitraum vor dem Umstieg begann.
+- **Eigenverbrauch** = (PV − Einspeisung) ÷ PV, mit den Nebenanlagen,
+  `sensor.brain_eigenverbrauch_<tag|monat|jahr>`.
+- **Energiezähler** seit Beginn (kWh, für Langzeitstatistik und
+  Jahreskarte): `sensor.brain_energie_verbrauch`, `sensor.brain_energie_autark`.
+- Monat und Jahr zählen ab dem Umstieg neu (nichts aus Kostal übernommen).
+- Nicht die Bilanz 1 − Netzbezug ÷ Verbrauch: nach einer Nacht mit
+  Netzladung wäre der Tag sonst negativ.
 
 ## Phasen
 

@@ -1,6 +1,6 @@
 """Kostenrechnung im Brain-Zyklus: liest, bucht, merkt (Rechnung: kosten.py).
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-18  Erste Fassung. Netzkosten und Realkosten je Gruppe
@@ -8,12 +8,18 @@ Changelog:
                        Akku-Einkaufspreis, Ladekosten je Wallbox mit
                        Meldung am Ende der Ladung. Startwerte einmal aus den
                        drei Altsystemen.
+    0.2.0  2026-12-21  Autarkie (kosten.py AUTARKIE): PV-Anteil im Akku wird
+                       mit dem Einkaufspreis nachgeführt und geht in den
+                       Moment; "autarkie_seit" merkt den ersten Tag der
+                       Autarkie-Zählung. WARUM: Kostal zählt Akkustrom immer
+                       als autark, auch nach Netzladung.
 
 ABLAUF JE ZYKLUS (Brain._zyklus, alle 30 s und bei Änderung der Quellen)
     1. Den Moment des LETZTEN Zyklus für die Zeit seitdem buchen (höchstens
        kosten.MAX_SCHRITT_S). WARUM der letzte: Die Leistung galt bis jetzt –
        wie ein Integral-Helfer mit Methode "left".
-    2. Akku-Einkaufspreis mit der Ladung dieses Schritts nachführen.
+    2. Akku-Einkaufspreis und PV-Anteil im Akku mit der Ladung dieses
+       Schritts nachführen.
     3. Ladungen: Einstecken beginnt eine, Ausstecken beendet sie (Meldung).
     4. Neuen Moment rechnen: Strommix, Aufteilung, Preise, Tarif.
 
@@ -25,7 +31,8 @@ FEHLWERTE
     nur die Leistung einer Last, landet ihr Verbrauch im Haus.
 
 SPEICHER (global_werte["kosten"])
-    {"buch": Kostenbuch, "akku_preis": €/kWh, "ladungen": {kennung: Ladung
+    {"buch": Kostenbuch, "akku_preis": €/kWh, "akku_pv": 0–1 (seit 0.2.0),
+    "autarkie_seit": "JJJJ-MM-TT" (seit 0.2.0), "ladungen": {kennung: Ladung
     oder None}, "letzte": {kennung: Ladung}, "start": True}. Geschrieben
     alle 5 min und beim Stoppen von HA – nicht in jedem Zyklus (SD-Karte).
     Ein Absturz verliert höchstens 5 min.
@@ -84,6 +91,13 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 SPEICHERN_S = 300
+# Startwert des PV-Anteils im Akku (seit 0.2.0). WARUM 0 statt einer
+# Schätzung: Beim Umstieg (Dezember) war der Akku nachts aus dem Netz voll
+# (21.12.: 8,8 kWh Netz, 0,1 kWh PV). Die erste PV-Ladung mischt sich ein;
+# nach einem vollen Zyklus spielt der Startwert keine Rolle mehr. Lieber
+# anfangs etwas zu wenig Autarkie als geschönt (Martin 21.12.: ab jetzt
+# neu zählen, nichts aus Kostal übernehmen).
+AKKU_PV_START = 0.0
 # Startwert des Akku-Einkaufspreises ohne Helfer (€/kWh)
 AKKU_PREIS_STANDARD = 0.20
 
@@ -122,6 +136,16 @@ class Kostenrechnung:
     @property
     def akku_preis(self) -> float | None:
         return self._daten.get("akku_preis")
+
+    @property
+    def akku_pv(self) -> float:
+        """PV-Anteil im Akku, 0–1 (kosten.py AUTARKIE)."""
+        return self._daten.get("akku_pv", AKKU_PV_START)
+
+    @property
+    def autarkie_seit(self) -> str | None:
+        """Erster Tag mit Autarkie-Zählung (JJJJ-MM-TT) oder None."""
+        return self._daten.get("autarkie_seit")
 
     def ladung(self, kennung: str) -> dict[str, Any] | None:
         return self._daten.get("ladungen", {}).get(kennung)
@@ -255,6 +279,8 @@ class Kostenrechnung:
         if self._moment is not None and self._zuletzt is not None:
             buchung = k.buchen(self._moment, jetzt - self._zuletzt)
             self.buch.buchen(heute.date(), buchung.gruppen)
+            # Ab hier zählt die Autarkie (Monat/Jahr davor ohne Autarkie-Werte)
+            self._daten.setdefault("autarkie_seit", heute.date().isoformat())
             self._akku_nachfuehren(jetzt - self._zuletzt, jetzt)
         self._ladungen(buchung, werte, heute)
         self._moment = self._moment_rechnen(jetzt, g, werte)
@@ -276,9 +302,12 @@ class Kostenrechnung:
             return
         inhalt = soc / 100 * kap * (soh / 100 if soh else 1.0)
         p_alt = self.akku_preis if self.akku_preis is not None else AKKU_PREIS_STANDARD
+        eta_anteil = eta / 100 if eta is not None else None
         self._daten["akku_preis"] = k.akku_preis(
-            p_alt, inhalt, e_netz, e_pv, m.preise.netz, m.preise.pv,
-            eta / 100 if eta is not None else None)
+            p_alt, inhalt, e_netz, e_pv, m.preise.netz, m.preise.pv, eta_anteil)
+        # Gleiche Mischung für die Herkunft (AUTARKIE)
+        self._daten["akku_pv"] = k.akku_pv_anteil(self.akku_pv, inhalt, e_netz, e_pv,
+                                                  eta_anteil)
 
     def _quelle(self, schluessel: str, jetzt: float) -> float | None:
         return self.brain._lies(self.brain.quelle_id(schluessel), jetzt).wert
@@ -326,7 +355,8 @@ class Kostenrechnung:
         pv_preis = b.haupt_regler("einspeiseverguetung") / 100
         p_akku = self.akku_preis if self.akku_preis is not None else AKKU_PREIS_STANDARD
         return k.Moment(f, {s: (gr, anteile[s]) for s, gr, _ in lasten}, haus,
-                        k.Preise(netz=preis, pv=pv_preis, akku=p_akku), tarif)
+                        k.Preise(netz=preis, pv=pv_preis, akku=p_akku), tarif,
+                        self.akku_pv)
 
     # -- Ladungen ---------------------------------------------------------------
 

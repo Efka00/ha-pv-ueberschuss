@@ -1,6 +1,6 @@
 """Erzeugt strings.json, translations/de.json und en.json aus einer Quelle.
 
-Version 0.17.0
+Version 0.18.0
 
 Changelog:
     0.1.0  2026-12-04  Erste Fassung (lag im Scratchpad).
@@ -46,6 +46,9 @@ Changelog:
                        des Hausakkus; Regler Einspeisevergütung; Sensoren
                        Netz-/Realkosten je Gruppe und Zeitraum, Kostenrate,
                        Akku-Einkaufspreis, Ladekosten und letzte Ladung.
+    0.18.0 2026-12-21  Autarkie: Sensoren Autarkie und Eigenverbrauch je
+                       Zeitraum, PV-Anteil im Akku, Verbrauch und autark seit
+                       Beginn.
 
 WARUM
     Drei Dateien mit fast gleichem Inhalt von Hand zu pflegen geht schief.
@@ -511,7 +514,18 @@ def bau(i):
                  **KOSTEN_NAMEN[i],
                  "akku_einkaufspreis": {"name": "Akku-Einkaufspreis" if de else "Battery purchase price"},
                  "ladekosten": {"name": "Ladekosten laufende Ladung" if de else "Cost of current charge"},
-                 "letzte_ladung": {"name": "Ladekosten letzte Ladung" if de else "Cost of last charge"}},
+                 "letzte_ladung": {"name": "Ladekosten letzte Ladung" if de else "Cost of last charge"},
+                 # Autarkie (seit 0.18.0)
+                 **{f"{art}_{z}": {"name": f"{an[i]} {zn[i]}"}
+                    for art, an in (("autarkie", ("Autarkie", "Self-sufficiency")),
+                                    ("eigenverbrauch", ("Eigenverbrauch", "Self-consumption")))
+                    for z, zn in (("tag", ("heute", "today")), ("monat", ("Monat", "month")),
+                                  ("jahr", ("Jahr", "year")))},
+                 "akku_pv_anteil": {"name": "PV-Anteil im Akku" if de else "PV share in battery"},
+                 "energie_verbrauch": {"name": "Verbrauch seit Beginn" if de
+                                       else "Consumption since start"},
+                 "energie_autark": {"name": "Verbrauch autark seit Beginn" if de
+                                    else "Self-sufficient consumption since start"}},
       "switch": {"aktiv": {"name": "Brain aktiv" if de else "Brain active"},
                  "boost_abend": {"name": "Boost bis Abend" if de else "Boost until evening"},
                  "boost_morgen": {"name": "Boost bis Morgen" if de else "Boost until morning"},

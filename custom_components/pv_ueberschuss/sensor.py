@@ -1,6 +1,6 @@
 """Sensoren: Rest-Budget, Status/Grund je Last, EV-Budget je Wallbox.
 
-Version 0.16.0
+Version 0.17.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Entities mit festen IDs, ohne Werte.
@@ -59,6 +59,12 @@ Changelog:
                        Realkosten seit Beginn, Kostenrate; Akku-Einkaufspreis
                        am Brain; je Wallbox Ladekosten der laufenden und der
                        letzten Ladung.
+    0.17.0 2026-12-21  Autarkie (kosten.py AUTARKIE): Autarkie und
+                       Eigenverbrauch für Tag/Monat/Jahr (Gruppen und
+                       "wie_kostal" als Attribute), PV-Anteil im Akku,
+                       Energiezähler Verbrauch und autark seit Beginn (für die
+                       Jahreskarte). WARUM: Kostal zählt Akkustrom immer als
+                       autark, auch nach Netzladung.
 
 PHASE 1 – KOMPATIBILITÄTSSCHICHT
     Die Sensoren mit alten IDs (sensor.brain_status, sensor.brain_<kennung>,
@@ -777,6 +783,11 @@ def _kosten_sensoren(brain: Brain) -> list[SensorEntity]:
         aus.append(RealkostenSummeSensor(brain, gruppe, ids[f"realkosten_{gruppe}"]))
         aus.append(KostenrateSensor(brain, gruppe, ids[f"kostenrate_{gruppe}"]))
     aus.append(AkkuEinkaufspreisSensor(brain))
+    # Autarkie (seit 0.17.0)
+    for z in KOSTEN_ZEITRAEUME:
+        aus += [AutarkieSensor(brain, z), EigenverbrauchSensor(brain, z)]
+    aus += [AkkuPvAnteilSensor(brain), EnergieSensor(brain, "verbrauch"),
+            EnergieSensor(brain, "autark")]
     return aus
 
 
@@ -893,6 +904,133 @@ class AkkuEinkaufspreisSensor(BrainEntity, SensorEntity):
     def native_value(self) -> float | None:
         p = self.brain.kosten.akku_preis
         return None if p is None else round(p * 100, 3)
+
+
+# ---- Autarkie (seit 0.17.0, kosten.py AUTARKIE) ----------------------------------
+
+def _prozent(wert: float | None) -> float | None:
+    return None if wert is None else round(wert, 1)
+
+
+class _AnteilSensor(BrainEntity, SensorEntity):
+    """Autarkie oder Eigenverbrauch im laufenden Tag/Monat/Jahr, in %.
+
+    state_class measurement: ein Prozentwert lässt sich nicht aufsummieren;
+    die Jahreskarte nimmt dafür die Energiezähler (EnergieSensor)."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, brain: Brain, art: str, zeitraum: str) -> None:
+        super().__init__(brain, f"{art}_{zeitraum}", HAUPT_IDS[f"{art}_{zeitraum}"])
+        self._zeitraum = zeitraum
+
+    @property
+    def available(self) -> bool:
+        return self.brain.kosten.bereit
+
+    def _werte(self, gruppe: str = k.GESAMT) -> dict[str, float]:
+        return self.brain.kosten.buch.werte(self._zeitraum, gruppe)
+
+    def _seit(self) -> dict[str, Any]:
+        """Attribut "seit", solange der Zeitraum vor der Autarkie-Zählung
+        begann (Martin 21.12.: ab jetzt neu zählen) – sonst leer."""
+        kr = self.brain.kosten
+        seit, p = kr.autarkie_seit, kr.buch.periode_von(self._zeitraum)
+        if seit and p and seit > k.periode_beginn(p).isoformat():
+            return {"seit": seit}
+        return {}
+
+
+class AutarkieSensor(_AnteilSensor):
+    """Anteil des Verbrauchs aus eigener PV – Akkustrom nur mit seinem
+    PV-Anteil. Attribute: je Gruppe, kWh und wie Kostal rechnen würde."""
+
+    _attr_icon = "mdi:home-lightning-bolt-outline"
+
+    def __init__(self, brain: Brain, zeitraum: str) -> None:
+        super().__init__(brain, "autarkie", zeitraum)
+
+    @property
+    def native_value(self) -> float | None:
+        return _prozent(k.autarkie(self._werte()))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        w = self._werte()
+        aus: dict[str, Any] = {
+            "kwh_autark": round(w.get("kwh_autark", 0.0), 2),
+            "kwh_verbrauch": round(w.get("kwh_verbrauch", 0.0), 2),
+            "wie_kostal": _prozent(k.wie_kostal(w)),
+        }
+        for g in self.brain.kosten.gruppen:
+            if g != k.GESAMT:
+                aus[g] = _prozent(k.autarkie(self._werte(g)))
+        return {**aus, **self._seit()}
+
+
+class EigenverbrauchSensor(_AnteilSensor):
+    """Anteil der PV-Erzeugung (Dach + Nebenanlagen), der nicht ins Netz ging."""
+
+    _attr_icon = "mdi:solar-power-variant"
+
+    def __init__(self, brain: Brain, zeitraum: str) -> None:
+        super().__init__(brain, "eigenverbrauch", zeitraum)
+
+    @property
+    def native_value(self) -> float | None:
+        return _prozent(k.eigenverbrauch(self._werte()))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        w = self._werte()
+        return {"kwh_pv_erzeugt": round(w.get("kwh_pv_erzeugt", 0.0), 2),
+                "kwh_einspeisung": round(w.get("kwh_einspeisung", 0.0), 2),
+                **self._seit()}
+
+
+class AkkuPvAnteilSensor(BrainEntity, SensorEntity):
+    """Wie viel des Hausakku-Inhalts aus PV stammt (Rest: Netz), in %."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:battery-heart-variant"
+
+    def __init__(self, brain: Brain) -> None:
+        super().__init__(brain, "akku_pv_anteil", HAUPT_IDS["akku_pv_anteil"])
+
+    @property
+    def available(self) -> bool:
+        return self.brain.kosten.bereit
+
+    @property
+    def native_value(self) -> float | None:
+        return round(self.brain.kosten.akku_pv * 100, 1)
+
+
+class EnergieSensor(BrainEntity, SensorEntity):
+    """Verbrauch bzw. davon autark seit Beginn (kWh, steigt nur). Für die
+    Langzeitstatistik: Die Jahreskarte summiert die Tagesänderungen."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, brain: Brain, wert: str) -> None:
+        super().__init__(brain, f"energie_{wert}", HAUPT_IDS[f"energie_{wert}"])
+        self._wert = f"kwh_{wert}"
+        self._attr_icon = "mdi:solar-power" if wert == "autark" else "mdi:home-lightning-bolt"
+
+    @property
+    def available(self) -> bool:
+        return self.brain.kosten.bereit
+
+    @property
+    def native_value(self) -> float | None:
+        return round(self.brain.kosten.buch.energie(self._wert), 2)
 
 
 def _ladung_attribute(ladung: dict[str, Any] | None) -> dict[str, Any]:

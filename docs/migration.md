@@ -929,3 +929,23 @@ solche Lasten gibt), `haus` (Rest), `gesamt`.
 5. Altsysteme **deaktivieren** (nicht löschen): die drei Automationen; die
    Templates und Utility-Meter können bleiben, bis die Statistik umgestellt ist.
 
+
+## 1.3.0: Autarkie und Eigenverbrauch
+
+Neu, ersetzt nichts (die Kostal-Sensoren bleiben):
+
+| Kostal | PV-Brain | Unterschied |
+|---|---|---|
+| `sensor.plenticore_autarky_day` | `sensor.brain_autarkie_tag` (dazu `_monat`, `_jahr`) | Akkustrom nur mit seinem PV-Anteil; Kostal zählt ihn immer als autark (Attribut `wie_kostal` zeigt Kostals Rechnung) |
+| `sensor.plenticore_own_consumption_rate_*` | `sensor.brain_eigenverbrauch_<tag\|monat\|jahr>` | mit den Nebenanlagen (Carport, Gartenhaus) |
+| – | `sensor.brain_akku_pv_anteil` | wie viel des Akkuinhalts aus PV stammt |
+| `sensor.plenticore_home_consumption_from_pv_total` + `_from_battery_total` | `sensor.brain_energie_autark` | kWh seit Beginn, für die Jahreskarte |
+| `sensor.plenticore_home_consumption_total` | `sensor.brain_energie_verbrauch` | kWh seit Beginn, mit Nebenanlagen |
+
+* Monat und Jahr beginnen beim ersten Zyklus nach dem Update (Attribut
+  `seit`), nichts wird aus Kostal übernommen (Martin 21.12.2026).
+* PV-Anteil im Akku beginnt bei 0 % – im Winter ist der Akku nachts aus
+  dem Netz geladen; die erste PV-Ladung mischt sich ein.
+* Jahreskarte (`www/stromkosten-jahr-card.js` ab 1.3.0): `gesamt` und
+  `eigen` dürfen wie `kosten` Einträge `{entity, ab, bis}` haben – bis zum
+  Stichtag Kostal, danach die Brain-Zähler.

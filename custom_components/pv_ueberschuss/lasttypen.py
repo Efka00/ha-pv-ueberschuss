@@ -1,6 +1,6 @@
 """Lasttypen: welche Felder eine Last hat und welche Entities sie bekommt.
 
-Version 0.12.0
+Version 0.13.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst. Typen generisch, Pool-Pumpe, Pool-WP,
@@ -77,6 +77,9 @@ Changelog:
     0.12.0 2026-12-18  Kosten: globaler Regler "Einspeisevergütung" (Preis des
                        PV-Stroms), IDs der Kosten-Sensoren (kosten_ids) und
                        der Ladekosten je Wallbox.
+    0.13.0 2026-12-21  IDs der Autarkie-Sensoren (Autarkie und Eigenverbrauch
+                       je Zeitraum, PV-Anteil im Akku, Energiezähler Verbrauch
+                       und autark seit Beginn) am Hauptgerät.
 
 WARUM ES DIESE DATEI GIBT
     Im Altsystem stand jede Last als Dict in ``self.devices`` – eine neue Last
@@ -767,6 +770,12 @@ HAUPT_IDS: dict[str, str] = {
     "minsoc_dyn_frei": "binary_sensor.brain_minsoc_dynamisch_frei",
     # Kosten (seit 1.2.0)
     "akku_einkaufspreis": "sensor.brain_akku_einkaufspreis",
+    # Autarkie (seit 1.3.0, kosten.py AUTARKIE)
+    **{f"{art}_{z}": f"sensor.brain_{art}_{z}"
+       for art in ("autarkie", "eigenverbrauch") for z in ("tag", "monat", "jahr")},
+    "akku_pv_anteil": "sensor.brain_akku_pv_anteil",
+    "energie_verbrauch": "sensor.brain_energie_verbrauch",
+    "energie_autark": "sensor.brain_energie_autark",
 }
 
 # Zeiträume der Kosten-Sensoren (wie kosten.ZEITRAEUME)

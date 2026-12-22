@@ -968,6 +968,33 @@
       },
       "letzte_ladung": {
         "name": "Ladekosten letzte Ladung"
+      },
+      "autarkie_tag": {
+        "name": "Autarkie heute"
+      },
+      "autarkie_monat": {
+        "name": "Autarkie Monat"
+      },
+      "autarkie_jahr": {
+        "name": "Autarkie Jahr"
+      },
+      "eigenverbrauch_tag": {
+        "name": "Eigenverbrauch heute"
+      },
+      "eigenverbrauch_monat": {
+        "name": "Eigenverbrauch Monat"
+      },
+      "eigenverbrauch_jahr": {
+        "name": "Eigenverbrauch Jahr"
+      },
+      "akku_pv_anteil": {
+        "name": "PV-Anteil im Akku"
+      },
+      "energie_verbrauch": {
+        "name": "Verbrauch seit Beginn"
+      },
+      "energie_autark": {
+        "name": "Verbrauch autark seit Beginn"
       }
     },
     "switch": {

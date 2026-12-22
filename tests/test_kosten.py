@@ -1,11 +1,14 @@
 """Tests der Kostenrechnung (kosten.py) – ohne Home Assistant.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-18  Erste Fassung: Strommix wie realpreis.jinja, Aufteilung
                        mit Netz-Vorrang, Akku-Einkaufspreis wie die alte
                        Automation, Zähler je Zeitraum, Ladungen.
+    0.2.0  2026-12-21  Autarkie und Eigenverbrauch: PV-Anteil im Akku, Buchung
+                       von kwh_autark/kwh_verbrauch, Prozentwerte, Energie-
+                       zähler seit Beginn. Beispiel = Zahlen vom 21.12.
 """
 
 import unittest
@@ -162,6 +165,74 @@ class Zeitraeume(unittest.TestCase):
         buch.rollen(date(2026, 12, 18))
         buch.setzen("monat", "auto", netz_eur=12.5, kwh_nacht=70.0)
         self.assertEqual(buch.werte("monat", "auto"), {"netz_eur": 12.5, "kwh_nacht": 70.0})
+
+
+
+class Autarkie(unittest.TestCase):
+    def test_netzladung_senkt_den_pv_anteil(self):
+        # Halb voller Akku (5 kWh) zur Hälfte PV, 1 kWh aus dem Netz dazu
+        a = K.akku_pv_anteil(0.5, 5.0, 1.0, 0.0, 0.9)
+        self.assertAlmostEqual(a, (4.1 * 0.5) / 5.0)
+
+    def test_pv_ladung_hebt_ihn_verluste_kuerzen_sich(self):
+        # Leerer Akku nur aus PV geladen -> praktisch 100 %, egal welches eta
+        # (Inhalt danach = das Gespeicherte, 5 kWh × eta)
+        for eta in (0.7, 0.9, 1.0):
+            self.assertGreater(K.akku_pv_anteil(0.0, 5.0 * eta, 0.0, 5.0, eta), 0.98)
+
+    def test_ohne_ladung_unveraendert_und_grenzen(self):
+        self.assertEqual(K.akku_pv_anteil(0.3, 5.0, 0.0, 0.0, 0.9), 0.3)
+        self.assertEqual(K.akku_pv_anteil(1.0, 0.0, 0.0, 10.0, None), 1.0)
+        self.assertEqual(K.akku_pv_anteil(0.0, 0.0, 10.0, 0.0, None), 0.0)
+
+    def _tag(self, akku_pv):
+        # Mittag: PV 2000 W, Akku gibt 1000 W, Netz 500 W, Auto lädt 1500 W
+        f = K.fluss(pv=2000, netz_bezug=500, einspeisung=0, akku_leistung=1000)
+        lasten, haus = K.aufteilen(f, [("wallbox", "auto", 1500)])
+        m = K.Moment(f, {"wallbox": ("auto", lasten["wallbox"])}, haus, P, K.TAG, akku_pv)
+        return K.buchen(m, 120)
+
+    def test_akkustrom_zaehlt_nur_mit_seinem_pv_anteil(self):
+        h = 120 / 3600
+        voll = self._tag(1.0).gruppen["gesamt"]
+        netz = self._tag(0.0).gruppen["gesamt"]
+        self.assertAlmostEqual(voll["kwh_verbrauch"], 3.5 * h)
+        self.assertAlmostEqual(voll["kwh_autark"], 3.0 * h)        # PV + ganzer Akku
+        self.assertAlmostEqual(netz["kwh_autark"], 2.0 * h)        # nur PV
+        # Auto bekommt zuerst das Netz (500 W), Rest aus PV:Akku = 2:1
+        auto = self._tag(0.0).gruppen["auto"]
+        self.assertAlmostEqual(auto["kwh_autark"], 1000 * 2 / 3 / 1000 * h)
+
+    def test_netzladung_des_akkus_ist_kein_verbrauch(self):
+        f = K.fluss(pv=0, netz_bezug=2500, einspeisung=0, akku_leistung=-2000)
+        _lasten, haus = K.aufteilen(f, [])
+        g = K.buchen(K.Moment(f, {}, haus, P, K.NACHT), 120).gruppen["gesamt"]
+        self.assertAlmostEqual(g["kwh_verbrauch"], 0.5 * 120 / 3600)
+        self.assertEqual(g["kwh_autark"], 0.0)
+
+    def test_beispiel_21_12(self):
+        # Kostal: (PV + Akku) / Verbrauch = 73 %; der Akku war nachts aus dem Netz voll
+        w = {"kwh_autark": 2.53 + 4.12 * 0.05, "kwh_verbrauch": 2.39 + 4.12 + 2.53}
+        self.assertAlmostEqual(K.autarkie(w), 30.3, places=1)
+        self.assertIsNone(K.autarkie({"kwh_verbrauch": 0.001}))
+
+    def test_eigenverbrauch_mit_nebenanlagen(self):
+        f = K.fluss(pv=3000, netz_bezug=0, einspeisung=1000, akku_leistung=-500)
+        _lasten, haus = K.aufteilen(f, [])
+        g = K.buchen(K.Moment(f, {}, haus, P, K.TAG), 120).gruppen["gesamt"]
+        self.assertAlmostEqual(K.eigenverbrauch(g), 100 * 2 / 3)
+        self.assertIsNone(K.eigenverbrauch({}))
+        self.assertEqual(K.eigenverbrauch({"kwh_pv_erzeugt": 1, "kwh_einspeisung": 2}), 0.0)
+
+    def test_energiezaehler_seit_beginn_und_alter_speicher(self):
+        daten = {"zeitraeume": {}, "summe": {}}              # Speicher von 1.2.0
+        buch = K.Kostenbuch(daten)
+        buch.buchen(date(2026, 12, 21), {"gesamt": {"kwh_autark": 1.0, "kwh_verbrauch": 3.0}})
+        buch.rollen(date(2027, 1, 1))
+        buch.buchen(date(2027, 1, 1), {"gesamt": {"kwh_autark": 0.5, "kwh_verbrauch": 1.0}})
+        self.assertEqual(buch.energie("kwh_autark"), 1.5)
+        self.assertEqual(buch.energie("kwh_verbrauch"), 4.0)
+        self.assertEqual(buch.wert("jahr", "gesamt", "kwh_verbrauch"), 1.0)
 
 
 class Ladungen(unittest.TestCase):

@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 1.2.0
+Version 1.3.0
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -117,6 +117,13 @@ Changelog:
                        Ladekosten je Wallbox. Ersetzt Ladekosten-Automation,
                        Tarif-Zähler und Realpreis-Templates; Startwerte
                        einmal aus deren Stand.
+    1.3.0  2026-12-21  Autarkie richtig gerechnet (kosten.py AUTARKIE): Akku-
+                       strom zählt nur mit seinem PV-Anteil als autark, der
+                       wie der Einkaufspreis mitgeführt wird. Autarkie und
+                       Eigenverbrauch (mit Nebenanlagen) je Tag/Monat/Jahr,
+                       PV-Anteil im Akku, Energiezähler für die Jahreskarte.
+                       WARUM: Kostal zählt Akkustrom immer als autark, auch
+                       nach Netzladung (21.12.: Kostal 73 %, richtig ~30 %).
 """
 
 from __future__ import annotations

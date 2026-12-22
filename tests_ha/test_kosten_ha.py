@@ -2,10 +2,12 @@
 Buchung je Zyklus, Tarif, Akku-Einkaufspreis, Ladungen, Tageswechsel.
 Die Rechnung selbst testet tests/test_kosten.py.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-18  Erste Fassung (Kosten in der Integration, 1.2.0).
+    0.2.0  2026-12-21  Autarkie (1.3.0): Netzladung macht den Akkustrom nicht
+                       autark, PV-Ladung schon; Eigenverbrauch, Energiezähler.
 """
 
 from __future__ import annotations
@@ -228,3 +230,37 @@ async def test_realkosten_je_zeitraum_aus_der_statistik(hass, uhr, berlin, monke
     assert _wert(hass, "sensor.brain_realkosten_auto_monat") == 9.0      # 18 Tage
     # Pool hat hier keine Last (kein Sensor), zählt aber in Gesamt
     assert _wert(hass, "sensor.brain_realkosten_gesamt_tag") == pytest.approx(0.6)
+
+
+async def test_autarkie_akkustrom_aus_netzladung_zaehlt_nicht(hass, uhr, berlin, monkeypatch):
+    """Nachts lädt der Akku aus dem Netz, morgens deckt er das Haus: Kostal
+    sähe 100 % autark, richtig ist 0 %. Danach PV-Ladung hebt den Anteil."""
+    monkeypatch.setitem(test_wallbox_ha.ZUSTAENDE, QUELLEN["soc"], "10")
+    _messung(monkeypatch, netz=3000, akku=-3000)     # Netzladung 3 kW
+    await _einrichten(hass, GOE)
+    _preis(hass, "GO")
+    for _ in range(5):
+        await _zyklus(hass, uhr)
+    assert _wert(hass, "sensor.brain_akku_pv_anteil") == 0
+    # Morgens: Haus 1 kW nur aus dem Akku
+    _setzen(hass, netz=0, akku=1000)
+    for _ in range(5):
+        await _zyklus(hass, uhr)
+    autarkie = hass.states.get("sensor.brain_autarkie_tag")
+    assert float(autarkie.state) == 0
+    assert autarkie.attributes["wie_kostal"] == 100
+    assert autarkie.attributes["haus"] == 0
+    # 4–5 Schritte zu 30 s (die Änderung der Quellen stößt einen Zyklus an)
+    assert autarkie.attributes["kwh_verbrauch"] == pytest.approx(4.5 * 30 / 3600, abs=0.01)
+    # Mittag: PV 4 kW, 1 kW Haus, 2 kW in den Akku, 1 kW eingespeist
+    _setzen(hass, pv=4000, akku=-2000, einsp=1000)
+    for _ in range(20):
+        await _zyklus(hass, uhr)
+    assert _wert(hass, "sensor.brain_akku_pv_anteil") > 0
+    assert 0 < _wert(hass, "sensor.brain_autarkie_tag") < 100
+    eigen = hass.states.get("sensor.brain_eigenverbrauch_tag")
+    assert float(eigen.state) == pytest.approx(75, abs=1)
+    assert _wert(hass, "sensor.brain_energie_verbrauch") == pytest.approx(
+        hass.states.get("sensor.brain_autarkie_tag").attributes["kwh_verbrauch"], abs=0.01)
+    assert "seit" not in autarkie.attributes          # Tag begann mit der Zählung
+    assert hass.states.get("sensor.brain_autarkie_monat").attributes["seit"] == "2026-12-18"

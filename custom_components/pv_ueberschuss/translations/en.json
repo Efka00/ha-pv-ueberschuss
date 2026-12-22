@@ -956,6 +956,33 @@
       },
       "letzte_ladung": {
         "name": "Cost of last charge"
+      },
+      "autarkie_tag": {
+        "name": "Self-sufficiency today"
+      },
+      "autarkie_monat": {
+        "name": "Self-sufficiency month"
+      },
+      "autarkie_jahr": {
+        "name": "Self-sufficiency year"
+      },
+      "eigenverbrauch_tag": {
+        "name": "Self-consumption today"
+      },
+      "eigenverbrauch_monat": {
+        "name": "Self-consumption month"
+      },
+      "eigenverbrauch_jahr": {
+        "name": "Self-consumption year"
+      },
+      "akku_pv_anteil": {
+        "name": "PV share in battery"
+      },
+      "energie_verbrauch": {
+        "name": "Consumption since start"
+      },
+      "energie_autark": {
+        "name": "Self-sufficient consumption since start"
       }
     },
     "switch": {

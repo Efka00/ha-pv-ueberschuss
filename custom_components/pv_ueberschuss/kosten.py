@@ -1,6 +1,6 @@
 """Stromkosten: Strommix, Aufteilung auf die Verbraucher, Zähler je Zeitraum.
 
-Version 0.1.0
+Version 0.2.0
 
 Changelog:
     0.1.0  2026-12-18  Erste Fassung. Ersetzt drei Systeme in HA:
@@ -9,6 +9,16 @@ Changelog:
                        Utility-Meter, Kosten-Templates) und den Realpreis
                        (custom_templates/realpreis.jinja, Automation
                        "Akku-Einkaufspreis nachführen").
+    0.2.0  2026-12-21  Autarkie und Eigenverbrauch (siehe AUTARKIE). Neue
+                       Werte kwh_autark, kwh_verbrauch, kwh_eigen_kostal
+                       (Vergleich: so zählt Kostal; je Gruppe),
+                       kwh_pv_erzeugt, kwh_einspeisung (gesamt); PV-Anteil
+                       im Akku (akku_pv_anteil), Fluss kennt PV und
+                       Einspeisung, Moment den PV-Anteil im Akku.
+                       Energiezähler seit Beginn im Kostenbuch.
+                       WARUM: Kostal zählt Akkustrom immer als autark, auch
+                       wenn der Akku nachts aus dem Netz geladen wurde
+                       (21.12.: Kostal 73 %, richtig rund 30 %).
 
 WARUM EINE RECHNUNG STATT DREI
     Die drei Systeme rechneten dieselbe Frage („was hat das gekostet?“)
@@ -60,6 +70,28 @@ AKKU-EINKAUFSPREIS (wie die Automation, nur je Zyklus statt je Minute)
                 / (inhalt_alt + gespeichert)
     Verluste (eta) machen die gespeicherte kWh teurer. Begrenzt auf 0–80 ct.
 
+AUTARKIE (seit 0.2.0, entschieden mit Martin am 21.12.2026)
+    Wie viel des Verbrauchs wirklich aus der eigenen PV kam:
+        autark    = PV direkt + Akku × PV-Anteil im Akku
+        Autarkie  = autark ÷ Verbrauch      (Verbrauch = Netz + Akku + PV,
+                                             ohne die Netzladung des Akkus)
+    Der PV-Anteil im Akku wird gemischt wie der Einkaufspreis:
+        anteil_neu = (inhalt_alt × anteil_alt + e_pv × eta)
+                     / (inhalt_alt + gespeichert)
+    PV-Ladung hebt ihn, Netzladung senkt ihn, Entladen ändert ihn nicht
+    (der Inhalt gilt als gut gemischt). Die Verluste treffen PV- und
+    Netzstrom gleich, darum kürzt sich eta im neuen Teil heraus.
+    WARUM nicht die Bilanz 1 − Netzbezug ÷ Verbrauch: Nach einer Nacht mit
+    Netzladung käme für den Tag eine negative Autarkie heraus, weil der
+    Netzstrom heute gezählt, aber erst morgen verbraucht wird.
+    Autarkie je Gruppe genauso (Auto, Klima … bekommen ihren Mix aus der
+    AUFTEILUNG).
+
+EIGENVERBRAUCH (seit 0.2.0)
+    Anteil der PV-Erzeugung (Dach + Nebenanlagen), der nicht eingespeist
+    wurde: (PV − Einspeisung) ÷ PV. Kostal sieht die Nebenanlagen nicht.
+    PV, die in den Akku geht, zählt als Eigenverbrauch (wie üblich).
+
 TARIF
     "nacht" = ein günstigerer Zeitslot als der teuerste (Octopus Go: GO
     00–05 Uhr), sonst "tag". Ohne Zeitslots immer "tag".
@@ -104,8 +136,22 @@ ETA_MIN, ETA_MAX = 0.7, 1.0  # Wirkungsgrad des Akkus, wie die alte Automation
 
 # Werte eines Zählers (je Gruppe und Zeitraum). Netz-kWh nach Tarif für die
 # Netzkosten; netz_akku = davon in den Akku (nur Haus und Gesamt).
+# Seit 0.2.0: kwh_autark/kwh_verbrauch je Gruppe (AUTARKIE), kwh_pv_erzeugt/
+# kwh_einspeisung nur gesamt (EIGENVERBRAUCH). WARUM kwh_verbrauch eigens
+# gezählt und nicht aus netz/akku/pv gerechnet: Monat und Jahr hatten beim
+# Umstieg Startwerte nur für Netz und Kosten (Martin 21.12.: Autarkie ab
+# jetzt neu zählen). So passen Zähler und Nenner immer zusammen.
 WERTE: tuple[str, ...] = ("netz_eur", "real_eur", "kwh_nacht", "kwh_tag",
-                          "kwh_pv", "kwh_akku", "kwh_netz_akku")
+                          "kwh_pv", "kwh_akku", "kwh_netz_akku",
+                          "kwh_autark", "kwh_verbrauch", "kwh_eigen_kostal",
+                          "kwh_pv_erzeugt", "kwh_einspeisung")
+# Energiezähler seit Beginn (Kostenbuch.energie, nur gesamt): für die
+# Langzeitstatistik der Jahreskarte (Tagesänderung je Zähler).
+ENERGIE: tuple[str, ...] = ("kwh_autark", "kwh_verbrauch", "kwh_pv_erzeugt",
+                            "kwh_einspeisung")
+# Unter so wenig Verbrauch bzw. PV gibt es keinen Prozentwert (kurz nach
+# Mitternacht wäre er sonst Zufall).
+MIN_KWH_ANTEIL = 0.01
 
 
 def gruppe(typ: str) -> str | None:
@@ -133,6 +179,9 @@ class Fluss:
     netz_akku: float
     pv_akku: float
     netz: float          # gesamter Netzbezug am Zähler
+    # Seit 0.2.0 (EIGENVERBRAUCH): Erzeugung und Einspeisung
+    pv: float = 0.0
+    einspeisung: float = 0.0
 
 
 def fluss(pv: float, netz_bezug: float, einspeisung: float, akku_leistung: float) -> Fluss:
@@ -147,7 +196,7 @@ def fluss(pv: float, netz_bezug: float, einspeisung: float, akku_leistung: float
     netz_haus = max(haus - pv_haus - akku_haus, 0.0)
     netz_akku = max(min(gin - netz_haus, chg), 0.0)
     pv_akku = max(chg - netz_akku, 0.0)
-    return Fluss(haus, pv_haus, akku_haus, netz_haus, netz_akku, pv_akku, gin)
+    return Fluss(haus, pv_haus, akku_haus, netz_haus, netz_akku, pv_akku, gin, pv, gout)
 
 
 @dataclass(frozen=True)
@@ -237,6 +286,45 @@ def akku_preis(p_alt: float, inhalt_kwh: float, e_netz: float, e_pv: float,
     return min(max(p, 0.0), AKKU_PREIS_MAX)
 
 
+def akku_pv_anteil(a_alt: float, inhalt_kwh: float, e_netz: float, e_pv: float,
+                   eta: float | None) -> float:
+    """Neuer PV-Anteil des Akkuinhalts (0–1), siehe AUTARKIE.
+
+    Gleiche Mischung wie akku_preis: inhalt_kwh = Inhalt JETZT, e_netz/e_pv
+    = in diesem Schritt geladen (vor Verlusten)."""
+    eta = min(max(eta if eta is not None else 0.9, ETA_MIN), ETA_MAX)
+    gespeichert = (e_netz + e_pv) * eta
+    if gespeichert <= 0:
+        return a_alt
+    alt = max(inhalt_kwh - gespeichert, INHALT_MIN_KWH)
+    a = (alt * a_alt + e_pv * eta) / (alt + gespeichert)
+    return min(max(a, 0.0), 1.0)
+
+
+def autarkie(werte: dict[str, float]) -> float | None:
+    """Autarkie in % aus den Werten eines Zählers; None = zu wenig Verbrauch."""
+    verbrauch = werte.get("kwh_verbrauch", 0.0)
+    if verbrauch < MIN_KWH_ANTEIL:
+        return None
+    return min(max(werte.get("kwh_autark", 0.0) / verbrauch * 100, 0.0), 100.0)
+
+
+def wie_kostal(werte: dict[str, float]) -> float | None:
+    """Autarkie, wie Kostal sie rechnet (PV + Akku ÷ Verbrauch), in %."""
+    verbrauch = werte.get("kwh_verbrauch", 0.0)
+    if verbrauch < MIN_KWH_ANTEIL:
+        return None
+    return min(max(werte.get("kwh_eigen_kostal", 0.0) / verbrauch * 100, 0.0), 100.0)
+
+
+def eigenverbrauch(werte: dict[str, float]) -> float | None:
+    """Eigenverbrauchsquote in % (nur gesamt); None = zu wenig PV."""
+    pv = werte.get("kwh_pv_erzeugt", 0.0)
+    if pv < MIN_KWH_ANTEIL:
+        return None
+    return min(max((pv - werte.get("kwh_einspeisung", 0.0)) / pv * 100, 0.0), 100.0)
+
+
 # ---- Buchung eines Schritts ----------------------------------------------------
 
 @dataclass(frozen=True)
@@ -249,6 +337,8 @@ class Moment:
     haus: Anteil
     preise: Preise
     tarif: str
+    # PV-Anteil im Akku (0–1) zu diesem Zeitpunkt (AUTARKIE, seit 0.2.0)
+    akku_pv: float = 0.0
 
     def raten(self) -> dict[str, tuple[float, float]]:
         """(Realkosten, Netzkosten) in €/h je Gruppe inkl. Haus und Gesamt."""
@@ -277,13 +367,19 @@ def _kwh(w: float, dt_s: float) -> float:
     return w * dt_s / 3_600_000
 
 
-def _werte(a: Anteil, p: Preise, tarif_: str, dt_s: float) -> dict[str, float]:
+def _werte(a: Anteil, p: Preise, tarif_: str, dt_s: float,
+           akku_pv: float = 0.0) -> dict[str, float]:
     netz, akku, pv = (_kwh(a.netz, dt_s), _kwh(a.akku, dt_s), _kwh(a.pv, dt_s))
     return {"netz_eur": netz * p.netz,
             "real_eur": netz * p.netz + akku * p.akku + pv * p.pv,
             "kwh_nacht": netz if tarif_ == NACHT else 0.0,
             "kwh_tag": netz if tarif_ == TAG else 0.0,
-            "kwh_pv": pv, "kwh_akku": akku, "kwh_netz_akku": 0.0}
+            "kwh_pv": pv, "kwh_akku": akku, "kwh_netz_akku": 0.0,
+            # AUTARKIE: Akkustrom nur mit seinem PV-Anteil
+            "kwh_autark": pv + akku * akku_pv,
+            "kwh_verbrauch": netz + akku + pv,
+            # Zum Vergleich: so zählt Kostal (Akkustrom immer autark)
+            "kwh_eigen_kostal": pv + akku}
 
 
 def _addieren(ziel: dict[str, float], dazu: dict[str, float]) -> None:
@@ -295,10 +391,11 @@ def buchen(m: Moment, dt_s: float) -> Buchung:
     dt_s = min(max(dt_s, 0.0), MAX_SCHRITT_S)
     b = Buchung()
     for schluessel, (g, a) in m.lasten.items():
-        w = _werte(a, m.preise, m.tarif, dt_s)
+        w = _werte(a, m.preise, m.tarif, dt_s, m.akku_pv)
         b.lasten[schluessel] = w
         _addieren(b.gruppen.setdefault(g, {}), w)
-    _addieren(b.gruppen.setdefault(HAUS, {}), _werte(m.haus, m.preise, m.tarif, dt_s))
+    _addieren(b.gruppen.setdefault(HAUS, {}),
+              _werte(m.haus, m.preise, m.tarif, dt_s, m.akku_pv))
     # Netzladung des Akkus: Netzkosten im Haus (wie die alten Zähler), im
     # Realpreis nicht (steckt im Akku-Einkaufspreis)
     na = _kwh(m.fluss.netz_akku, dt_s)
@@ -314,6 +411,9 @@ def buchen(m: Moment, dt_s: float) -> Buchung:
     gesamt["netz_eur"] = netz * m.preise.netz
     gesamt["kwh_nacht"] = netz if m.tarif == NACHT else 0.0
     gesamt["kwh_tag"] = netz if m.tarif == TAG else 0.0
+    # EIGENVERBRAUCH: nur gesamt (die Erzeugung gehört keiner Gruppe)
+    gesamt["kwh_pv_erzeugt"] = _kwh(m.fluss.pv, dt_s)
+    gesamt["kwh_einspeisung"] = _kwh(m.fluss.einspeisung, dt_s)
     b.gruppen[GESAMT] = gesamt
     return b
 
@@ -341,13 +441,15 @@ class Kostenbuch:
     Speicherform (JSON):
         {"zeitraeume": {zeitraum: {"periode": "2026-12-18",
                                    "gruppen": {gruppe: {wert: float}}}},
-         "summe": {gruppe: float}}
+         "summe": {gruppe: float},
+         "energie": {wert: float}}      (seit 0.2.0, ENERGIE, nur gesamt)
     """
 
     def __init__(self, daten: dict[str, Any] | None = None) -> None:
         self.daten: dict[str, Any] = daten if daten is not None else {}
         self.daten.setdefault("zeitraeume", {})
         self.daten.setdefault("summe", {})
+        self.daten.setdefault("energie", {})
 
     def rollen(self, datum: date) -> list[str]:
         """Neuer Tag/Monat/Jahr: Zähler auf 0. Gibt die gerollten Zeiträume."""
@@ -369,6 +471,9 @@ class Kostenbuch:
         summe = self.daten["summe"]
         for g, w in zuwachs.items():
             summe[g] = summe.get(g, 0.0) + w.get("real_eur", 0.0)
+        energie = self.daten["energie"]
+        for wert in ENERGIE:
+            energie[wert] = energie.get(wert, 0.0) + zuwachs.get(GESAMT, {}).get(wert, 0.0)
 
     def setzen(self, zeitraum: str, g: str, **werte: float) -> None:
         """Startwert (Übernahme aus den Altsystemen)."""
@@ -391,6 +496,10 @@ class Kostenbuch:
 
     def summe(self, g: str) -> float:
         return self.daten["summe"].get(g, 0.0)
+
+    def energie(self, wert: str) -> float:
+        """Energiezähler seit Beginn (ENERGIE), kWh."""
+        return self.daten["energie"].get(wert, 0.0)
 
 
 # ---- Ladungen (Ladekosten je Wallbox) -------------------------------------------
