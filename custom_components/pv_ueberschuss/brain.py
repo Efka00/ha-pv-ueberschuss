@@ -1,6 +1,6 @@
 """Laufzeit des Brains: Takt, Eingaben, Zuteilung, Aktoren.
 
-Version 0.13.0
+Version 0.13.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Lasten aus den Subentries, Aktoren,
@@ -66,6 +66,12 @@ Changelog:
     0.13.0 2026-12-18  Kosten (kostenrechnung.py): in jedem Zyklus gebucht,
                        nachdem PV-Leistung und Hausverbrauch stehen; Speicher
                        unter global_werte["kosten"].
+    0.13.1 2026-12-23  pv_fuer_kosten: PV-Summe, in der eine ausgefallene
+                       Nebenanlage als 0 W zählt. WARUM: Die Steckdose am
+                       Spielhaus war immer wieder offline, und jedes Mal
+                       hielt die ganze Kostenrechnung an (23.12.: 2,7 h ohne
+                       Buchung). self.pv_leistung bleibt dann unbekannt, denn
+                       daraus lernt die Prognose.
 
 ZWEI WALLBOXEN (seit 0.12.0)
     Jede Wallbox hat ihren Aktor; was sie gemeinsam haben, liegt hier, weil
@@ -942,6 +948,21 @@ class Brain:
         else:
             haus = self._lies(self.quelle_id(CONF_HAUSVERBRAUCH), jetzt).wert
         return pv, haus
+
+    def pv_fuer_kosten(self, jetzt: float) -> tuple[float | None, list[str]]:
+        """PV-Leistung in W für die Kosten und die ausgefallenen Nebenanlagen.
+
+        Anders als self.pv_leistung (siehe _pv_und_haus) zählt eine Neben-
+        anlage, die nach der Karenz fehlt, als 0 W. WARUM: Nachts stimmt das
+        genau, tagsüber fehlt nur ihr kleiner Anteil. Gar nicht zu buchen
+        ließe dagegen den ganzen Netzbezug weg. Fehlt die erste Quelle (das
+        Dach), bleibt die Summe unbekannt: Das wäre der größte Teil."""
+        quellen = self.pv_quellen()
+        teile = {eid: self._lies(eid, jetzt).wert for eid in quellen}
+        if not quellen or teile[quellen[0]] is None:
+            return None, []
+        fehlt = [eid for eid, w in teile.items() if w is None]
+        return round(sum(max(w or 0.0, 0.0) for w in teile.values()), 1), fehlt
 
     def _grundverbrauch(self, werte: dict[str, LastWerte]) -> float | None:
         """Hausverbrauch minus alle Lasten mit Leistungssensor (prognose.py)."""

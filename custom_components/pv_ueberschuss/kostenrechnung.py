@@ -1,6 +1,6 @@
 """Kostenrechnung im Brain-Zyklus: liest, bucht, merkt (Rechnung: kosten.py).
 
-Version 0.2.0
+Version 0.2.1
 
 Changelog:
     0.1.0  2026-12-18  Erste Fassung. Netzkosten und Realkosten je Gruppe
@@ -13,6 +13,9 @@ Changelog:
                        Moment; "autarkie_seit" merkt den ersten Tag der
                        Autarkie-Zählung. WARUM: Kostal zählt Akkustrom immer
                        als autark, auch nach Netzladung.
+    0.2.1  2026-12-23  Eine ausgefallene Nebenanlage hält die Buchung nicht
+                       mehr an, sie zählt als 0 W (Brain.pv_fuer_kosten).
+                       "stand" nennt sie. WARUM: siehe FEHLWERTE.
 
 ABLAUF JE ZYKLUS (Brain._zyklus, alle 30 s und bei Änderung der Quellen)
     1. Den Moment des LETZTEN Zyklus für die Zeit seitdem buchen (höchstens
@@ -29,6 +32,10 @@ FEHLWERTE
     diese Zeit NICHTS gebucht (Attribut "stand" am Sensor Kostenrate
     gesamt nennt den Grund). Lieber eine Lücke als erfundene Kosten. Fehlt
     nur die Leistung einer Last, landet ihr Verbrauch im Haus.
+    "PV" heißt hier das Dach. Fehlt nur eine Nebenanlage (Carport,
+    Spielhaus), zählt sie als 0 W und es wird weiter gebucht (seit 0.2.1).
+    WARUM: Bis dahin genügte eine Steckdose mit schlechtem WLAN, damit
+    Netzbezug und Verbrauch des ganzen Hauses fehlten (23.12.2026: 2,7 h).
 
 SPEICHER (global_werte["kosten"])
     {"buch": Kostenbuch, "akku_preis": €/kWh, "akku_pv": 0–1 (seit 0.2.0),
@@ -331,15 +338,18 @@ class Kostenrechnung:
         netz = b._lies(b.quelle_id(CONF_NETZ_BEZUG), jetzt).wert
         akku = b._lies(b.quelle_id(CONF_AKKU_LEISTUNG), jetzt).wert
         preis, tarif = self._preis_und_tarif(jetzt)
-        fehlt = [n for n, w in (("PV", b.pv_leistung), ("Netzbezug", netz),
+        pv, pv_offline = b.pv_fuer_kosten(jetzt)
+        fehlt = [n for n, w in (("PV", pv), ("Netzbezug", netz),
                                 ("Einspeisung", g.einspeisung), ("Akku-Leistung", akku),
                                 ("Strompreis", preis)) if w is None]
         if fehlt:
             self.stand = f"keine Buchung: {', '.join(fehlt)} fehlt"
             return None
-        self.stand = None
+        # Ausfall sichtbar lassen, auch wenn weiter gebucht wird
+        self.stand = (f"rechnet ohne {', '.join(pv_offline)} (zählt als 0 W)"
+                      if pv_offline else None)
         self.tarif = tarif
-        f = k.fluss(b.pv_leistung, netz, g.einspeisung, akku)
+        f = k.fluss(pv, netz, g.einspeisung, akku)
         # Jeder Leistungssensor nur einmal (Ankleide und Bad teilen einen Shelly)
         gesehen: set[str] = set()
         lasten: list[tuple[str, str, float | None]] = []

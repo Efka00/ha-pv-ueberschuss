@@ -4,7 +4,7 @@ Custom Integration für Home Assistant: verteilt den PV-Überschuss auf mehrere
 Lasten (Wallbox, Klimas, Pool, Entfeuchter, …) nach Priorität. Ersetzt die
 AppDaemon-App `pv_allocator.py` (v2.0).
 
-> **Stand 1.3.0:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
+> **Stand 1.3.1:** Phase 1 läuft seit 04.12.2026 live (Allokator aus
 > `pv_allocator.py` v2.0, Entscheidungen im Vergleichstest identisch).
 > Phase 2 abgeschlossen: Alle Lasten schalten selbst – Entfeuchter, Pool,
 > Klimas und die Wallbox (go-e inkl. Ampere, Phasen, Netz-Pflichtladen).
@@ -62,6 +62,8 @@ AppDaemon-App `pv_allocator.py` (v2.0).
 > einem Strommix. Die drei Systeme in HA können danach aus.
 > 1.3.0: Autarkie und Eigenverbrauch rechnet die Integration selbst (siehe
 > „Autarkie“ unten) – Akkustrom aus Netzladung zählt nicht mehr als autark.
+> 1.3.1: Ist eine Nebenanlage offline, laufen Kosten und Autarkie weiter (die
+> Anlage zählt so lange als 0 W); vorher stand die ganze Rechnung.
 > Umstieg nach [docs/migration.md](docs/migration.md).
 
 ## Aufbau
@@ -123,7 +125,9 @@ Rest. Gruppen ergeben sich aus den Lasttypen.
 - Quellen im Zahnrad → Anlage: Strompreis (Pflicht für die Kosten),
   Wirkungsgrad und Gesundheit des Hausakkus (optional).
 - Startwerte einmal aus den alten Zählern; fehlt ein Wert, gibt es keine
-  Buchung statt einer erfundenen.
+  Buchung statt einer erfundenen. Ausnahme seit 1.3.1: Eine Nebenanlage, die
+  offline ist, zählt als 0 W. Das Attribut `stand` an
+  `sensor.brain_kostenrate_gesamt` nennt sie dann.
 
 ## Autarkie (seit 1.3.0)
 

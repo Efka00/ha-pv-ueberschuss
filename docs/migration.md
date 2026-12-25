@@ -904,7 +904,8 @@ solche Lasten gibt), `haus` (Rest), `gesamt`.
 * **Pool, Entfeuchter, Verbraucher** sind eigene Gruppen (Netzkosten ab 0);
   bisher steckten sie im Haus.
 * Fehlt eine Messung oder der Preis länger als 60 s, wird nicht gebucht
-  (Attribut `stand` an `sensor.brain_kostenrate_gesamt`).
+  (Attribut `stand` an `sensor.brain_kostenrate_gesamt`). Seit 1.3.1 gilt das
+  nicht mehr für Nebenanlagen: Sie zählen dann als 0 W.
 
 ### Startwerte (einmal, sobald HA gestartet ist)
 

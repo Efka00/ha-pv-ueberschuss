@@ -2,12 +2,16 @@
 Buchung je Zyklus, Tarif, Akku-Einkaufspreis, Ladungen, Tageswechsel.
 Die Rechnung selbst testet tests/test_kosten.py.
 
-Version 0.2.0
+Version 0.3.0
 
 Changelog:
     0.1.0  2026-12-18  Erste Fassung (Kosten in der Integration, 1.2.0).
     0.2.0  2026-12-21  Autarkie (1.3.0): Netzladung macht den Akkustrom nicht
                        autark, PV-Ladung schon; Eigenverbrauch, Energiezähler.
+    0.3.0  2026-12-23  Ausfall einer Nebenanlage (1.3.1): Kosten laufen mit
+                       0 W für sie weiter; fehlt das Dach, wird wie bisher
+                       nichts gebucht. WARUM: Am 23.12. fehlten 2,7 h, weil die
+                       Steckdose am Spielhaus immer wieder offline war.
 """
 
 from __future__ import annotations
@@ -264,3 +268,59 @@ async def test_autarkie_akkustrom_aus_netzladung_zaehlt_nicht(hass, uhr, berlin,
         hass.states.get("sensor.brain_autarkie_tag").attributes["kwh_verbrauch"], abs=0.01)
     assert "seit" not in autarkie.attributes          # Tag begann mit der Zählung
     assert hass.states.get("sensor.brain_autarkie_monat").attributes["seit"] == "2026-12-18"
+
+
+async def test_nebenanlage_offline_haelt_die_kosten_nicht_an(hass, uhr, berlin, monkeypatch):
+    """23.12.2026: Die Steckdose am Spielhaus war abends immer wieder offline.
+    Kosten und Verbrauch laufen weiter, die Anlage zählt so lange als 0 W."""
+    carport, spielhaus = PV_ZUSATZ_STANDARD
+    _messung(monkeypatch, netz=6000)
+    await _einrichten(hass, GOE)
+    _preis(hass, "GO")
+    await _zyklus(hass, uhr)
+    hass.states.async_set(spielhaus, "unavailable")
+    for _ in range(4):                             # Karenz (60 s) sicher vorbei
+        await _zyklus(hass, uhr)
+    vorher = hass.states.get("sensor.brain_netzkosten_gesamt_tag").attributes["kwh"]
+    verbrauch = _wert(hass, "sensor.brain_energie_verbrauch")
+    for _ in range(10):                            # 10 × 30 s = 5 min
+        await _zyklus(hass, uhr)
+    erwartet = 6 * 300 / 3600
+    nachher = hass.states.get("sensor.brain_netzkosten_gesamt_tag").attributes["kwh"]
+    assert nachher - vorher == pytest.approx(erwartet, abs=0.011)
+    assert _wert(hass, "sensor.brain_energie_verbrauch") - verbrauch == pytest.approx(
+        erwartet, abs=0.011)
+    # Der Ausfall bleibt sichtbar
+    stand = hass.states.get("sensor.brain_kostenrate_gesamt").attributes["stand"]
+    assert stand == f"rechnet ohne {spielhaus} (zählt als 0 W)"
+    # Für die Prognose bleibt die Summe unbekannt: Sie darf keine zu kleine lernen
+    assert hass.states.get("sensor.brain_pv_leistung").state == "unknown"
+    # Der Carport zählt weiter
+    hass.states.async_set(carport, "500")
+    for _ in range(10):                            # 9–10 Schritte zu 30 s
+        await _zyklus(hass, uhr)
+    erzeugt = hass.states.get("sensor.brain_eigenverbrauch_tag").attributes["kwh_pv_erzeugt"]
+    assert erzeugt == pytest.approx(0.5 * 300 / 3600, abs=0.011)
+    # Wieder da: ganz normal
+    hass.states.async_set(spielhaus, "0")
+    await _zyklus(hass, uhr)
+    stand = hass.states.get("sensor.brain_kostenrate_gesamt").attributes["stand"]
+    assert stand == "rechnet"
+
+
+async def test_dach_offline_bucht_weiter_nichts(hass, uhr, berlin, monkeypatch):
+    """Ohne den Wechselrichter fehlt der größte Teil: lieber eine Lücke."""
+    _messung(monkeypatch, netz=6000)
+    await _einrichten(hass, GOE)
+    _preis(hass, "GO")
+    await _zyklus(hass, uhr)
+    hass.states.async_set(DACH, "unavailable")
+    for _ in range(4):
+        await _zyklus(hass, uhr)
+    vorher = hass.states.get("sensor.brain_netzkosten_gesamt_tag").attributes["kwh"]
+    for _ in range(4):
+        await _zyklus(hass, uhr)
+    assert hass.states.get(
+        "sensor.brain_netzkosten_gesamt_tag").attributes["kwh"] == vorher
+    stand = hass.states.get("sensor.brain_kostenrate_gesamt").attributes["stand"]
+    assert "PV fehlt" in stand

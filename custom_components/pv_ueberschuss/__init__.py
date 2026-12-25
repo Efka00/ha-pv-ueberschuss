@@ -1,6 +1,6 @@
 """PV-Überschuss – verteilt den PV-Überschuss auf Lasten nach Priorität.
 
-Version 1.3.0
+Version 1.3.1
 
 Changelog:
     0.1.0  2026-12-04  Grundgerüst: Hauptentry, Lasten als Subentries,
@@ -124,6 +124,11 @@ Changelog:
                        PV-Anteil im Akku, Energiezähler für die Jahreskarte.
                        WARUM: Kostal zählt Akkustrom immer als autark, auch
                        nach Netzladung (21.12.: Kostal 73 %, richtig ~30 %).
+    1.3.1  2026-12-23  Kosten, Verbrauch und Autarkie zählen weiter, wenn eine
+                       Nebenanlage offline ist (sie gilt so lange als 0 W;
+                       brain.py, kostenrechnung.py). WARUM: Die Steckdose am
+                       Spielhaus fiel immer wieder aus, jedes Mal stand die
+                       ganze Rechnung (23.12.: 2,7 h ohne Buchung).
 """
 
 from __future__ import annotations
