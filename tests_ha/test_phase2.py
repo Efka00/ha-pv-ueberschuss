@@ -1,7 +1,7 @@
 """Phase 2 gegen echtes Home Assistant: Rangliste, eigene Regler,
 Startwerte aus den alten Helfern, Schalter-Aktor (Entfeuchter).
 
-Lokal:  pip install pytest-homeassistant-custom-component && pytest
+Lokal:  pip install pytest-homeassistant && pytest
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import pytest
 
 from homeassistant.core import Context
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.pv_ueberschuss import brain as brain_modul
 from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD

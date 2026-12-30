@@ -4,7 +4,7 @@ Prüft das Verhalten der ersetzten Hands-Automationen:
 automation.pool_pumpen_steuerung, automation.pool_warmepumpe_steuerung,
 automation.klimaanlagen_ausfuhrung_freigabe_vorwahl_hand.
 
-Lokal:  pip install pytest-homeassistant-custom-component && pytest
+Lokal:  pip install pytest-homeassistant && pytest
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import pytest
 
 from homeassistant.core import Context
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.pv_ueberschuss.const import ALT_KLIMA_BETRIEBSART, ALT_POOL_LAUFZEIT
 

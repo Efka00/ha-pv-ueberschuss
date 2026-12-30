@@ -2,7 +2,7 @@
 Tagesmax aus der Wettervorhersage, globale Regler und die Speicherentladung
 der Wallbox als Entities.
 
-Lokal:  pip install pytest-homeassistant-custom-component && pytest
+Lokal:  pip install pytest-homeassistant && pytest
 """
 
 from __future__ import annotations

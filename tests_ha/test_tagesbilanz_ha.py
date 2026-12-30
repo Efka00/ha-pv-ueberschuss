@@ -1,7 +1,7 @@
 """Tagesbilanz gegen echtes Home Assistant: lernen, kalibrieren, Startwerte,
 Sensoren. Die Rechnung selbst testet tests/test_prognose.py.
 
-Lokal:  pip install pytest-homeassistant-custom-component && pytest
+Lokal:  pip install pytest-homeassistant && pytest
 """
 
 from __future__ import annotations

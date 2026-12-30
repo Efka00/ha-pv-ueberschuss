@@ -2,7 +2,7 @@
 Nachtfenster, Vorränge, Mitternachts-Rollover. Die Rechenregeln selbst
 testet tests/test_ladeplan.py.
 
-Lokal:  pip install pytest-homeassistant-custom-component && pytest
+Lokal:  pip install pytest-homeassistant && pytest
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import pytest
 
 from homeassistant.core import SupportsResponse
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 import test_wallbox_ha
 from test_wallbox_ha import FRC, GOE, SOC, STATUS, _aktiv, _einrichten, _zyklus, uhr  # noqa: F401

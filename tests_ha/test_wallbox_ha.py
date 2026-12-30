@@ -1,7 +1,7 @@
 """Wallbox gegen echtes Home Assistant: Übergang, Startwerte, Befehle an die
 go-e, Ampere und Phasen. Die Zweig-Logik selbst testet tests/test_wallbox.py.
 
-Lokal:  pip install pytest-homeassistant-custom-component && pytest
+Lokal:  pip install pytest-homeassistant && pytest
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import pytest
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.pv_ueberschuss import aktor as aktor_modul
 from custom_components.pv_ueberschuss.const import DOMAIN, REGLER_STANDARD

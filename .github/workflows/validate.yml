@@ -39,10 +39,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      # 2026-12-22: habluetooth unter 10 halten. WARUM: Ab 10.0 fehlt
-      # habluetooth.util.recover_adapter, das pytest-homeassistant-custom-
-      # component (0.13.375) beim Testaufbau ersetzt - alle HA-Tests brachen
-      # ab, bevor unser Code lief. Begrenzung entfernen, sobald das Testpaket
-      # habluetooth 10 unterstützt.
-      - run: pip install pytest-homeassistant-custom-component "habluetooth<10"
+      # 2026-12-30: pytest-homeassistant statt pytest-homeassistant-custom-
+      # component. WARUM: Das alte Paket wird nicht mehr gepflegt und blieb bei
+      # HA 2026.10.4 stehen. Das neue kommt von Home Assistant selbst, passt
+      # zur jeweils neuesten HA-Version und legt seine Pakete selbst fest. Die
+      # Begrenzung "habluetooth<10" vom 2026-12-22 entfällt damit.
+      - run: pip install pytest-homeassistant
       - run: pytest -v

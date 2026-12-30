@@ -1,6 +1,6 @@
 """Config Flow, Subentries, entity_ids und ID-Schutz gegen echtes Home Assistant.
 
-Lokal:  pip install pytest-homeassistant-custom-component && pytest
+Lokal:  pip install pytest-homeassistant && pytest
 """
 
 from types import MappingProxyType

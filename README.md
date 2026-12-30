@@ -184,9 +184,13 @@ Zweite Ebene, gegen echtes Home Assistant (Config Flow, Subentries,
 entity_ids, ID-Schutz):
 
 ```bash
-pip install pytest-homeassistant-custom-component
+pip install pytest-homeassistant
 pytest
 ```
+
+Das Paket kommt von Home Assistant selbst und passt zur jeweils neuesten
+HA-Version (Python 3.14 nötig). Nicht zusammen mit dem früheren
+`pytest-homeassistant-custom-component` installieren.
 
 ## Neue Last, neuer Typ
 
